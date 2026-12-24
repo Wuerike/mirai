@@ -429,6 +429,31 @@ test('CHECK-02 consultas em 0 h, 6 h e 12 h preservam a agenda apesar da consult
   assert.deepEqual(times, [0, 2, 6, 12])
 })
 
+test('CHECK-05 após falha concorrente, nova consulta pode concluir sem retomar a agenda parada', async t => {
+  const clock = fakeClock()
+  const waiting = Promise.withResolvers()
+  let calls = 0
+  const app = schedule({ packaged:true, clock, run:async () => {
+    if (++calls === 1) return waiting.promise
+    return { state:'current', cache:{} }
+  } })
+  t.after(app.stop)
+  const first = app.check()
+  const second = app.check()
+  assert.equal(calls, 1)
+  const failure = Error('transport unavailable')
+  waiting.reject(failure)
+  for (const result of await Promise.allSettled([first, second])) {
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.reason, failure)
+  }
+  assert.equal((await app.check()).state, 'current')
+  app.stop()
+  clock.tick(12 * hour)
+  app.resume()
+  assert.equal(calls, 2)
+})
+
 test('CHECK-05 pedidos concorrentes recebem a mesma resposta de uma consulta', async t => {
   const options = github()
   const clock = fakeClock()

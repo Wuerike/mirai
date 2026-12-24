@@ -427,9 +427,15 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
  await waitFor(page,()=>document.querySelector('.menu:popover-open [data-diagnose]'))
  if(ac==='11'){
   await page.eval(()=>document.querySelector('[data-command="app.toggleNavigation"] [data-diagnose]').click())
+  await waitFor(page,()=>document.querySelector('[data-diagnostic]')?.textContent.includes('Vencedor:'))
   const report=await page.eval(()=>document.querySelector('[data-diagnostic]').textContent)
-  await new Promise(resolve=>setTimeout(resolve,300))
-  if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'06-diagnostico.png'))
+  if(process.env.MIRAI_EVIDENCE){
+   await page.eval(async()=>{
+    await document.fonts.ready
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+   })
+   await page.capture(join(process.env.MIRAI_EVIDENCE,'06-diagnostico.png'))
+  }
   assert.match(report,/Alternar barra lateral esquerda · Janela da atividade · Ctrl\+B.*workbench\.action\.toggleSidebarVisibility/i)
   assert.match(report,/Vencedor: workbench\.action\.toggleSidebarVisibility/)
   assert.match(report,/mirai\.scope\.app = true/)
@@ -556,6 +562,14 @@ for(const ac of ['05','06'])test('VSC-06 AC-'+ac+' Keyboard rules in Electron',a
   {key:'f7 f8',command:'cursorMove',when:'editorTextFocus',args:{to:'right',by:'character',value:3}}
  ]))
  await waitFor(page,()=>Object.values(JSON.parse(localStorage.getItem('mirai.shortcuts.v1')??'{}')).includes('F7 F8'))
+ if(ac==='06'){
+  // Outside editorTextFocus the single key must win without waiting for F8.
+  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').focus())
+  await page.chord('F7')
+  await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)
+  await page.chord('F7')
+  await waitFor(page,()=>!document.querySelector('.sidebar-panel').hidden)
+ }
  await editFocus(page)
  await page.chord('Ctrl+Home')
  await page.chord('F7')

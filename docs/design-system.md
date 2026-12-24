@@ -392,9 +392,11 @@ Os comandos abaixo partem da raiz após npm ci.
 3. Após o build do aplicativo, execute `npm run test:ui:desktop` em sessão
    gráfica. Os testes usam perfis temporários. Para a validação dos seis
    temas, execute `npm run test:ui:themes`.
-4. O agendamento semanal, a execução manual e o workflow de release também
-   executam a suíte `npm run test:desktop` com os benchmarks. A publicação
-   depende do sucesso dos trabalhos de interface. A revisão visual continua
+4. O agendamento semanal, a execução manual e o workflow de release distribuem
+   a [regressão completa](qa/ci.md) em quatro máquinas Windows. Para reproduzir
+   a suíte com os benchmarks, use `npm run test:desktop` ou selecione um
+   [grupo local](qa/execucao-local.md). A publicação depende da aprovação
+   de todos os grupos e da consolidação. A revisão visual continua
    seguindo a [skill ui-review](../.agents/skills/ui-review/SKILL.md).
 
 ## Tokens e layout

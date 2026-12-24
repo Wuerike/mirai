@@ -28,3 +28,6 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: node scripts/schema-base.mjs
       - run: npm run check && npm run test:schema && npm run test:activity-sessions
+      - run: npm run test:right-sidebar && npm run test:file-editor
+      - run: npm run test:agents:built
+      - run: node --test scripts/desktop-plan.test.mjs

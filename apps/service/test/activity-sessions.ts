@@ -3198,8 +3198,9 @@ test('ACPX-06 serviço recupera a última configuração após reiniciar',{timeo
   const reopened=await f.reopen(f.first)
   try{
     await reopened.call('chat.send',f.first,{text:'choices'})
-    await t.waitFor(()=>assert.deepEqual(acpxAnswers(reopened.store,f.first).map(item=>item.text),
-      ['fixture: Antes da escolha','model-b high']),{timeout:15000})
+    const answers=()=>acpxAnswers(reopened.store,f.first).map(item=>item.text)
+    await t.waitFor(()=>assert.ok(answers().length>=2),{timeout:15000})
+    assert.deepEqual(answers(),['fixture: Antes da escolha','model-b high'])
     assert.equal(reopened.chats.session(f.first).thread_id,'saved-claude')
   }finally{await reopened.close()}
 })

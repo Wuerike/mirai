@@ -49,8 +49,14 @@ test('APPLY-05 a autorização é do sistema sem captura de credenciais pelo Mir
   }
 })
 
+async function automaticTransitions() {
+  const rows = [...(await matrix()).values()].filter(record => !record.installed)
+  assert.equal(rows.length, manualMac ? 2 : 4, 'Transições automáticas incompletas')
+  return rows
+}
+
 test('APPLY-06 o instalador bem-sucedido reabre uma única instância na conta e perfil originais',async()=>{
-  for (const {before,after} of (await matrix()).values().filter(record=>!record.installed)) {
+  for (const {before,after} of await automaticTransitions()) {
     assert.equal(after.instances,1)
     assert.notEqual(after.pid,before.pid)
     assert.equal(after.account,before.account)
@@ -60,7 +66,7 @@ test('APPLY-06 o instalador bem-sucedido reabre uma única instância na conta e
 })
 
 test('APPLY-08 atividades, conversas, abas e rascunhos sobrevivem à troca de versão',async()=>{
-  for (const {before,after} of (await matrix()).values().filter(record=>!record.installed)) {
+  for (const {before,after} of await automaticTransitions()) {
     for (const name of ['activity','conversation','tabs','draft']) {
       assert.match(before.data[name],/^[0-9a-f]{64}$/)
       assert.equal(after.data[name],before.data[name])

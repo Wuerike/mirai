@@ -26,15 +26,15 @@ async function fixture(t: TestContext) {
   const old = process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'workspaces')
   const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId), chats = chatsFor(store)
-  t.after(() => {
-    chats.close(); store.close()
+  t.after(async () => {
+    if (store.sql.isOpen) { await chats.close(); store.close() }
     if (old === undefined) delete process.env.MIRAI_WORKSPACE_ROOT; else process.env.MIRAI_WORKSPACE_ROOT = old
     rmSync(dir, { recursive: true, force: true })
   })
   const call = (action: string, target: Target, payload: Data = {}) => dispatch(store, command(action, target, payload))
   const activity = await call('workspace.create', env, { title: 'Editor', selection: [], accessMode: 'full-access' })
   const session=store.events(0).find(event=>event.kind==='workspace.created')?.payload.initialSession as Target
-  return { scope: activity.target as Target, root: String(activity.path), session, call }
+  return { dir, store, chats, scope: activity.target as Target, root: String(activity.path), session, call }
 }
 
 test('draft.list lista só os arquivos com rascunho diferente do disco', async t => {
@@ -49,6 +49,36 @@ test('draft.list lista só os arquivos com rascunho diferente do disco', async t
   // Writing the saved text back is how "Não salvar" drops a draft.
   await f.call('draft.put', f.scope, { path: 'b.txt', content: 'b', revision: put.revision, base: put.base })
   assert.deepEqual((await f.call('draft.list', f.scope)).drafts, [{ worktreeId: '', path: 'a.txt' }])
+})
+
+test('draft.put concorrente rejeita a edição atrasada e preserva a vencedora após reiniciar', async t => {
+  const { root, scope, dir, store, chats, call } = await fixture(t)
+  const path = 'revisão [1].txt'
+  writeFileSync(join(root, path), 'original')
+  const { revision, base } = await call('draft.read', scope, { path })
+  const put = command('draft.put', scope, { path, revision, base, content: 'edição atual' })
+  const [written] = await Promise.all([
+    dispatch(store, put),
+    assert.rejects(call('draft.put', scope, { path, revision, base, content: 'atrasada' }),
+      error => error instanceof ApplicationError && error.issue.code === 'theDraftRevisionChanged'),
+  ])
+  assert.equal(written.revision, 1)
+  assert.deepEqual(await dispatch(store, put), written)
+  await chats.close()
+  store.close()
+
+  const reopened = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
+  try {
+    const draft = await dispatch(reopened, command('draft.read', scope, { path }))
+    assert.equal(draft.content, 'edição atual')
+    assert.equal(draft.revision, written.revision)
+    assert.equal(draft.dirty, true)
+    assert.equal(draft.base, base)
+    assert.equal(readFileSync(join(root, path), 'utf8'), 'original')
+  } finally {
+    await chatsFor(reopened).close()
+    reopened.close()
+  }
 })
 
 test('Untitled persiste separado do disco, salva no lugar da aba e descarta sem criar arquivo', async t=>{
@@ -584,7 +614,9 @@ test('VSC-06 AC-04 Keyboard rules',()=>{
  assert.equal(resolve([...shared,{command:'unknown',key:'ctrl+b'},{command:'global',key:'ctrl+b',when:'!unknown'}]).rule?.command,'bold')
 })
 test('VSC-06 AC-05 Keyboard rules',()=>{
- assert.ok(resolve([...shared,{key:'ctrl+b x',command:'global'}]).pending)
+ const prefix=resolve([...shared,{key:'ctrl+b x',command:'global'}])
+ assert.equal(prefix.pending,true)
+ assert.equal(prefix.rule,undefined,'O prefixo não deve disparar o comando antes da segunda tecla')
 })
 test('VSC-06 AC-06 Keyboard rules',()=>{
  const rule={command:'global',key:'ctrl+b x',args:{n:42}}

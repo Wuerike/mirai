@@ -165,9 +165,20 @@ export function waitUntil(predicate, ...args) {
   const start = performance.now()
   return new Promise((resolve, reject) => {
     function check() {
-      const value = predicate(...args)
+      let value
+      try {
+        value = predicate(...args)
+      } catch (error) {
+        reject(error)
+        return
+      }
       if (value) resolve(true)
-      else if (performance.now() - start > 8000) reject(Error(`Timed out waiting for ${predicate}`))
+      else if (performance.now() - start > 8000) {
+        const state = { width: innerWidth, height: innerHeight, scale: devicePixelRatio,
+          focus: document.activeElement?.tagName, dialogs: document.querySelectorAll('dialog[open]').length,
+          ready: document.readyState, language: document.documentElement.lang }
+        reject(Error(`Timed out waiting for ${predicate} · ${JSON.stringify(state)}`))
+      }
       else requestAnimationFrame(check)
     }
     check()
@@ -198,4 +209,32 @@ export async function newTab(page, label) {
   if(label==='Novo arquivo'){
     await saveNewFile(page)
   }
+}
+
+// Monaco animates wheel scrolling. Never compare a restored tab with an intermediate frame.
+export async function scrollEditor(page, selector, deltaY) {
+  await waitFor(page, selector => {
+    const editor = document.querySelector(selector)
+    const slider = editor?.querySelector('.scrollbar.vertical .slider')
+    const rect = editor?.getBoundingClientRect()
+    return slider?.offsetHeight > 0 && slider.offsetHeight < rect.height &&
+      editor.contains(document.elementFromPoint(rect.left + 80, rect.top + 80))
+  }, selector)
+  const [x, y] = await page.eval(selector => {
+    const rect = document.querySelector(selector).getBoundingClientRect()
+    return [rect.left + 80, rect.top + 80]
+  }, selector)
+  await page.wheel(x, y, 0, deltaY)
+  return page.eval(async selector => {
+    const start = performance.now()
+    let previous = 0, stable = 0
+    while (stable < 4) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const current = parseFloat(document.querySelector(selector + ' .scrollbar.vertical .slider')?.style.top)
+      stable = current > 0 && current === previous ? stable + 1 : 0
+      previous = current
+      if (performance.now() - start > 8000) throw Error('Rolagem não estabilizou em ' + selector + ': ' + current)
+    }
+    return previous
+  }, selector)
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { extname, resolve, sep } from 'node:path'
@@ -20,12 +20,21 @@ const server = createServer(async (req,res)=>{
 const entries = JSON.parse(await readFile(resolve(root,'index.json'),'utf8')).entries
 const stories = Object.values(entries).filter(entry=>entry.type==='story')
 assert(stories.length)
+const requested = process.argv.slice(2)
+const storyName = id=>id.split('--')[1]
+for(const name of requested)assert(stories.some(({id})=>storyName(id)===name),`História desconhecida: ${name}`)
+const results=[]
 const browser = await chromium.launch({channel:'chrome'})
-try {
-  server.listen(0,'127.0.0.1')
-  await once(server,'listening')
-  const page = await browser.newPage({reducedMotion:'reduce'})
+async function runVariant(width,locale,theme){
+  const page=await browser.newPage({reducedMotion:'reduce',viewport:{width,height:800}})
   page.setDefaultTimeout(8000)
+  // Each story reloads the iframe. Clear preferences before its modules read them.
+  await page.addInitScript(()=>{
+    if(location.pathname==='/iframe.html'){
+      localStorage.clear()
+      sessionStorage.clear()
+    }
+  })
   const issues=[]
   page.on('pageerror',error=>issues.push(error.message))
   const find = selector=>page.locator('#storybook-root '+selector)
@@ -41,6 +50,42 @@ try {
     for(const failure of failures)issues.push([id,...failure])
   }
   const interactions = {
+    async escolhas(){
+      const root=page.locator('#storybook-root')
+      const project=root.getByRole('radio').first()
+      const all=root.getByRole('radio').last()
+      assert(await project.isChecked())
+      await project.press('ArrowRight')
+      assert(await all.isChecked())
+      assert(!(await project.isChecked()))
+      const days=root.getByRole('combobox')
+      const enabled=root.getByRole('checkbox')
+      assert.equal(await days.inputValue(),'15')
+      await days.selectOption('30')
+      await enabled.press('Space')
+      assert(await days.isDisabled())
+      await enabled.press('Space')
+      assert(await days.isEnabled())
+      assert.equal(await days.inputValue(),'30')
+      assert(await all.isChecked())
+    },
+    async divisores(){
+      for(const [orientation,axis,arrow] of [['vertical','x','ArrowRight'],['horizontal','y','ArrowDown']]){
+        const handle=find(`hr[aria-orientation="${orientation}"]`)
+        const start=(await handle.boundingBox())[axis]
+        await handle.press(arrow)
+        await focused(`hr[aria-orientation="${orientation}"]`)
+        const moved=(await handle.boundingBox())[axis]
+        assert(Math.abs(moved-start-16)<1,`${orientation}: ${start} → ${moved}, esperado avanço de 16 px`)
+        await handle.press('Home')
+        assert((await handle.boundingBox())[axis]<start)
+        await handle.press('End')
+        assert((await handle.boundingBox())[axis]>start)
+        await handle.dblclick()
+        assert.equal(await handle.getAttribute('aria-valuenow'),'50')
+        assert.equal((await handle.boundingBox())[axis],start)
+      }
+    },
     async comentarios(){
       const options=find('.pr-comments .segmented button')
       const comments=find('.pr-comment')
@@ -73,7 +118,7 @@ try {
       const option=find('.request-option')
       await option.press('Enter')
       assert.equal(await option.getAttribute('aria-pressed'),'true')
-      assert(await find('[aria-busy=true]').evaluateAll(nodes=>nodes.length>0 && nodes.every(node=>node.disabled)))
+      assert(await find('[aria-busy=true]').evaluateAll(nodes=>nodes.length===8 && nodes.every(node=>node.disabled)))
     },
     async atividades(){
       const links=find('.nav-activity-link')
@@ -210,10 +255,12 @@ try {
         await page.setViewportSize({width:200,height:132})
         await key('End')
         await focused('[role=menuitem]:last-child')
-        assert(await find('[role=menu]:popover-open').evaluate(menu=>{
+        await page.waitForFunction(()=>{
+          const menu=document.querySelector('#storybook-root [role=menu]:popover-open')
+          if(!menu)return false
           const box=menu.getBoundingClientRect()
           return box.left>=8 && box.top>=8 && box.right<=innerWidth-8 && box.bottom<=innerHeight-8
-        }))
+        })
         await page.setViewportSize(viewport)
         await audit('menu')
         await key('Escape')
@@ -248,7 +295,10 @@ try {
         return [x,width]
       })
       const unfiltered=await bounds()
+      assert.equal(await find('#font').getAttribute('aria-invalid'),'true')
+      assert(await find('#font-error[role=alert]').isVisible())
       await filter.fill(await find('label[for="workbench.colorTheme"]').textContent())
+      assert.equal(await find('#font').count(),0)
       assert.deepEqual(await bounds(),unfiltered)
       await filter.clear()
       await find('#font').fill('14')
@@ -369,6 +419,9 @@ try {
       assert.equal(await draft.inputValue(),'Testes?')
       await send.press('Enter')
       await find('.assistant-bubble .chat-markdown strong').waitFor()
+      assert.equal(await draft.inputValue(),'')
+      assert(await send.isDisabled())
+      assert.equal(await find('[role=alert]').count(),0)
       assert.equal(await find('.user-bubble').textContent(),'Testes?')
       assert.equal(await find('.assistant-bubble .assistant-author').textContent(),'Claude Code')
       const sent=await find('.user-bubble').boundingBox()
@@ -417,30 +470,58 @@ try {
         await find(selector).press('Space')
         assert.equal(await find(selector).getAttribute('aria-expanded'),'true')
       }
-      await find('[role=radio][aria-checked=true]').press('ArrowRight')
-      await focused('[role=radio][aria-checked=true]')
-    }
-  }
-  const pending=new Set(Object.keys(interactions))
-  for(const [width,locale,theme] of [[320,'en','dark'],[1200,'pt-BR','light']]){
-    await page.setViewportSize({width,height:800})
-    for(const {id} of stories){
-      console.log(width,id)
-      await page.goto(`http://127.0.0.1:${server.address().port}/iframe.html?viewMode=story&id=${encodeURIComponent(id)}&globals=theme:${theme};locale:${locale}`)
-      await find('> *').first().waitFor()
-      await page.waitForFunction(([theme,locale])=>document.documentElement.dataset.theme===theme && document.documentElement.lang===locale,[theme,locale])
-      await page.addScriptTag({content:axe.source})
-      await audit(id)
-      const name=id.split('--')[1]
-      if(Object.hasOwn(interactions,name)){
-        await interactions[name]()
-        pending.delete(name)
+      const checked=find('[role=radio][aria-checked=true]')
+      assert.equal(await checked.getAttribute('data-effort'),'medium')
+      for(const [arrow,expected] of [['ArrowRight','high'],['ArrowRight','low'],['ArrowLeft','high']]){
+        await checked.press(arrow)
+        await focused('[role=radio][aria-checked=true]')
+        assert.equal(await checked.getAttribute('data-effort'),expected,arrow)
       }
     }
   }
-  assert.deepEqual([...pending],[])
-  assert.deepEqual(issues,[])
+  for(const name of Object.keys(interactions)){
+    assert.equal(stories.filter(({id})=>storyName(id)===name).length,1,
+      `Esperada uma história para ${name}. Confira npm run build:storybook.`)
+  }
+  try {
+    for(const {id} of stories){
+      const name=storyName(id)
+      if(requested.length && !requested.includes(name))continue
+      const scenario={id,width,height:800,locale,theme}
+      const start=performance.now()
+      console.log(width,id)
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/iframe.html?viewMode=story&id=${encodeURIComponent(id)}&globals=theme:${theme};locale:${locale}`)
+        await find('> *').first().waitFor()
+        await page.waitForFunction(([theme,locale])=>document.documentElement.dataset.theme===theme && document.documentElement.lang===locale,[theme,locale])
+        await page.evaluate(()=>document.fonts.ready)
+        await page.addScriptTag({content:axe.source})
+        await audit(id)
+        if(Object.hasOwn(interactions,name))await interactions[name]()
+        assert.deepEqual(issues,[])
+        scenario.status='pass'
+      } catch(error) {
+        scenario.status='fail'
+        if(issues.length)console.error(issues)
+        throw new Error(`${id} ${width}px ${locale} ${theme}`,{cause:error})
+      } finally {
+        results.push({...scenario,durationMs:Math.round(performance.now()-start)})
+      }
+    }
+  } finally {
+    await page.close()
+  }
+}
+
+try {
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const runs=await Promise.allSettled([runVariant(320,'en','dark'),runVariant(1200,'pt-BR','light')])
+  const failures=runs.filter(run=>run.status==='rejected').map(run=>run.reason)
+  if(failures.length)throw new AggregateError(failures,'Falha no catálogo de interface')
 } finally {
   server.close()
   await browser.close()
+  await mkdir('dist/qa',{recursive:true})
+  await writeFile('dist/qa/ui.json',`${JSON.stringify(results,null,2)}\n`)
 }

@@ -1,0 +1,13 @@
+{
+  "base": "3ed2804",
+  "unidade": "Um registro por inscrição ou variante identificada. As listas não equivalem a uma execução única.",
+  "colecoes": [
+    {"arquivo":"experience.json","registros":611,"raiz":"apps/desktop/test","escopo":"508 pais Linux e 103 filhos. PACK-107 Linux não é registrado no Windows."},
+    {"arquivo":"infraestrutura.json","registros":149,"raiz":".","escopo":"132 atualizações, 7 variantes de atualização nativa (6 ativas por modo), 3 provas de pacote, 5 benchmarks e 2 testes do executor."},
+    {"arquivo":"servico.json","registros":594,"raiz":".","escopo":"589 registros locais e 5 ensaios autenticados opcionais."},
+    {"arquivo":"ui.json","registros":34,"raiz":".","escopo":"17 histórias em dois ambientes."}
+  ],
+  "duracoesPrincipaisWindows":"tempos-windows.json",
+  "metodo":"auditoria.md",
+  "execucao":"ci.md"
+}

@@ -30,13 +30,15 @@ const gitIn = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'us
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'mirai-sidebar-'))
   const old = process.env.MIRAI_WORKSPACE_ROOT
+  const gitConfig = process.env.GIT_CONFIG_GLOBAL
   process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'workspaces')
   const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId), chats = chatsFor(store)
   const trashed: string[][] = [], revealed: string[] = []
   t.mock.method(platform, 'trash', async (paths: string[]) => { trashed.push(paths); for (const p of paths) rmSync(p, { recursive: true, force: true }); return { count: paths.length } })
   t.mock.method(platform, 'reveal', async (path: string) => { revealed.push(path) })
-  t.after(() => {
-    closeWatchers(store); chats.close(); closeTerminals(store); store.close()
+  t.after(async () => {
+    closeWatchers(store); await chats.close(); closeTerminals(store); store.close()
+    if (gitConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = gitConfig
     if (old === undefined) delete process.env.MIRAI_WORKSPACE_ROOT; else process.env.MIRAI_WORKSPACE_ROOT = old
     rmSync(dir, { recursive: true, force: true })
   })
@@ -47,6 +49,9 @@ async function fixture(t: TestContext) {
   function checkout(files: Record<string, string> = { 'README.md': 'oi\n' }) {
     const tree = randomUUID(), project = randomUUID(), cwd = join(root, 'worktrees', tree)
     mkdirSync(cwd, { recursive: true })
+    // Commits made via dispatch do not inherit the gitIn flags.
+    process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig')
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\nname = Teste\nemail = teste@example.org\n')
     gitIn(cwd, 'init', '-q', '-b', 'main')
     for (const [name, content] of Object.entries(files)) { mkdirSync(join(cwd, name, '..'), { recursive: true }); writeFileSync(join(cwd, name), content) }
     gitIn(cwd, 'add', '-A'); gitIn(cwd, 'commit', '-q', '-m', 'inicio')
@@ -234,18 +239,33 @@ test('teclado da árvore', () => {
   assert.deepEqual(treeKey('Enter', 0, closed), { kind: 'expand', path: 'src' })
 })
 
+function folderWatcher(f: Awaited<ReturnType<typeof fixture>>, watcherId: string, dirs: string[]) {
+  const poll = (cursor: number) => f.call('files.watch', f.scope, { watcherId, dirs, cursor }) as Promise<{
+    cursor: number; changed: string[]; generation: string; watching: number
+  }>
+  async function next(cursor: number) {
+    const deadline = performance.now() + 2000
+    do {
+      const result = await poll(cursor)
+      if (result.changed.length) {
+        assert.ok(result.cursor > cursor, `${watcherId} não avançou a partir de ${cursor}`)
+        return result
+      }
+      await sleep(20)
+    } while (performance.now() < deadline)
+    assert.fail(`${watcherId} sem alterações após cursor ${cursor} em ${dirs.length} pastas`)
+  }
+  return { poll, next }
+}
+
 test('files.watch avisa criação, renomeação e exclusão', async t => {
   const f = await fixture(t)
   mkdirSync(join(f.root, 'notas'))
-  const watch = (cursor: number) => f.call('files.watch', f.scope, { watcherId: 'w1', dirs: ['', 'notas'], cursor })
-  let { cursor } = await watch(0) as { cursor: number }
+  const watch = folderWatcher(f, 'w1', ['', 'notas'])
+  let state = await watch.poll(0)
   const until = async () => {
-    for (let i = 0; i < 40; i++) {
-      await sleep(50)
-      const result = await watch(cursor) as { changed: string[]; cursor: number }
-      if (result.changed.length) { cursor = result.cursor; return result.changed }
-    }
-    return []
+    state = await watch.next(state.cursor)
+    return state.changed
   }
   writeFileSync(join(f.root, 'notas', 'a.md'), '')
   assert.deepEqual(await until(), ['notas'])
@@ -261,12 +281,12 @@ test('files.watch descarta watcher ocioso e limita pastas', async t => {
   const f = await fixture(t)
   const dirs = Array.from({ length: watchLimit + 10 }, (_, i) => `d${i}`)
   for (const d of dirs) mkdirSync(join(f.root, d))
-  const first = await f.call('files.watch', f.scope, { watcherId: 'w2', dirs, cursor: 0 }) as { watching: number }
+  const first = await folderWatcher(f, 'w2', dirs).poll(0)
   assert.equal(first.watching, watchLimit)
   sweepWatchers(f.store, Date.now() + 10_001)
   writeFileSync(join(f.root, 'd0', 'x'), '')
-  await sleep(100)
-  const again = await f.call('files.watch', f.scope, { watcherId: 'w2', dirs: ['d0'], cursor: 0 }) as { changed: string[]; watching: number }
+  const again = await folderWatcher(f, 'w2', ['d0']).poll(0)
+  assert.notEqual(again.generation, first.generation)
   assert.deepEqual(again.changed, [])
   assert.equal(again.watching, 1)
 })
@@ -964,20 +984,17 @@ test('stage e descartar tratam o caminho como nome, não padrão', async t => {
 test('files.watch recriado devolve todas as pastas a um cursor adiantado', async t => {
   const f = await fixture(t)
   mkdirSync(join(f.root, 'notas'))
-  const first = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: 0 }) as { cursor: number }
-  writeFileSync(join(f.root, 'notas', 'a.md'), ''); await sleep(100)
-  const seen = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: first.cursor }) as { cursor: number }
-  assert.ok(seen.cursor > 0)
+  const watch = folderWatcher(f, 'w3', ['', 'notas'])
+  const first = await watch.poll(0)
+  writeFileSync(join(f.root, 'notas', 'a.md'), '')
+  const seen = await watch.next(first.cursor)
+  assert.deepEqual(seen.changed, ['notas'])
   sweepWatchers(f.store, Date.now() + 10_001)
-  const again = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: seen.cursor }) as { changed: string[]; cursor: number }
+  const again = await watch.poll(seen.cursor)
+  assert.notEqual(again.generation, seen.generation)
   assert.deepEqual(again.changed.sort(), ['', 'notas'])
-  writeFileSync(join(f.root, 'notas', 'b.md', ), '')
-  let changed: string[] = []
-  for (let i = 0; i < 40 && !changed.length; i++) {
-    await sleep(50)
-    changed = (await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: again.cursor }) as { changed: string[] }).changed
-  }
-  assert.deepEqual(changed, ['notas'])
+  writeFileSync(join(f.root, 'notas', 'b.md'), '')
+  assert.deepEqual((await watch.next(again.cursor)).changed, ['notas'])
 })
 
 test('mover uma pasta com uma subpasta selecionada move a pasta inteira', async t => {
@@ -1078,14 +1095,11 @@ test('files.watch observa as 256 primeiras pastas e mantém o watcher com menos 
   const f = await fixture(t)
   const dirs = Array.from({ length: watchLimit + 1 }, (_, i) => `d${i}`)
   for (const d of dirs) mkdirSync(join(f.root, d))
-  const first = await f.call('files.watch', f.scope, { watcherId: 'w4', dirs, cursor: 0 }) as { cursor: number }
+  const watch = folderWatcher(f, 'w4', dirs)
+  const first = await watch.poll(0)
   sweepWatchers(f.store, Date.now() + 9_000)
   writeFileSync(join(f.root, `d${watchLimit}`, 'x'), ''); writeFileSync(join(f.root, 'd0', 'x'), '')
-  let changed: string[] = []
-  for (let i = 0; i < 40 && !changed.length; i++) {
-    await sleep(50)
-    changed = (await f.call('files.watch', f.scope, { watcherId: 'w4', dirs, cursor: first.cursor }) as { changed: string[] }).changed
-  }
+  const { changed } = await watch.next(first.cursor)
   assert.deepEqual(changed, ['d0'])
 })
 

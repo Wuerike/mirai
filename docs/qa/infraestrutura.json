@@ -1,0 +1,2333 @@
+[
+  {
+    "contrato": "CHECK-06 0.10.0 supera 0.9.0 e versões iguais ou anteriores não geram oferta",
+    "destino": "apps/desktop/test/updates.mjs:26",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.equal(releaseStatus(stable, '0.9.0'), 'newer')",
+      "assert.equal(releaseStatus(stable, installed), 'current')",
+      "assert.equal(releaseStatus({ ...stable, tag_name:'v10.0.0' }, '9.99.99'), 'newer')",
+      "assert.equal(releaseStatus({ ...stable, tag_name:'v0.9.11' }, '0.9.9'), 'newer')",
+      "assert.equal(releaseStatus({ ...stable, tag_name:'v0.9.9007199254740991' }, '0.9.9007199254740990'), 'newer')"
+    ],
+    "windowsMs": 212.5
+  },
+  {
+    "contrato": "CHECK-07 rascunho, prévia, sufixo e zero inicial são recusados",
+    "destino": "apps/desktop/test/updates.mjs:39",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.equal(releaseStatus({ ...stable, [flag]:value }, '0.9.0'), 'unavailable')",
+      "assert.equal(releaseStatus({ ...stable, tag_name }, '0.9.0'), 'unavailable', tag_name)",
+      "assert.equal(releaseStatus(stable, '0.9.9007199254740992'), 'unavailable')"
+    ],
+    "windowsMs": 0.83
+  },
+  {
+    "contrato": "CHECK-08 pacote ausente, duplicado ou divergente da assinatura não gera oferta",
+    "destino": "apps/desktop/test/updates.mjs:70",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.deepEqual(offer, { ...packages[0], tag:'v0.10.0', version:'0.10.0', offerId:offer.offerId })",
+      "assert.match(offer.offerId, /^[0-9a-f]{64}$/)",
+      "assert.equal(readOffer({ ...signed, release:{ ...stable, assets } }, keys.publicKey, installed), undefined)",
+      "assert.equal(readOffer({ ...signed, signature:Buffer.alloc(64).toString('base64') }, keys.publicKey, installed), undefined)",
+      "assert.equal(readOffer({ ...signed, manifest:signedRelease({ tag:'v0.11.0' }).manifest }, keys.publicKey, installed), undefined)",
+      "assert.equal(readOffer(signed, generateKeyPairSync('ed25519').publicKey, installed), undefined)",
+      "assert.equal(readOffer(signed, keys.publicKey, { ...installed, version:'0.10.0' }), undefined)",
+      "assert.equal(readOffer(signed, keys.publicKey, { ...installed, arch:'arm64' }), undefined)"
+    ],
+    "windowsMs": 177.49
+  },
+  {
+    "contrato": "o manifesto assinado exige quatro destinos únicos e conteúdo válido em cada pacote",
+    "destino": "apps/desktop/test/updates.mjs:90",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.equal(readOffer(signed, keys.publicKey, installed), undefined)",
+      "assert.equal(readOffer(signedRelease(change), keys.publicKey, installed), undefined)"
+    ],
+    "windowsMs": 13.79
+  },
+  {
+    "contrato": "a identidade da oferta inclui o destino e os bytes assinados",
+    "destino": "apps/desktop/test/updates.mjs:103",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.equal(offer.file, item.file)",
+      "assert.equal(ids.size, 4)",
+      "assert.equal(ids.has(readOffer(reordered, keys.publicKey, installed).offerId), false)"
+    ],
+    "windowsMs": 4.13
+  },
+  {
+    "contrato": "RELEASE-01 o manifesto assinado vincula tag, arquivo, sistema, arquitetura, tamanho e SHA-256 dos quatro pacotes",
+    "destino": "apps/desktop/test/updates.mjs:127",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.equal(verify(null, bytes, keys.publicKey, signature), true)",
+      "assert.deepEqual({ ...result, packages:result.packages.toSorted(byName) },",
+      "assert.deepEqual(await verifyDistribution(options), result)"
+    ],
+    "windowsMs": 109.75
+  },
+  {
+    "contrato": "RELEASE-02 assinatura inválida ou artefato ausente impede publicação",
+    "destino": "apps/desktop/test/updates.mjs:140",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.rejects(verifyDistribution(options))",
+      "assert.rejects(signDistribution(options))"
+    ],
+    "windowsMs": 217.03
+  },
+  {
+    "contrato": "a assinatura recusa tag inválida, instalador extra, chave trocada e ambiente divergente",
+    "destino": "apps/desktop/test/updates.mjs:154",
+    "camada": "oferta e distribuição",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "As chaves de ensaio exercitam a verificação local. A entrega de ativos pela plataforma requer outra prova.",
+    "criterios": [
+      "assert.rejects(signDistribution({ ...options, tag:'v0.10.0-rc1' }))",
+      "assert.rejects(signDistribution({ ...options, signing:{ ...options.signing, privateKey:other.privateKey } }))",
+      "assert.rejects(signDistribution({ ...options, verifyOnly:false }))",
+      "assert.rejects(signDistribution({ ...options, signing:{ ...options.signing, mode:'production' } }))",
+      "assert.rejects(signDistribution(options))",
+      "assert.rejects(readFile(join(options.directory, 'mirai-update.json')), { code:'ENOENT' })"
+    ],
+    "windowsMs": 86.71
+  },
+  {
+    "contrato": "CHECK-11 pedidos de metadados não levam credenciais nem dados de trabalho",
+    "destino": "apps/desktop/test/updates.mjs:200",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(result.state, 'available')",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)",
+      "assert.equal(init.credentials, 'omit')",
+      "assert.equal(init.redirect, 'manual')",
+      "assert.equal(init.body, undefined)",
+      "assert.deepEqual(Object.fromEntries(new Headers(init.headers)), {"
+    ],
+    "windowsMs": 4.88
+  },
+  {
+    "contrato": "FETCH-01 antes de Baixar só há tráfego de metadados",
+    "destino": "apps/desktop/test/updates.mjs:216",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(state, 'available')",
+      "assert.equal(offer.file, packages[0].file)",
+      "assert.equal(offer.size, packages[0].size)",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)"
+    ],
+    "windowsMs": 2.39
+  },
+  {
+    "contrato": "CHECK-10 o prazo da API impede novas requisições inclusive manuais até vencer",
+    "destino": "apps/desktop/test/updates.mjs:225",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(blocked.state, 'error')",
+      "assert.equal(blocked.cache.retryAt, clock.now() + 30_000)",
+      "assert.equal(manual.state, 'error')",
+      "assert.equal(manual.cache.retryAt, blocked.cache.retryAt)",
+      "assert.deepEqual(options.requests, [])",
+      "assert.equal((await check({ ...options, clock, previous:manual.cache })).state, 'available')",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)",
+      "assert.equal(app.snapshot().retryAt,until)",
+      "assert.equal(updateCache(app.profile,app.clock).check.retryAt,until)",
+      "assert.equal(downloads,limit==='latest'?0:1)",
+      "assert.equal(remote.requests.length,3)",
+      "assert.equal(app.snapshot().downloadState,'failed')",
+      "assert.equal(app.snapshot().downloadState,'ready')",
+      "assert.equal(downloads,limit==='latest'?1:2)"
+    ],
+    "windowsMs": 187.28
+  },
+  {
+    "contrato": "304 só reaproveita uma resposta com ETag e assinatura revalidada",
+    "destino": "apps/desktop/test/updates.mjs:275",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(first.cache.etag, etag)",
+      "assert.equal(sent, etag)",
+      "assert.equal(again.state, 'available')",
+      "assert.deepEqual(again.offer, first.offer)",
+      "assert.equal((await check({ ...options, transport })).state, 'error')",
+      "assert.equal(sent, null)",
+      "assert.equal((await check({ ...options, transport, previous:tampered })).state, 'error')"
+    ],
+    "windowsMs": 9.88
+  },
+  {
+    "contrato": "consulta distingue versão atual, metadados indisponíveis e erro de rede",
+    "destino": "apps/desktop/test/updates.mjs:295",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal((await check({ ...options, installed:{ ...installed, version:'0.10.0' } })).state, 'current')",
+      "assert.deepEqual(options.requests.map(request => request.url), [latest])",
+      "assert.equal((await check(github(signed))).state, 'unavailable')",
+      "assert.equal((await check({ ...options, transport:async () => { throw Error('offline') } })).state, 'error')"
+    ],
+    "windowsMs": 8.39
+  },
+  {
+    "contrato": "ETag de uma versão atual sobrevive à reabertura e é revalidado após trocar a versão instalada",
+    "destino": "apps/desktop/test/updates.mjs:308",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(first.state,'current')",
+      "assert.equal(previous.etag,etag)",
+      "assert.equal(url,latest)",
+      "assert.equal(init.headers.get('if-none-match'),etag)",
+      "assert.equal(again.state,'current')",
+      "assert.equal((await check({ ...options, previous:again.cache })).state,'available')",
+      "assert.equal(options.requests[0].init.headers.get('if-none-match'),null)",
+      "assert.deepEqual(options.requests.map(request => request.url),metadata)"
+    ],
+    "windowsMs": 36.61
+  },
+  {
+    "contrato": "a verificação registra a causa e exibe mensagens distintas para certificado, rede, limite e resposta",
+    "destino": "apps/desktop/test/updates.mjs:330",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(state.checkState,'error')",
+      "assert.equal(state.checkFailure,failure)",
+      "assert.match(updateCheckError(state,'pt-BR'),text)",
+      "assert.deepEqual(warnings.mock.calls[0].arguments,['Update check failed','certificate','SELF_SIGNED_CERT_IN_CHAIN'])"
+    ],
+    "windowsMs": 106.84
+  },
+  {
+    "contrato": "a consulta inteira expira em 15 segundos incluindo a leitura de ativos",
+    "destino": "apps/desktop/test/updates.mjs:349",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal(signal.aborted, false)",
+      "assert.equal(signal.aborted, true)",
+      "assert.equal((await pending).state, 'error')"
+    ],
+    "windowsMs": 2.37
+  },
+  {
+    "contrato": "metadados têm limite de bytes e cada redirecionamento exige HTTPS em um domínio autorizado",
+    "destino": "apps/desktop/test/updates.mjs:370",
+    "camada": "metadados",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Transporte controlado permite reproduzir status HTTP. Não mede o comportamento de proxies ou da API real.",
+    "criterios": [
+      "assert.equal((await check({ ...options, transport })).state, 'error')",
+      "assert.equal((await check({ ...options, transport:redirect })).state, 'error')",
+      "assert.deepEqual(calls, [latest, metadata[1], 'https://release-assets.githubusercontent.com/public'])"
+    ],
+    "windowsMs": 25.47
+  },
+  {
+    "contrato": "CHECK-01 abrir o desktop instalado inicia uma consulta pública em segundo plano",
+    "destino": "apps/desktop/test/updates.mjs:389",
+    "camada": "agenda",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Relógio de teste controla concorrência e disparos. Suspensão real do sistema não é reproduzida.",
+    "criterios": [
+      "assert.deepEqual(options.requests, [])",
+      "assert.deepEqual(options.requests.map(request => request.url), [latest])",
+      "assert.equal((await installedApp.check()).state, 'available')",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)"
+    ],
+    "windowsMs": 8.73
+  },
+  {
+    "contrato": "CHECK-02 consultas em 0 h, 6 h e 12 h preservam a agenda apesar da consulta manual",
+    "destino": "apps/desktop/test/updates.mjs:414",
+    "camada": "agenda",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Relógio de teste controla concorrência e disparos. Suspensão real do sistema não é reproduzida.",
+    "criterios": [
+      "assert.deepEqual(times, [0, 2])",
+      "assert.deepEqual(times, [0, 2, 6])",
+      "assert.deepEqual(times, [0, 2, 6, 12])"
+    ],
+    "windowsMs": 1.28
+  },
+  {
+    "contrato": "CHECK-05 após falha concorrente, nova consulta pode concluir sem retomar a agenda parada",
+    "destino": "apps/desktop/test/updates.mjs:432",
+    "camada": "agenda",
+    "classificacao": "essencial",
+    "acao": "adicionar",
+    "limite": "Relógio de teste controla concorrência e disparos. Suspensão real do sistema não é reproduzida.",
+    "criterios": [
+      "assert.equal(calls, 1)",
+      "assert.equal(result.status, 'rejected')",
+      "assert.equal(result.reason, failure)",
+      "assert.equal((await app.check()).state, 'current')",
+      "assert.equal(calls, 2)"
+    ],
+    "windowsMs": 6.18
+  },
+  {
+    "contrato": "CHECK-05 pedidos concorrentes recebem a mesma resposta de uma consulta",
+    "destino": "apps/desktop/test/updates.mjs:457",
+    "camada": "agenda",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Relógio de teste controla concorrência e disparos. Suspensão real do sistema não é reproduzida.",
+    "criterios": [
+      "assert.equal(a, b)",
+      "assert.equal(b.state, 'available')",
+      "assert.equal(b.offer.file, packages[0].file)",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)"
+    ],
+    "windowsMs": 9.56
+  },
+  {
+    "contrato": "retomar depois de duas janelas perdidas consulta uma vez e volta ao calendário da abertura",
+    "destino": "apps/desktop/test/updates.mjs:478",
+    "camada": "agenda",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Relógio de teste controla concorrência e disparos. Suspensão real do sistema não é reproduzida.",
+    "criterios": [
+      "assert.deepEqual(times, [0, 14])",
+      "assert.deepEqual(times, [0, 14, 18])"
+    ],
+    "windowsMs": 0.32
+  },
+  {
+    "contrato": "NOTICE-05 o lembrete persiste por 24 h apenas para a tag adiada",
+    "destino": "apps/desktop/test/updates.mjs:490",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.equal(reopened.deferred('v0.10.0'), true)",
+      "assert.equal(reopened.deferred('v0.11.0'), false)",
+      "assert.equal(updateCache(await temporaryDirectory(t), clock).deferred('v0.10.0'), false)",
+      "assert.equal(reopened.deferred('v0.10.0'), false)"
+    ],
+    "windowsMs": 60.56
+  },
+  {
+    "contrato": "NOTICE-07 o aviso reaparece ao vencerem as 24 h com o Mirai aberto",
+    "destino": "apps/desktop/test/updates.mjs:505",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.deepEqual(notifications, [])",
+      "assert.deepEqual(notifications, [false])"
+    ],
+    "windowsMs": 23.28
+  },
+  {
+    "contrato": "RECOVER-06 histórico local registra origem, destino, etapa e resultado sem dados privados",
+    "destino": "apps/desktop/test/updates.mjs:520",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.deepEqual(updateCache(profile, clock).history, expected)",
+      "assert.deepEqual(JSON.parse(await readFile(join(cache.directory, 'history.json'), 'utf8')), expected)",
+      "assert.throws(() => cache.record({ ...entry, result:'secret data' }))"
+    ],
+    "windowsMs": 28.94
+  },
+  {
+    "contrato": "o perfil mantém ETag, metadados e janela da API, sem expor o arquivo ou deixar gravações parciais",
+    "destino": "apps/desktop/test/updates.mjs:535",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.deepEqual(reopened.check, JSON.parse(JSON.stringify({ ...first.cache, retryAt:clock.now() + 1000 })))",
+      "assert.equal((await check({ ...options, clock, previous:reopened.check })).state, 'error')",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)",
+      "assert.deepEqual(files, ['check.json'])",
+      "assert.equal((await stat(cache.directory)).mode & 0o777, 0o700)",
+      "assert.equal((await stat(join(cache.directory, files[0]))).mode & 0o777, 0o600)"
+    ],
+    "windowsMs": 21.19
+  },
+  {
+    "contrato": "o perfil conserva o pacote pronto para a oferta exata e descarta o parcial órfão",
+    "destino": "apps/desktop/test/updates.mjs:554",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.deepEqual(reopened.ready, { offerId:offer.offerId, signed })",
+      "assert.equal(await readFile(reopened.packagePath(offer), 'utf8'), packages[0].file)",
+      "assert.rejects(readFile(orphan), { code:'ENOENT' })",
+      "assert.rejects(readFile(reopened.packagePath(other)), { code:'ENOENT' })",
+      "assert.rejects(readFile(reopened.packagePath(offer)), { code:'ENOENT' })",
+      "assert.equal(updateCache(profile).ready, undefined)"
+    ],
+    "windowsMs": 39.45
+  },
+  {
+    "contrato": "metadados malformados no perfil não impedem outra consulta nem autorizam o pacote",
+    "destino": "apps/desktop/test/updates.mjs:575",
+    "camada": "perfil e cache",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Os arquivos temporários permitem reabertura. Não há desligamento físico no meio da escrita.",
+    "criterios": [
+      "assert.deepEqual(reopened.check, {})",
+      "assert.equal(reopened.ready, undefined)",
+      "assert.equal((await check({ ...options, previous:reopened.check })).state, 'available')",
+      "assert.deepEqual(options.requests.map(request => request.url), metadata)"
+    ],
+    "windowsMs": 62.96
+  },
+  {
+    "contrato": "FETCH-02 dois cliques em Baixar transferem uma vez o arquivo da oferta",
+    "destino": "apps/desktop/test/updates.mjs:602",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.deepEqual(calls, [])",
+      "assert.deepEqual(calls, [assets + packages[0].file])",
+      "assert.deepEqual(sent, [payload.length])",
+      "assert.deepEqual(first, { state:'ready', path:cache.packagePath(offer) })",
+      "assert.deepEqual(second, first)",
+      "assert.deepEqual(await readFile(first.path), payload)",
+      "assert.equal((await stat(first.path)).mode & 0o777, 0o600)"
+    ],
+    "windowsMs": 154.33
+  },
+  {
+    "contrato": "FETCH-06 erro de rede, disco cheio e 60 s de inatividade permitem recomeçar de zero",
+    "destino": "apps/desktop/test/updates.mjs:631",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.equal(transferSignal.aborted,false)",
+      "assert.deepEqual(events, [[0, payload.length], [5, payload.length]])",
+      "assert.equal(transferSignal.aborted,true)",
+      "assert.deepEqual(await pending, { state:'failed', reason:failure })",
+      "assert.deepEqual(await readdir(cache.directory), [])",
+      "assert.equal(result.state, 'ready')",
+      "assert.deepEqual(events, [[0, payload.length], [payload.length, payload.length]])",
+      "assert.deepEqual(await readFile(result.path), payload)"
+    ],
+    "windowsMs": 173.88
+  },
+  {
+    "contrato": "FETCH-07 assinatura, versão, destino, tamanho ou SHA-256 divergentes impedem execução",
+    "destino": "apps/desktop/test/updates.mjs:673",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.equal(await verifyPackage(path, offer, signed, source), true)",
+      "assert.equal(await verifyPackage(path, { ...offer, ...change }, signed, source), false)",
+      "assert.equal(await verifyPackage(path, offer, { ...signed, signature:'invalid' }, source), false)",
+      "assert.equal(await verifyPackage(path, offer, signed, { ...source, installed:{ ...installed, version:'0.11.0' } }), false)",
+      "assert.equal(await verifyPackage(path, offer, signed, source), false)"
+    ],
+    "windowsMs": 95.43
+  },
+  {
+    "contrato": "FETCH-08 a falha de integridade descarta o arquivo e exibe erro antes da nova tentativa",
+    "destino": "apps/desktop/test/updates.mjs:689",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.deepEqual(await start(), { state:'failed', reason:'integrity' })",
+      "assert.equal(cache.ready, undefined)",
+      "assert.deepEqual(await readdir(cache.directory), [])",
+      "assert.equal(count, 1)",
+      "assert.equal(retry.state, 'ready')",
+      "assert.deepEqual(await readFile(retry.path), payload)"
+    ],
+    "windowsMs": 73.44
+  },
+  {
+    "contrato": "cancelar elimina o arquivo incompleto e interrompe a leitura",
+    "destino": "apps/desktop/test/updates.mjs:702",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.match(partial, /\\.part$/)",
+      "assert.deepEqual(await readFile(join(cache.directory, partial)), payload.subarray(0, 5))",
+      "assert.deepEqual(await result, { state:'cancelled' })",
+      "assert.equal(signal.aborted, true)",
+      "assert.deepEqual(await readdir(cache.directory), [])"
+    ],
+    "windowsMs": 48.04
+  },
+  {
+    "contrato": "truncamento, tamanho excessivo e Content-Length divergente não publicam nem excedem o limite",
+    "destino": "apps/desktop/test/updates.mjs:719",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.deepEqual(await start(), { state:'failed', reason:'integrity' })",
+      "assert.equal(events.every(n => n <= payload.length), true)",
+      "assert.deepEqual(await readdir(cache.directory), [])"
+    ],
+    "windowsMs": 60.02
+  },
+  {
+    "contrato": "o progresso soma os blocos recebidos e só publica o pacote completo",
+    "destino": "apps/desktop/test/updates.mjs:730",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.equal(cache.ready, undefined)",
+      "assert.equal((await pending).state, 'ready')",
+      "assert.deepEqual(progress, [[0, payload.length], [3, payload.length], [payload.length, payload.length]])"
+    ],
+    "windowsMs": 49.27
+  },
+  {
+    "contrato": "a reabertura confere outra vez o arquivo e remove um pacote trocado",
+    "destino": "apps/desktop/test/updates.mjs:750",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.deepEqual(await restorePackage(updateCache(profile), source), { path, offer, signed })",
+      "assert.equal(await restorePackage(updateCache(profile), source), undefined)",
+      "assert.rejects(readFile(path), { code:'ENOENT' })",
+      "assert.equal(updateCache(profile).ready, undefined)"
+    ],
+    "windowsMs": 87.1
+  },
+  {
+    "contrato": "o descarte após adulteração da assinatura local elimina o instalador da oferta",
+    "destino": "apps/desktop/test/updates.mjs:760",
+    "camada": "transferência",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o artefato ou o estado da transferência com insumos controlados. A rede de produção fica fora.",
+    "criterios": [
+      "assert.equal(await restorePackage(updateCache(profile), source), undefined)",
+      "assert.rejects(readFile(path), { code:'ENOENT' })",
+      "assert.equal(updateCache(profile).ready, undefined)"
+    ],
+    "windowsMs": 35.13
+  },
+  {
+    "contrato": "o IPC genérico não encaminha comandos de atualização do serviço",
+    "destino": "apps/desktop/test/updates.mjs:799",
+    "camada": "IPC e preparação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A ponte é exercitada em ambiente local. Uma janela instalada pode divergir.",
+    "criterios": [
+      "assert.equal(result.ok, false)",
+      "assert.deepEqual(requests, [])",
+      "assert.equal(clients.length, 0)"
+    ],
+    "windowsMs": 299.8
+  },
+  {
+    "contrato": "a preparação fixa o cliente e só o cancelamento restaura os pedidos e as assinaturas",
+    "destino": "apps/desktop/test/updates.mjs:809",
+    "camada": "IPC e preparação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A ponte é exercitada em ambiente local. Uma janela instalada pode divergir.",
+    "criterios": [
+      "assert.deepEqual(await gateway.updateStatus(), { turns:1, terminals:2, otherClient:false })",
+      "assert.equal(reservation.pid, 101)",
+      "assert.rejects(info())",
+      "assert.rejects(gateway.reserveUpdate())",
+      "assert.deepEqual(events, [])",
+      "assert.equal((await info()).pid, 101)",
+      "assert.equal(events[0]?.connected, true))",
+      "assert.equal(clients.length, 1)",
+      "assert.deepEqual(requests.map(item => item.action), ['system.info','updates.status','updates.reserve','updates.cancel','system.info','events.read'])",
+      "assert.deepEqual(requests[3].payload, { reservation:'token' })",
+      "assert.rejects(reservation.commit())"
+    ],
+    "windowsMs": 513.62
+  },
+  {
+    "contrato": "a confirmação usa a reserva uma vez e não reconecta ao serviço antigo",
+    "destino": "apps/desktop/test/updates.mjs:830",
+    "camada": "IPC e preparação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A ponte é exercitada em ambiente local. Uma janela instalada pode divergir.",
+    "criterios": [
+      "assert.rejects(reservation.commit())",
+      "assert.rejects(info())",
+      "assert.deepEqual(requests.at(-1), { connection:1, action:'updates.commit', payload:{ reservation:'token' } })",
+      "assert.equal(requests.length, 3)",
+      "assert.equal(clients.length, 1)"
+    ],
+    "windowsMs": 116.98
+  },
+  {
+    "contrato": "perder o socket ou receber outra identidade aborta a preparação",
+    "destino": "apps/desktop/test/updates.mjs:843",
+    "camada": "IPC e preparação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A ponte é exercitada em ambiente local. Uma janela instalada pode divergir.",
+    "criterios": [
+      "assert.rejects(held.commit())",
+      "assert.equal(clients.length, 1)",
+      "assert.equal((await info()).pid, 101)",
+      "assert.equal(clients.length, 2)"
+    ],
+    "windowsMs": 171.01
+  },
+  {
+    "contrato": "uma falha de gravação não mantém a autorização de uma oferta retirada",
+    "destino": "apps/desktop/test/updates.mjs:912",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(app.snapshot().checkState,'unavailable')",
+      "assert.deepEqual(app.snapshot().actions,['check'])",
+      "assert.rejects(app.act('install',offerId))",
+      "assert.deepEqual(app.installs,[])"
+    ],
+    "windowsMs": 19.34
+  },
+  {
+    "contrato": "retirar a publicação durante a transferência impede que a resposta antiga libere a instalação",
+    "destino": "apps/desktop/test/updates.mjs:926",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(app.snapshot().received,5))",
+      "assert.equal(app.snapshot().checkState,state)",
+      "assert.equal(app.snapshot().offer,undefined)",
+      "assert.equal(app.snapshot().downloadState,'idle')",
+      "assert.deepEqual(app.snapshot().actions,['check'])",
+      "assert.equal(app.cache.ready,undefined)"
+    ],
+    "windowsMs": 209.69
+  },
+  {
+    "contrato": "falha transitória mantém o pacote, nova assinatura com conteúdo diferente na mesma tag exige baixar de novo",
+    "destino": "apps/desktop/test/updates.mjs:946",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(app.snapshot().checkState,'error')",
+      "assert.equal(app.snapshot().offer.offerId,offerId)",
+      "assert.ok(app.snapshot().actions.includes('install'))",
+      "assert.notEqual(app.snapshot().offer.offerId,offerId)",
+      "assert.ok(app.snapshot().actions.includes('download'))",
+      "assert.ok(!app.snapshot().actions.includes('install'))",
+      "assert.rejects(app.act('install',offerId))",
+      "assert.equal(app.cache.ready,undefined)"
+    ],
+    "windowsMs": 69.96
+  },
+  {
+    "contrato": "o prazo de 15 s da consulta de abertura independe do serviço ao restaurar o pacote",
+    "destino": "apps/desktop/test/updates.mjs:965",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(reopened.snapshot().downloadState,'ready'))",
+      "assert.equal(reopened.snapshot().checkState,'checking')",
+      "assert.equal(reopened.snapshot().checkState,'error')",
+      "assert.equal(reopened.snapshot().blockers.unknown,true)",
+      "assert.ok(!reopened.snapshot().actions.includes('install'))"
+    ],
+    "windowsMs": 100.65
+  },
+  {
+    "contrato": "o controlador compartilha a consulta inicial, preserva o calendário e expõe só dados visuais",
+    "destino": "apps/desktop/test/updates.mjs:983",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().checkState, 'checking')",
+      "assert.deepEqual(calls, metadata)",
+      "assert.deepEqual(state.offer, { offerId:readOffer(signedRelease(), keys.publicKey, installed).offerId,",
+      "assert.equal(state.installed, '0.9.0')",
+      "assert.equal(state.checkState, 'available')",
+      "assert.deepEqual(state.actions, ['check','notes','defer','download'])",
+      "assert.doesNotMatch(JSON.stringify(state), /signed|manifest|sha256|\\.deb|signature|path|publicKey|https:/)",
+      "assert.equal(calls.length, 9))",
+      "assert.deepEqual(calls, [...metadata, ...metadata, ...metadata])"
+    ],
+    "windowsMs": 106.93
+  },
+  {
+    "contrato": "adiar mantém as ações em Configurações, vence em 24 h e não oculta a próxima tag",
+    "destino": "apps/desktop/test/updates.mjs:1002",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().deferred, true)",
+      "assert.ok(snapshot().actions.includes('download'))",
+      "assert.deepEqual(notes, ['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])",
+      "assert.equal(events.at(-1).deferred, false)",
+      "assert.equal(snapshot().offer.version, '0.11.0')",
+      "assert.equal(snapshot().deferred, false)",
+      "assert.ok(events.every((event,i) => !i || event.revision > events[i-1].revision))",
+      "assert.equal(events.length, count)"
+    ],
+    "windowsMs": 63.52
+  },
+  {
+    "contrato": "ações fora de ordem, sem identidade ou da versão anterior não iniciam transferências",
+    "destino": "apps/desktop/test/updates.mjs:1028",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.rejects(act(action, offerId))",
+      "assert.rejects(act(action))",
+      "assert.rejects(act(action, 'stale'))",
+      "assert.deepEqual(calls, metadata)",
+      "assert.deepEqual(installs, [])",
+      "assert.deepEqual(notes, [])",
+      "assert.equal(snapshot().deferred, false)"
+    ],
+    "windowsMs": 17.87
+  },
+  {
+    "contrato": "o controlador agrupa progresso rápido e preserva uma única transferência durante a consulta",
+    "destino": "apps/desktop/test/updates.mjs:1045",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().received, 2))",
+      "assert.equal(snapshot().offer.offerId, offerId)",
+      "assert.equal(calls.filter(url => url.endsWith('.deb')).length, 1)",
+      "assert.ok(events.filter(state => state.downloadState === 'downloading').length <= 5)",
+      "assert.ok(events.some(state => state.downloadState === 'verifying' && state.received === payload.length))",
+      "assert.equal(snapshot().downloadState, 'ready')",
+      "assert.deepEqual(installs, [])",
+      "assert.doesNotMatch(JSON.stringify(events), /\\.deb|\\.part|signature|sha256|https:/)"
+    ],
+    "windowsMs": 106.3
+  },
+  {
+    "contrato": "cancelar restaura a oferta e outra tentativa descarta o erro de transferência",
+    "destino": "apps/desktop/test/updates.mjs:1072",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().received, 5))",
+      "assert.equal(snapshot().downloadState, 'idle')",
+      "assert.equal(snapshot().received, 0)",
+      "assert.ok(snapshot().actions.includes('download'))",
+      "assert.equal((await readdir(cache.directory)).some(name => name.endsWith('.part')), false)",
+      "assert.equal(snapshot().failure, 'integrity')",
+      "assert.ok(snapshot().actions.includes('retry'))",
+      "assert.equal(snapshot().downloadState, 'ready')",
+      "assert.equal(snapshot().failure, undefined)"
+    ],
+    "windowsMs": 104.5
+  },
+  {
+    "contrato": "SAFE-02 o pacote verificado bloqueado sobrevive à reabertura para a mesma oferta",
+    "destino": "apps/desktop/test/updates.mjs:1095",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(app.snapshot().blockers.turns, 1)",
+      "assert.ok(!app.snapshot().actions.includes('install'))",
+      "assert.rejects(app.act('install', offerId))",
+      "assert.equal(reopened.snapshot().downloadState, 'ready')",
+      "assert.equal(reopened.snapshot().offer.offerId, offerId)",
+      "assert.equal(reopened.snapshot().blockers.terminals, 2)",
+      "assert.ok(!reopened.snapshot().actions.includes('install'))",
+      "assert.ok(reopened.snapshot().actions.includes('install')))",
+      "assert.deepEqual(reopened.calls, metadata)",
+      "assert.deepEqual([...app.installs, ...reopened.installs], [])",
+      "assert.deepEqual(await readFile(app.cache.packagePath(readOffer(signedRelease(), keys.publicKey, installed))), payload)"
+    ],
+    "windowsMs": 112.54
+  },
+  {
+    "contrato": "a falta de serviço preserva os detalhes e bloqueia só a instalação",
+    "destino": "apps/desktop/test/updates.mjs:1120",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().blockers.unknown, true)",
+      "assert.equal(snapshot().downloadState, 'ready')",
+      "assert.ok(snapshot().actions.includes('notes'))",
+      "assert.ok(snapshot().actions.includes('check'))",
+      "assert.rejects(act('install', offerId))"
+    ],
+    "windowsMs": 28.14
+  },
+  {
+    "contrato": "APPLY-01 repetição e nova oferta não trocam nem duplicam a instalação confirmada",
+    "destino": "apps/desktop/test/updates.mjs:1132",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(preparations.length, 1))",
+      "assert.equal(snapshot().preparing, true)",
+      "assert.equal(snapshot().offer.offerId, offerId)",
+      "assert.ok(!snapshot().actions.includes('install'))",
+      "assert.deepEqual(preparations, [{ path:cache.packagePath(before), offer:before, signed:signedRelease() }])"
+    ],
+    "windowsMs": 85.25
+  },
+  {
+    "contrato": "a troca do pacote pronto antes da confirmação impede preparar a saída",
+    "destino": "apps/desktop/test/updates.mjs:1153",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.equal(snapshot().failure, 'integrity')",
+      "assert.deepEqual(installs, [])",
+      "assert.equal(cache.ready, undefined)"
+    ],
+    "windowsMs": 22.32
+  },
+  {
+    "contrato": "uma resposta de impedimentos antiga não reabilita a instalação",
+    "destino": "apps/desktop/test/updates.mjs:1166",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.deepEqual(snapshot().blockers, { turns:2, terminals:1, otherClient:false, unknown:false })",
+      "assert.ok(!snapshot().actions.includes('install'))"
+    ],
+    "windowsMs": 17.12
+  },
+  {
+    "contrato": "a interface recebe só versão e resultado da tentativa",
+    "destino": "apps/desktop/test/updates.mjs:1182",
+    "camada": "controlador",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Testa decisões do controlador com respostas programadas. A apresentação no renderer requer a jornada desktop.",
+    "criterios": [
+      "assert.deepEqual(snapshot().attempt, { version:'0.10.0', result:'denied' })",
+      "assert.deepEqual(snapshot().actions, ['check','notes','retry'])"
+    ],
+    "windowsMs": 13.43
+  },
+  {
+    "contrato": "SAFE-06 todas as janelas guardam abas e rascunhos antes de parar sem gravar o arquivo original",
+    "destino": "apps/desktop/test/updates.mjs:1242",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.deepEqual(workspaceTabs(db, command('tabs.read',target)).tabs,[{kind:'file',target,path}])",
+      "assert.equal(draft.content,'último '+target.workspaceId)",
+      "assert.equal(draft.dirty,true)",
+      "assert.equal(await readFile(join(dir,path),'utf8'),'original')",
+      "assert.deepEqual(order, [])",
+      "assert.equal(await finished, undefined)",
+      "assert.deepEqual(order.slice(0,2).sort(), ['save0','save1'])",
+      "assert.deepEqual(order.slice(2), ['reserve','launch 215','commit','authorize','exit'])",
+      "assert.ok(windows.every(window => !window.enabled))"
+    ],
+    "windowsMs": 421.06
+  },
+  {
+    "contrato": "SAFE-07 falha de persistência exibe erro e mantém a janela aberta sem instalar",
+    "destino": "apps/desktop/test/updates.mjs:1291",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.equal(snapshot().prepareError, 'save')",
+      "assert.equal(snapshot().downloadState, 'ready')",
+      "assert.equal(snapshot().preparing, false)",
+      "assert.deepEqual(order, ['save0'])",
+      "assert.ok(windows.every(window => window.enabled))"
+    ],
+    "windowsMs": 996.67
+  },
+  {
+    "contrato": "reserva recusada ou auxiliar indisponível restaura todas as janelas",
+    "destino": "apps/desktop/test/updates.mjs:1317",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.equal(await prepareInstall(options), fail === 'reserve' ? 'service' : 'helper')",
+      "assert.deepEqual(order.slice(2),fail === 'reserve' ? [] : ['reserve','cancel'])",
+      "assert.ok(windows.every(window => window.enabled))"
+    ],
+    "windowsMs": 36.93
+  },
+  {
+    "contrato": "uma parada rejeitada aborta o auxiliar antes de autorizar o instalador",
+    "destino": "apps/desktop/test/updates.mjs:1327",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.equal(await prepareInstall(options), 'service')",
+      "assert.deepEqual(order, ['save0','reserve','launch 215','abort','cancel'])",
+      "assert.equal(windows[0].enabled, true)"
+    ],
+    "windowsMs": 1.61
+  },
+  {
+    "contrato": "falha da autorização privada após a parada permite reconectar ao serviço",
+    "destino": "apps/desktop/test/updates.mjs:1336",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.equal(await prepareInstall(options), 'helper')",
+      "assert.deepEqual(order, ['save0','abort'])",
+      "assert.equal(windows[0].enabled, true)",
+      "assert.equal((await info()).pid, 101)",
+      "assert.equal(clients.length, 2)"
+    ],
+    "windowsMs": 417.5
+  },
+  {
+    "contrato": "janela de origem inesperada ou aberta durante a preparação impede a saída",
+    "destino": "apps/desktop/test/updates.mjs:1349",
+    "camada": "fechamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência de preparação é observável. A parada física dos processos depende da prova instalada.",
+    "criterios": [
+      "assert.equal(await prepareInstall(first.options), 'save')",
+      "assert.deepEqual(first.order, [])",
+      "assert.equal(await prepareInstall(options), 'save')",
+      "assert.deepEqual(order, ['save0','reserve','launch 215','abort','cancel'])",
+      "assert.ok(windows.every(window => window.enabled))"
+    ],
+    "windowsMs": 1.81
+  },
+  {
+    "contrato": "APPLY-09 o sucesso elimina cache do pacote e tentativa pendente",
+    "destino": "apps/desktop/test/updates.mjs:1386",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.deepEqual(await readFile(path),payload)",
+      "assert.deepEqual(attempts.pending(), {",
+      "assert.deepEqual(confirm(),{version:'0.10.0',result:'success'})",
+      "assert.equal(attempts.pending(),undefined)",
+      "assert.rejects(readFile(path), { code:'ENOENT' })",
+      "assert.deepEqual((await readdir(cache.directory)).sort(),['history.json'])",
+      "assert.deepEqual(cache.history.map(({step,result})=>[step,result]), [",
+      "assert.ok(cache.history.every(row=>row.from==='0.9.0' && row.to==='0.10.0' &&",
+      "assert.equal(confirm(), undefined)"
+    ],
+    "windowsMs": 99.48
+  },
+  {
+    "contrato": "a tentativa exige ID, perfil e pacote certos e cada etapa só avança uma vez",
+    "destino": "apps/desktop/test/updates.mjs:1405",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.match(id,/^[0-9a-f-]{36}$/)",
+      "assert.throws(() => attempts.begin(pkg))",
+      "assert.throws(() => attempts.shutdown('outro'))",
+      "assert.throws(() => attempts.claim(id))",
+      "assert.doesNotMatch(data.toString(),/\\.deb|token|password|workspace|signature|manifest|conversation/)",
+      "assert.equal(updateAttempts(copied,source).pending(),undefined)",
+      "assert.throws(() => attempts.shutdown(id))",
+      "assert.throws(() => attempts.installing(id))",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 98.06
+  },
+  {
+    "contrato": "uma tentativa interrompida não autoriza repetição automática e conserva o pacote",
+    "destino": "apps/desktop/test/updates.mjs:1426",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.deepEqual(attempt,{version:'0.10.0',result:'interrupted'})",
+      "assert.throws(() => attempts.shutdown(id))",
+      "assert.deepEqual(installs,[])",
+      "assert.deepEqual(snapshot().attempt,attempt)",
+      "assert.ok(!snapshot().actions.includes('install'))",
+      "assert.deepEqual(await readFile(path),payload)",
+      "assert.equal(cache.history.at(-1).result,'interrupted')"
+    ],
+    "windowsMs": 59.55
+  },
+  {
+    "contrato": "uma recusa ou falha do instalador prevalece sobre a versão em execução",
+    "destino": "apps/desktop/test/updates.mjs:1440",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.deepEqual(confirm(),{version:'0.10.0',result})",
+      "assert.equal(attempts.pending().result,result)",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 273.33
+  },
+  {
+    "contrato": "a confirmação exige o perfil, a identidade da tentativa, a versão e o serviço correspondentes",
+    "destino": "apps/desktop/test/updates.mjs:1449",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.deepEqual(confirm(serviceInfo,updated,'outro'),{version:'0.10.0',result:'mismatch'})",
+      "assert.deepEqual(confirm(serviceInfo,installed),{version:'0.10.0',result:'mismatch'})",
+      "assert.deepEqual(confirm(serviceInfo,{ ...updated,arch:'arm64' }),{version:'0.10.0',result:'mismatch'})",
+      "assert.deepEqual(confirm(null),{version:'0.10.0',result:'unavailable'})",
+      "assert.deepEqual(confirm({ ...serviceInfo,...change }),{version:'0.10.0',result:'mismatch'})",
+      "assert.equal(attempts.pending().step,'reopen')",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 190.92
+  },
+  {
+    "contrato": "RECOVER-03 nova tentativa revalida a oferta e retorna ao download ou à confirmação",
+    "destino": "apps/desktop/test/updates.mjs:1462",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.deepEqual(calls,[...metadata,...metadata])",
+      "assert.equal(snapshot().attempt,undefined)",
+      "assert.equal(snapshot().downloadState,invalid ? 'idle' : 'ready')",
+      "assert.ok(snapshot().actions.includes(invalid ? 'download' : 'install'))",
+      "assert.equal(snapshot().offer.offerId,offerId)",
+      "assert.deepEqual(installs,[])",
+      "assert.rejects(readFile(path),{code:'ENOENT'})"
+    ],
+    "windowsMs": 239.47
+  },
+  {
+    "contrato": "nova tentativa confirma o serviço que voltou quando a versão de destino já está instalada",
+    "destino": "apps/desktop/test/updates.mjs:1481",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.equal(snapshot().checkState,'current')",
+      "assert.equal(snapshot().attempt.result,'unavailable')",
+      "assert.deepEqual(calls,[latest,latest])",
+      "assert.deepEqual(snapshot().attempt,{version:'0.10.0',result:'success'})",
+      "assert.deepEqual(snapshot().actions,['check'])",
+      "assert.equal(attempts.pending(),undefined)",
+      "assert.rejects(readFile(path),{code:'ENOENT'})",
+      "assert.deepEqual(installs,[])"
+    ],
+    "windowsMs": 196.04
+  },
+  {
+    "contrato": "o registro rejeita a troca de caminho, oferta, assinatura ou destino antes de abrir a tentativa",
+    "destino": "apps/desktop/test/updates.mjs:1499",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.throws(() => attempts.begin({ offer, signed, path, ...replacement }))",
+      "assert.equal(attempts.pending(), undefined)",
+      "assert.deepEqual(cache.history, [])",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 84.84
+  },
+  {
+    "contrato": "registro local com versão, ID ou etapa malformados não confirma a abertura",
+    "destino": "apps/desktop/test/updates.mjs:1516",
+    "camada": "tentativas",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Distingue o estado da tentativa pelo registro local. Falta simular interrupção física em cada etapa.",
+    "criterios": [
+      "assert.equal(confirm(),undefined)",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 128.56
+  },
+  {
+    "contrato": "SAFE-08 a substituição aguarda a saída comprovada do serviço e do desktop",
+    "destino": "apps/desktop/test/updates.mjs:1544",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.equal(attempts.pending().step,'shutdown')",
+      "assert.deepEqual(applied,[])",
+      "assert.deepEqual(openings,[])",
+      "assert.deepEqual(applied,[pkg])",
+      "assert.deepEqual(openings,[{ id, profile, executable:options.session.executable }])",
+      "assert.equal(attempts.pending().result,'success')"
+    ],
+    "windowsMs": 1159.2
+  },
+  {
+    "contrato": "perder o canal privado ou receber liberação de outra tentativa não instala nem reabre",
+    "destino": "apps/desktop/test/updates.mjs:1571",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.deepEqual(applied,[])",
+      "assert.deepEqual(openings,[])",
+      "assert.equal(attempts.pending().result,'interrupted')"
+    ],
+    "windowsMs": 301.56
+  },
+  {
+    "contrato": "um segundo auxiliar não altera arquivos em uso, repete a instalação nem deixa travas órfãs",
+    "destino": "apps/desktop/test/updates.mjs:1582",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.throws(() => profileLock(profile,'helper'))",
+      "assert.rejects(runHelper(options))",
+      "assert.equal(await readFile(partial,'utf8'),'active')",
+      "assert.rejects(runHelper({ ...options, authorize:async () => options.session.id }))",
+      "assert.deepEqual(applied,[pkg])",
+      "assert.equal(openings.length,1)"
+    ],
+    "windowsMs": 262.57
+  },
+  {
+    "contrato": "o auxiliar detecta adulteração depois da autorização e volta sem executar o arquivo",
+    "destino": "apps/desktop/test/updates.mjs:1599",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.deepEqual(applied,[])",
+      "assert.equal(openings.length,1)",
+      "assert.equal(attempts.pending().result,'failed')",
+      "assert.rejects(readFile(path),{ code:'ENOENT' })"
+    ],
+    "windowsMs": 544.27
+  },
+  {
+    "contrato": "RECOVER-01 recusa ou falha após saída tenta reabrir a instalação utilizável uma vez",
+    "destino": "apps/desktop/test/updates.mjs:1618",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.deepEqual(openings,[{ id, profile, executable:options.session.executable }])",
+      "assert.equal(attempts.pending().step,'reopen')",
+      "assert.equal(attempts.pending().result,result === 'exception' ? 'failed' : result)"
+    ],
+    "windowsMs": 573.78
+  },
+  {
+    "contrato": "um PID vivo no prazo final impede qualquer mudança da instalação",
+    "destino": "apps/desktop/test/updates.mjs:1631",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.deepEqual(applied,[])",
+      "assert.deepEqual(openings,[])",
+      "assert.equal(attempts.pending().result,'timeout')"
+    ],
+    "windowsMs": 58.22
+  },
+  {
+    "contrato": "RECOVER-04 falha de lançamento ou 60 s sem resposta oferecem externamente o pacote correto",
+    "destino": "apps/desktop/test/updates.mjs:1643",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.equal(signal.aborted,false)",
+      "assert.deepEqual(prompts,[])",
+      "assert.equal(signal.aborted,true)",
+      "assert.equal(openings.length,1)",
+      "assert.equal(prompts.length,1)",
+      "assert.equal(prompts[0][0],'/usr/bin/zenity')",
+      "assert.match(prompts[0][1].join(' '),/Mirai-0\\.10\\.0-linux-x64\\.deb/)",
+      "assert.ok(prompts[0][1].includes('--ok-label=Abrir instalador oficial'))",
+      "assert.equal(attempts.pending().result,reason)"
+    ],
+    "windowsMs": 183.66
+  },
+  {
+    "contrato": "RECOVER-05 a recuperação abre no navegador a página oficial da versão",
+    "destino": "apps/desktop/test/updates.mjs:1675",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.equal(calls.length,2)",
+      "assert.ok(calls[0].args.join(' ').includes(target.file))",
+      "assert.ok(calls[0].args.join(' ').includes('Open official installer'))",
+      "assert.equal(calls[1].args.at(-1),'https://github.com/Wuerike/mirai/releases/tag/v0.10.0')",
+      "assert.doesNotMatch(JSON.stringify(calls),/example.invalid/)",
+      "assert.rejects(recoveryDialog({ ...installed,version },'pt-BR',async file => calls.push(file)))",
+      "assert.deepEqual(calls,[])"
+    ],
+    "windowsMs": 1.13
+  },
+  {
+    "contrato": "a confirmação de abertura antes do limite cancela a recuperação e o serviço preso não duplica o desktop",
+    "destino": "apps/desktop/test/updates.mjs:1693",
+    "camada": "supervisor",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Cobre estados de saída e recuperação do auxiliar sob controle. A transição instalada valida a conta real.",
+    "criterios": [
+      "assert.deepEqual(prompts,stuck === 'servicePid' ? ['servicePid'] : [])",
+      "assert.equal(openings.length,stuck === 'none' ? 1 : 0)"
+    ],
+    "windowsMs": 211.82
+  },
+  {
+    "contrato": "o Inno Setup usa a pasta de origem sem encerrar outros programas, elevar ou reiniciar o Windows",
+    "destino": "apps/desktop/test/updates.mjs:1717",
+    "camada": "Windows",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o contrato com Inno Setup. Requer execução do EXE na matriz.",
+    "criterios": [
+      "assert.equal(await installWindows(windowsApp,pkg,source,async (file,args) => {",
+      "assert.equal(calls.length,1)",
+      "assert.equal(calls[0].bytes,'Mirai-0.10.0-windows-x64.exe')",
+      "assert.match(calls[0].file,/\\.exe$/)",
+      "assert.deepEqual(calls[0].args.sort(),['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/RESTARTEXITCODE=3010',",
+      "assert.match(recipe,/^PrivilegesRequired=lowest$/m)"
+    ],
+    "windowsMs": 24.06
+  },
+  {
+    "contrato": "o código de reinício pendente difere de cancelamento e falhas do Inno Setup",
+    "destino": "apps/desktop/test/updates.mjs:1733",
+    "camada": "Windows",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o contrato com Inno Setup. Requer execução do EXE na matriz.",
+    "criterios": [
+      "assert.equal(await installWindows(windowsApp,pkg,source,async () => code),result)"
+    ],
+    "windowsMs": 63.6
+  },
+  {
+    "contrato": "o instalador do Windows recusa caminho relativo, outro destino ou arquivo trocado",
+    "destino": "apps/desktop/test/updates.mjs:1740",
+    "camada": "Windows",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica o contrato com Inno Setup. Requer execução do EXE na matriz.",
+    "criterios": [
+      "assert.equal(await installWindows(path,pkg,source,run),'failed')",
+      "assert.equal(await installWindows(windowsApp,linux.pkg,linux.source,run),'failed')",
+      "assert.equal(await installWindows(windowsApp,pkg,source,run),'failed')",
+      "assert.deepEqual(calls,[])"
+    ],
+    "windowsMs": 59.25
+  },
+  {
+    "contrato": "polkit recebe só o comando fixo e o APT usa a cópia privada na conta autorizada",
+    "destino": "apps/desktop/test/updates.mjs:1769",
+    "camada": "Linux",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O contrato com polkit e APT requer confirmação na VM com DEB.",
+    "criterios": [
+      "assert.equal(result,'success')",
+      "assert.deepEqual(grants,[{file:'/usr/bin/pkexec',args:['--disable-internal-agent','/opt/mirai/resources/app/desktop/linux-update.cjs']}])",
+      "assert.equal(calls.length,1)",
+      "assert.equal(tool,'/usr/bin/apt-get')",
+      "assert.equal(env.MIRAI_SERVICE_USER,'ana')",
+      "assert.equal(env.MIRAI_WORKSPACE_ROOT,undefined)",
+      "assert.equal(env.SUDO_USER,undefined)",
+      "assert.deepEqual(args.slice(0,-1),['--assume-yes','--no-remove','install'])",
+      "assert.equal(args.at(-1).startsWith(context.directory),true)",
+      "assert.match(args.at(-1),/\\.deb$/)",
+      "assert.equal(bytes,pkg.offer.file)",
+      "assert.equal(mode,0o600)",
+      "assert.deepEqual(await readdir(context.directory),[])"
+    ],
+    "windowsMs": 53.42
+  },
+  {
+    "contrato": "recusar a autorização polkit ou falhar o comando não inicia uma segunda instalação",
+    "destino": "apps/desktop/test/updates.mjs:1793",
+    "camada": "Linux",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O contrato com polkit e APT requer confirmação na VM com DEB.",
+    "criterios": [
+      "assert.equal(await installLinux(pkg,async tool => { commands.push(tool); return code }),result)",
+      "assert.deepEqual(commands,['/usr/bin/pkexec'])"
+    ],
+    "windowsMs": 22.75
+  },
+  {
+    "contrato": "o auxiliar do DEB rejeita UID inválido, root e conta divergente do polkit",
+    "destino": "apps/desktop/test/updates.mjs:1802",
+    "camada": "Linux",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O contrato com polkit e APT requer confirmação na VM com DEB.",
+    "criterios": [
+      "assert.rejects(installLinux(pkg,async (_,__,data) => applyDeb({ ...context,...change },data)))",
+      "assert.deepEqual(calls,[])"
+    ],
+    "windowsMs": 32.49
+  },
+  {
+    "contrato": "a área protegida rejeita DEB alterado, versão antiga ou assinatura inválida e apaga o arquivo",
+    "destino": "apps/desktop/test/updates.mjs:1811",
+    "camada": "Linux",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O contrato com polkit e APT requer confirmação na VM com DEB.",
+    "criterios": [
+      "assert.rejects(installLinux(pkg,async (_,__,data) => applyDeb(context,data)))",
+      "assert.deepEqual(calls,[])",
+      "assert.deepEqual(await readdir(context.directory),[])"
+    ],
+    "windowsMs": 259.96
+  },
+  {
+    "contrato": "o DEB instala o auxiliar restrito e o agente polkit, mantendo o postinst na conta selecionada",
+    "destino": "apps/desktop/test/updates.mjs:1825",
+    "camada": "Linux",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O contrato com polkit e APT requer confirmação na VM com DEB.",
+    "criterios": [
+      "assert.match(recipe,/^Depends: .*pkexec/m)",
+      "assert.match(recipe,/755 .*desktop\\/linux-update\\.cjs/)",
+      "assert.match(recipe,/--root-owner-group/)",
+      "assert.match(postinst,/account=.*MIRAI_SERVICE_USER/)",
+      "assert.match(postinst,/exec runuser -u \"\\$account\"/)"
+    ],
+    "windowsMs": 4.19
+  },
+  {
+    "contrato": "o macOS arm64 encaminha ao auxiliar de Aplicativos apenas o PKG certo com o manifesto original",
+    "destino": "apps/desktop/test/updates.mjs:1839",
+    "camada": "macOS",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica as condições do PKG. A release atual usa instalação manual.",
+    "criterios": [
+      "assert.equal(await installMac(macApp,pkg,source,'pt-BR',async (file,args) => {",
+      "assert.deepEqual(calls,[{"
+    ],
+    "windowsMs": 24.79
+  },
+  {
+    "contrato": "o macOS x64 encaminha ao auxiliar de Aplicativos apenas o PKG certo com o manifesto original",
+    "destino": "apps/desktop/test/updates.mjs:1839",
+    "camada": "macOS",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica as condições do PKG. A release atual usa instalação manual.",
+    "criterios": [
+      "assert.equal(await installMac(macApp,pkg,source,'pt-BR',async (file,args) => {",
+      "assert.deepEqual(calls,[{"
+    ],
+    "windowsMs": 15.26
+  },
+  {
+    "contrato": "o macOS distingue recusa de autorização de erro do instalador e não repete a solicitação",
+    "destino": "apps/desktop/test/updates.mjs:1853",
+    "camada": "macOS",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica as condições do PKG. A release atual usa instalação manual.",
+    "criterios": [
+      "assert.equal(await installMac(macApp,pkg,source,'en',async file => { commands.push(file); return code }),outcome)",
+      "assert.deepEqual(commands,['/Applications/Mirai.app/Contents/MacOS/MiraiUpdate'])"
+    ],
+    "windowsMs": 18.35
+  },
+  {
+    "contrato": "app fora de Aplicativos, pacote adulterado e troca de arquitetura não pedem autorização no Mac",
+    "destino": "apps/desktop/test/updates.mjs:1862",
+    "camada": "macOS",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica as condições do PKG. A release atual usa instalação manual.",
+    "criterios": [
+      "assert.equal(await installMac('/tmp/Mirai.app/Contents/MacOS/Mirai',pkg,source,'en',run),'failed')",
+      "assert.equal(await installMac(macApp,pkg,{ ...source,installed:{ ...source.installed,arch:'arm64' } },'en',run),'failed')",
+      "assert.equal(await installMac(macApp,{ ...pkg, signed:{ ...pkg.signed,signature:'bad' } },source,'en',run),'failed')",
+      "assert.equal(await installMac(macApp,pkg,source,'en',run),'failed')",
+      "assert.deepEqual(calls,[])"
+    ],
+    "windowsMs": 15.47
+  },
+  {
+    "contrato": "a autorização temporária do Mac restringe o daemon ao binário do bundle e confere a cópia antes do installer",
+    "destino": "apps/desktop/test/updates.mjs:1873",
+    "camada": "macOS",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Verifica as condições do PKG. A release atual usa instalação manual.",
+    "criterios": [
+      "assert.match(recipe,/<key>BundleProgram<\\/key>\\s*<string>Contents\\/MacOS\\/MiraiUpdate<\\/string>/)",
+      "assert.doesNotMatch(recipe,/KeepAlive|RunAtLoad|\\/tmp/)",
+      "assert.match(swift,/SMAppService\\.daemon/)",
+      "assert.match(swift,/\\.unregister\\(/)",
+      "assert.match(swift,/setCodeSigningRequirement/)",
+      "assert.match(swift,/isValidSignature[\\s\\S]+SHA256[\\s\\S]+--check-signature[\\s\\S]+\\/usr\\/sbin\\/installer/)",
+      "assert.match(execFileSync('/usr/bin/plutil',['-lint',files+'dev.mirai.desktop.update.plist'],{encoding:'utf8'}),/OK/)"
+    ],
+    "windowsMs": 4.03
+  },
+  {
+    "contrato": "somente chave pública Ed25519 entra no pacote e a produção rejeita insumos de ensaio",
+    "destino": "apps/desktop/test/updates.mjs:1901",
+    "camada": "empacotamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida a configuração de ensaio. Não substitui a conferência do pacote por plataforma.",
+    "criterios": [
+      "assert.equal(prod.mode,'production')",
+      "assert.equal(prod.publicKey,publicPEM)",
+      "assert.equal(local.mode,'test')",
+      "assert.notEqual(local.publicKey,publicPEM)",
+      "assert.notEqual(local.publicKey,updateConfiguration('0.9.0','linux',{}).publicKey)",
+      "assert.equal(rehearsal().mode,'test')",
+      "assert.throws(() => updateConfiguration('0.9.0','linux',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM,...value }))"
+    ],
+    "windowsMs": 17.83
+  },
+  {
+    "contrato": "apenas o ensaio aceita origem loopback e repassa porta numérica sem exportar variáveis de teste",
+    "destino": "apps/desktop/test/updates.mjs:1917",
+    "camada": "empacotamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida a configuração de ensaio. Não substitui a conferência do pacote por plataforma.",
+    "criterios": [
+      "assert.deepEqual(urls,['http://127.0.0.1:3214/repos/Wuerike/mirai/releases/latest',latest])",
+      "assert.throws(() => packagedSource(rehearsal(),installed,{ MIRAI_UPDATE_TEST_ORIGIN:origin }))",
+      "assert.throws(() => packagedSource(rehearsal(),updated,localUpdate))",
+      "assert.deepEqual(reopenOptions(rehearsal(),env),{ args:['--remote-debugging-port=9223'],env:{HOME:'home'} })",
+      "assert.deepEqual(reopenOptions(productionConfig(),env),{ args:[],env:{HOME:'home'} })",
+      "assert.throws(() => reopenOptions(rehearsal(),{ ...env,MIRAI_UPDATE_TEST_PORT:port }))"
+    ],
+    "windowsMs": 11.53
+  },
+  {
+    "contrato": "a distribuição inclui o supervisor e o código fixo do polkit, recusando chave trocada e ausência de cada entrada",
+    "destino": "apps/desktop/test/updates.mjs:1937",
+    "camada": "empacotamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida a configuração de ensaio. Não substitui a conferência do pacote por plataforma.",
+    "criterios": [
+      "assert.match(await readFile(linux,'utf8'),/^#!\\/opt\\/mirai\\/resources\\/runtimes\\/linux-x64\\/bin\\/node\\n/)",
+      "assert.equal((await once(child,'exit'))[0],1)",
+      "assert.rejects(verifyUpdateBundle(desktop,'linux',rehearsal()))",
+      "assert.rejects(verifyUpdateBundle(desktop,'linux',updateConfiguration('0.9.0','linux',{})))",
+      "assert.rejects(verifyUpdateBundle(desktop,'linux',config))"
+    ],
+    "windowsMs": 1467.37
+  },
+  {
+    "contrato": "o Mac manual valida a oferta de produção e encaminha à release sem iniciar o instalador",
+    "destino": "apps/desktop/test/updates.mjs:1959",
+    "camada": "empacotamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida a configuração de ensaio. Não substitui a conferência do pacote por plataforma.",
+    "criterios": [
+      "assert.equal(config.mode,'production')",
+      "assert.equal(config.teamID,null)",
+      "assert.equal(source.manualInstall,true)",
+      "assert.deepEqual(actions,['check','notes','defer'])",
+      "assert.deepEqual(app.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])",
+      "assert.rejects(app.act(action,offer.offerId))",
+      "assert.equal(app.installs.length,0)"
+    ],
+    "windowsMs": 101.38
+  },
+  {
+    "contrato": "a distribuição do Mac exige identidades de aplicativo e instalador da mesma equipe",
+    "destino": "apps/desktop/test/updates.mjs:1975",
+    "camada": "empacotamento",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida a configuração de ensaio. Não substitui a conferência do pacote por plataforma.",
+    "criterios": [
+      "assert.equal(updateConfiguration('0.9.0','darwin',env).teamID,'AB12345678')",
+      "assert.equal(macSigning(env).installer,env.MIRAI_MAC_INSTALLER_IDENTITY)",
+      "assert.throws(() => updateConfiguration('0.9.0','darwin',{ ...env,MIRAI_MAC_INSTALLER_IDENTITY:identity }))",
+      "assert.throws(() => updateConfiguration('0.9.0','darwin',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM }))"
+    ],
+    "windowsMs": 8.39
+  },
+  {
+    "contrato": "o ciclo do desktop consulta ao abrir e produz uma só autorização depois da reserva e das gravações",
+    "destino": "apps/desktop/test/updates.mjs:2031",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.deepEqual(remote.requests.map(row=>row.url),metadata)",
+      "assert.deepEqual(order,[])",
+      "assert.deepEqual(order,['save0','save1','reserve','launch 215','commit','authorize','exit'])",
+      "assert.equal(attempt.step,'shutdown')",
+      "assert.deepEqual(sessions,[{ id:attempt.id,profile,executable:settings.executable,desktopPid:process.pid,"
+    ],
+    "windowsMs": 90.1
+  },
+  {
+    "contrato": "travas de outra abertura ou troca impedem limpeza do cache e consulta antes de obter o perfil",
+    "destino": "apps/desktop/test/updates.mjs:2048",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.rejects(desktopUpdates(settings))",
+      "assert.equal(await readFile(path,'utf8'),'in progress')",
+      "assert.deepEqual(remote.requests,[])",
+      "assert.equal(controller.snapshot().offer.version,'0.10.0')"
+    ],
+    "windowsMs": 151.21
+  },
+  {
+    "contrato": "erro ao iniciar o auxiliar conserva as janelas e o pacote e permite nova confirmação",
+    "destino": "apps/desktop/test/updates.mjs:2066",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.deepEqual(order,['save0','save1','reserve','cancel'])",
+      "assert.equal(controller.snapshot().prepareError,'helper')",
+      "assert.ok(controller.snapshot().actions.includes('install'))",
+      "assert.ok(windows.every(window => window.enabled))",
+      "assert.equal(cache.attempt.result,'failed')",
+      "assert.equal(cache.ready.offerId,offerId)"
+    ],
+    "windowsMs": 170.87
+  },
+  {
+    "contrato": "a versão nova confirma janela e build no perfil certo sem adotar a chave de ensaio para outras ofertas",
+    "destino": "apps/desktop/test/updates.mjs:2101",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.deepEqual(messages,[{type:'desktop',id,profile}])",
+      "assert.deepEqual(await readFile(path),payload)",
+      "assert.deepEqual(order,['system.info'])",
+      "assert.deepEqual(messages,[{type:'desktop',id,profile},{type:'opened',id}])",
+      "assert.deepEqual(controller.snapshot().attempt,{version:'0.10.0',result:'success'})",
+      "assert.equal(controller.snapshot().checkState,'unavailable')",
+      "assert.equal(controller.snapshot().offer,undefined)",
+      "assert.equal(updateCache(profile).attempt,undefined)",
+      "assert.rejects(readFile(path),{code:'ENOENT'})"
+    ],
+    "windowsMs": 249.81
+  },
+  {
+    "contrato": "uma recusa na versão antiga e um serviço incompatível na nova continuam sem sucesso",
+    "destino": "apps/desktop/test/updates.mjs:2126",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.deepEqual(desktop.controller.snapshot().attempt,{version:'0.10.0',result:reason})",
+      "assert.deepEqual(messages.at(-1),{type:'opened',id})",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 671.45
+  },
+  {
+    "contrato": "a reabertura não admite outro ID ou canal ausente e deixa o perfil reutilizável",
+    "destino": "apps/desktop/test/updates.mjs:2144",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.rejects(desktopUpdates(settings))",
+      "assert.rejects(desktopUpdates({ ...settings,channel:{connected:false} }))",
+      "assert.deepEqual(await readFile(path),payload)"
+    ],
+    "windowsMs": 158.5
+  },
+  {
+    "contrato": "a cópia temporária recebe o cancelamento no IPC sem instalar nem deixar o runtime no perfil",
+    "destino": "apps/desktop/test/updates.mjs:2155",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.throws(() => profileLock(profile,'helper'))",
+      "assert.equal(attempts.pending().result,'interrupted')",
+      "assert.deepEqual(await readFile(pkg.path),payload)",
+      "assert.deepEqual((await readdir(profile)).filter(path=>path.startsWith('mirai-helper-')),[])"
+    ],
+    "windowsMs": 3758.75
+  },
+  {
+    "contrato": "abrir manualmente com registro residual de sucesso exige confirmar novamente a versão e o serviço",
+    "destino": "apps/desktop/test/updates.mjs:2172",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.deepEqual(controller.snapshot().attempt,{ version:'0.10.0',result:'mismatch' })",
+      "assert.deepEqual(await readFile(path),payload)",
+      "assert.deepEqual(controller.snapshot().attempt,{ version:'0.10.0',result:'success' })",
+      "assert.equal(order.filter(step=>step==='system.info').length,2)",
+      "assert.rejects(readFile(path),{ code:'ENOENT' })"
+    ],
+    "windowsMs": 237.1
+  },
+  {
+    "contrato": "um erro de configuração do pacote não pode burlar o controle de concorrência ou apagar dados",
+    "destino": "apps/desktop/test/updates.mjs:2188",
+    "camada": "ciclo do desktop",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "A sequência local pode divergir da reabertura por um instalador.",
+    "criterios": [
+      "assert.rejects(desktopUpdates(settings),{name:'ProfileInUse'})",
+      "assert.rejects(desktopUpdates(settings),/corrupt config/)",
+      "assert.equal(await readFile(path,'utf8'),'active')"
+    ],
+    "windowsMs": 119.42
+  },
+  {
+    "contrato": "a ponte de atualização verifica a janela e o frame em todas as operações",
+    "destino": "apps/desktop/test/updates.mjs:2219",
+    "camada": "ponte",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida autorização e mensagens da ponte. Não cobre foco e comandos de janela.",
+    "criterios": [
+      "assert.rejects(ipc.invoke('mirai:updates:'+name,...args),/Untrusted/)",
+      "assert.equal(listeners.size,0)"
+    ],
+    "windowsMs": 70.4
+  },
+  {
+    "contrato": "a ponte não aceita URLs, caminhos, ações internas nem parâmetros extras",
+    "destino": "apps/desktop/test/updates.mjs:2232",
+    "camada": "ponte",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida autorização e mensagens da ponte. Não cobre foco e comandos de janela.",
+    "criterios": [
+      "assert.rejects(ipc.invoke('mirai:updates:act',...args))",
+      "assert.deepEqual(controller.calls,metadata)",
+      "assert.deepEqual(controller.notes,[])",
+      "assert.deepEqual(controller.installs,[])",
+      "assert.deepEqual(controller.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])"
+    ],
+    "windowsMs": 71.01
+  },
+  {
+    "contrato": "o assinante recebe o estado inicial e revisões crescentes até o descarte da janela",
+    "destino": "apps/desktop/test/updates.mjs:2249",
+    "camada": "ponte",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida autorização e mensagens da ponte. Não cobre foco e comandos de janela.",
+    "criterios": [
+      "assert.deepEqual(states.map(state => state.checkState),['checking','available'])",
+      "assert.deepEqual(states[1],await api.snapshot())",
+      "assert.ok(states[0].revision < states[1].revision)",
+      "assert.equal(states.length,2)",
+      "assert.equal(listeners.size,1)",
+      "assert.equal(listeners.size,0)",
+      "assert.equal(ipc.eventNames().length,0)"
+    ],
+    "windowsMs": 57.56
+  },
+  {
+    "contrato": "sem chave de desenvolvimento a ponte não cria ofertas nem registra assinantes no desktop",
+    "destino": "apps/desktop/test/updates.mjs:2269",
+    "camada": "ponte",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Valida autorização e mensagens da ponte. Não cobre foco e comandos de janela.",
+    "criterios": [
+      "assert.fail('unexpected offer'))",
+      "assert.equal(await api.snapshot(),undefined)",
+      "assert.equal(listeners.size,0)",
+      "assert.rejects(api.act('check'))"
+    ],
+    "windowsMs": 10.23
+  },
+  {
+    "contrato": "os detalhes mostram as duas versões, plataforma, MB e as ações de oferta nos dois idiomas",
+    "destino": "apps/desktop/test/updates.mjs:2286",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.equal(view.installed,installedText)",
+      "assert.equal(view.title,title)",
+      "assert.equal(view.file,'Windows x64 · .exe · 422 MB')",
+      "assert.deepEqual(view.buttons.map(b => [b.action,b.label]),[['notes',notes],['defer',defer],['download',download]])",
+      "assert.equal(updateView({...updateState,offer:{...updateState.offer,platform,arch}},'en').file,file+' · 422 MB')"
+    ],
+    "windowsMs": 29.46
+  },
+  {
+    "contrato": "durante a transferência o painel compara os bytes e oferece cancelar e ocultar",
+    "destino": "apps/desktop/test/updates.mjs:2302",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.equal(view.notice,'Baixando 25%')",
+      "assert.equal(view.progress,'105,5 de 422 MB')",
+      "assert.deepEqual(view.buttons.map(b => b.label),['Cancelar','Ocultar'])",
+      "assert.match(verifying.title,/Verificando/)",
+      "assert.deepEqual(verifying.buttons.map(b => b.action),['close'])"
+    ],
+    "windowsMs": 0.61
+  },
+  {
+    "contrato": "o painel informa o motivo do descarte e permite tentar de novo sem instalar",
+    "destino": "apps/desktop/test/updates.mjs:2312",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.match(view.error,expected)",
+      "assert.deepEqual(view.buttons.map(b => b.action),['retry'])"
+    ],
+    "windowsMs": 1.53
+  },
+  {
+    "contrato": "o pacote bloqueado mantém o botão de instalação desabilitado e contagens com flexão",
+    "destino": "apps/desktop/test/updates.mjs:2320",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.equal(pt.warning,'1 agente em execução e 3 terminais abertos')",
+      "assert.equal(updateView(state,'en').warning,'1 running agent and 3 open terminals')",
+      "assert.deepEqual(pt.buttons.map(b => [b.label,!!b.disabled]),[['Voltar à atividade',false],['Instalar e reiniciar',true]])",
+      "assert.match(view.warning,reason)",
+      "assert.equal(view.buttons.find(b => b.action==='install').disabled,true)"
+    ],
+    "windowsMs": 9.85
+  },
+  {
+    "contrato": "o pacote liberado exige confirmação separada e permite fechar sem instalá-lo",
+    "destino": "apps/desktop/test/updates.mjs:2333",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.equal(view.warning,undefined)",
+      "assert.deepEqual(view.buttons.map(b => [b.action,b.label,!!b.disabled]),[",
+      "assert.match(preparing.title,/Preparing/)",
+      "assert.deepEqual(preparing.buttons,[])",
+      "assert.match(updateView({...ready,prepareError},'pt-BR').error,reason)"
+    ],
+    "windowsMs": 0.75
+  },
+  {
+    "contrato": "uma tentativa incompleta substitui a confirmação mesmo com pacote verificado",
+    "destino": "apps/desktop/test/updates.mjs:2348",
+    "camada": "painel",
+    "classificacao": "útil",
+    "acao": "manter",
+    "limite": "A projeção de estado não mede o layout ou a interação no Electron.",
+    "criterios": [
+      "assert.match(view.error,/authorization.*denied/i)",
+      "assert.deepEqual(view.buttons.map(b => b.action),['retry'])",
+      "assert.equal(updateView({...updateState,deferred:true},'en').notice,undefined)"
+    ],
+    "windowsMs": 4.4
+  },
+  {
+    "contrato": "o ensaio instalado exige revisão completa e consentimento explícito para uma máquina descartável",
+    "destino": "apps/desktop/test/updates.mjs:2358",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>smokeOptions(args))",
+      "assert.throws(()=>smokeOptions(['--disposable',...args.slice(0,-1),'main']))",
+      "assert.throws(()=>smokeOptions(['--disposable',...args,'--command','anything']))",
+      "assert.equal(smokeOptions(['--disposable',...args]).revision,'a'.repeat(40))"
+    ],
+    "windowsMs": 9.03
+  },
+  {
+    "contrato": "a fonte de ensaio entrega ao controlador o pacote exato de B apenas após o consentimento",
+    "destino": "apps/desktop/test/updates.mjs:2366",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.equal(server.downloads(),0)",
+      "assert.equal(app.snapshot().offer.version,'0.10.0')",
+      "assert.equal(server.downloads(),1)",
+      "assert.equal(app.snapshot().downloadState,'ready')",
+      "assert.equal(await readFile(app.cache.packagePath(server.offer),'utf8'),packages[0].file)",
+      "assert.equal((await fetch(server.origin+'/Wuerike/mirai/releases/download/v0.10.0/'+packages[1].file)).status,404)",
+      "assert.equal((await fetch(server.origin+'/../../package.json')).status,404)"
+    ],
+    "windowsMs": 342.46
+  },
+  {
+    "contrato": "a fonte local recusa chave alheia, versão anterior e arquivo trocado antes de abrir o desktop",
+    "destino": "apps/desktop/test/updates.mjs:2384",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.rejects(smokeSource(directory,installed,generateKeyPairSync('ed25519').publicKey))",
+      "assert.rejects(smokeSource(directory,{...installed,version:'0.11.0'},keys.publicKey))",
+      "assert.rejects(smokeSource(directory,installed,keys.publicKey))"
+    ],
+    "windowsMs": 179.7
+  },
+  {
+    "contrato": "a prova de retorno exclui conta, perfil ou processo errado e qualquer perda dos dados",
+    "destino": "apps/desktop/test/updates.mjs:2400",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>assertReturn(before,{...after,...change},'0.10.0'))"
+    ],
+    "windowsMs": 10.3
+  },
+  {
+    "contrato": "a reabertura remove o modo Node do Electron e os descritores herdados antes do novo IPC",
+    "destino": "apps/desktop/test/updates.mjs:2409",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.deepEqual(env,{MIRAI_WORKSPACE_ROOT:'/tmp/activities',LANG:'pt_BR.utf8',PATH:'/usr/bin'})"
+    ],
+    "windowsMs": 3.04
+  },
+  {
+    "contrato": "a matriz de transições recusa o conjunto vazio e qualquer destino ausente ou duplicado",
+    "destino": "apps/desktop/test/updates.mjs:2439",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.rejects(verifyTransitions({revision,version:'0.10.0',root:directory,installers:directory}))",
+      "assert.throws(()=>verifyEvidenceSet(automatic))",
+      "assert.throws(()=>verifyEvidenceSet(automatic.filter(n=>n!==name),true))",
+      "assert.throws(()=>verifyEvidenceSet(names.filter(n=>n!==name)))",
+      "assert.throws(()=>verifyEvidenceSet([...names,name]))"
+    ],
+    "windowsMs": 26.56
+  },
+  {
+    "contrato": "a revisão, o build, os nomes e os hashes vinculam a prova aos pacotes testados",
+    "destino": "apps/desktop/test/updates.mjs:2455",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>verifyTransition({...record,...change},expected))"
+    ],
+    "windowsMs": 15.39
+  },
+  {
+    "contrato": "a autorização do sistema exige o mecanismo correto e apenas o desfecho observado",
+    "destino": "apps/desktop/test/updates.mjs:2466",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>verifyTransition(missing,required))",
+      "assert.throws(()=>verifyTransition({...observed,authorization:{...authorization,...change}},required))"
+    ],
+    "windowsMs": 18.9
+  },
+  {
+    "contrato": "histórico incompleto, sem confirmação ou repetido não prova a instalação nativa",
+    "destino": "apps/desktop/test/updates.mjs:2480",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>verifyTransition({...record,history},expected))",
+      "assert.throws(()=>verifyTransition({...record,simulated:true},expected))"
+    ],
+    "windowsMs": 6.59
+  },
+  {
+    "contrato": "uma prova de autorização recusada exige reabertura de A com o perfil, o serviço e os dados de A",
+    "destino": "apps/desktop/test/updates.mjs:2489",
+    "camada": "prova instalada",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Registros de ensaio testam o verificador. A matriz fornece os registros nativos.",
+    "criterios": [
+      "assert.throws(()=>verifyTransition({...denied,authorization:record.authorization},required))",
+      "assert.throws(()=>verifyTransition({...denied,...change},required))"
+    ],
+    "windowsMs": 5.84
+  },
+  {
+    "contrato": "A recebe versão anterior a B inclusive na virada de minor e major",
+    "destino": "apps/desktop/test/updates.mjs:2505",
+    "camada": "publicação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O ensaio evita publicação e usa ativos de teste. Não verifica disponibilidade externa.",
+    "criterios": [
+      "assert.equal(earlierVersion(current),earlier)",
+      "assert.equal(releaseStatus({...stable,tag_name:'v'+current},earlier),'newer')",
+      "assert.throws(()=>earlierVersion(version))"
+    ],
+    "windowsMs": 3.26
+  },
+  {
+    "contrato": "o manifesto efêmero assina os quatro bytes de B sem guardar a chave privada nem misturar produção",
+    "destino": "apps/desktop/test/updates.mjs:2513",
+    "camada": "publicação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O ensaio evita publicação e usa ativos de teste. Não verifica disponibilidade externa.",
+    "criterios": [
+      "assert.deepEqual((await readdir(directory)).sort(),packages.map(p=>p.file).sort())",
+      "assert.deepEqual((await readdir(destination)).sort(),['mirai-update.json','mirai-update.sig','public.pem'])",
+      "assert.ok(verify(null,bytes,await readFile(join(destination,'public.pem')),signature))",
+      "assert.equal(verify(null,bytes,keys.publicKey,signature),false)",
+      "assert.deepEqual(JSON.parse(bytes).packages,packages.toSorted((a,b)=>['win32x64','linuxx64','darwinarm64','darwinx64'].indexOf(a.platform+a.arch)-",
+      "assert.rejects(prepareTrial({directory,destination,version:'0.10.0'}))"
+    ],
+    "windowsMs": 380.64
+  },
+  {
+    "contrato": "sem a matriz o fechamento recusa produção e verify_only antes de assinar ou acessar uma chave privada",
+    "destino": "apps/desktop/test/updates.mjs:2529",
+    "camada": "publicação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O ensaio evita publicação e usa ativos de teste. Não verifica disponibilidade externa.",
+    "criterios": [
+      "assert.equal(verifyOnly,false,'o ensaio não usa credenciais de produção')",
+      "assert.equal(key,'MIRAI_UPDATE_PUBLIC_KEY')",
+      "assert.rejects(finalizeDistribution({directory,root,revision,version:'0.10.0',verifyOnly,env}),/ENOENT|provas nativas/)",
+      "assert.deepEqual((await readdir(directory)).sort(),packages.map(p=>p.file).sort())"
+    ],
+    "windowsMs": 47.17
+  },
+  {
+    "contrato": "RELEASE-03 verificação local e verify_only usam chaves de teste e não publicam",
+    "destino": "apps/desktop/test/updates.mjs:2543",
+    "camada": "publicação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O ensaio evita publicação e usa ativos de teste. Não verifica disponibilidade externa.",
+    "criterios": [
+      "assert.equal(config.mode,'test')",
+      "assert.notEqual(config.publicKey,productionConfig().publicKey)",
+      "assert.equal(trial.mode,'test')",
+      "assert.equal(verify(null,bytes,trial.publicKey,signature),true)",
+      "assert.equal(verify(null,bytes,productionConfig().publicKey,signature),false)",
+      "assert.fail('verify_only não pode ler credenciais de produção')})",
+      "assert.rejects(finalizeDistribution({directory,root:destination,revision,version:'0.10.0',verifyOnly:true,env}),/ENOENT/)",
+      "assert.equal((await readdir(directory)).length,4)",
+      "assert.match(checks,/node --test apps\\/desktop\\/test\\/update-native.mjs/)",
+      "assert.match(checks,/if: .*inputs.verify_only.*\\n\\s+run: node apps\\/desktop\\/packaging\\/release.mjs verify-only/)",
+      "assert.doesNotMatch(checks,/MIRAI_UPDATE_PRIVATE_KEY|gh release create|contents: write/)",
+      "assert.match(publish,/if: .*![ ]*inputs.verify_only/)",
+      "assert.match(publish,/needs: \\[version, verify\\]/)",
+      "assert.match(publish,/MIRAI_UPDATE_PRIVATE_KEY: .*secrets\\.MIRAI_UPDATE_PRIVATE_KEY/)",
+      "assert.ok(publish.indexOf('release.mjs publish')>0 && publish.indexOf('gh release create')>publish.indexOf('release.mjs publish'))",
+      "assert.match(publish,/files=\\(.*mirai-update\\.json mirai-update\\.sig\\)/)"
+    ],
+    "windowsMs": 105.83
+  },
+  {
+    "contrato": "uma troca de bytes entre a prova nativa e a assinatura final impede a publicação",
+    "destino": "apps/desktop/test/updates.mjs:2571",
+    "camada": "publicação",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "O ensaio evita publicação e usa ativos de teste. Não verifica disponibilidade externa.",
+    "criterios": [
+      "assert.rejects(signDistribution({...options,tested:expected}))",
+      "assert.deepEqual(await readFile(join(options.directory,'mirai-update.sig')),signature)"
+    ],
+    "windowsMs": 145.11
+  },
+  {
+    "contrato": "APPLY-02 o EXE atualiza a pasta do usuário no Windows x64 sem reiniciar o sistema",
+    "destino": "apps/desktop/test/update-native.mjs:17",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.equal(after.account,before.account)",
+      "assert.equal(second.file,'Mirai-'+version+'-windows-x64.exe')",
+      "assert.equal(after.version,version)"
+    ]
+  },
+  {
+    "contrato": "O PKG manual instala e inicia nos Macs arm64 e x64",
+    "destino": "apps/desktop/test/update-native.mjs:24",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.equal(second.file,'Mirai-'+version+'-macos-'+arch+'.pkg')",
+      "assert.equal(manualMac ? installed.product.version : after.version,version)"
+    ],
+    "manualMac": true
+  },
+  {
+    "contrato": "APPLY-03 o PKG atualiza Aplicativos nos Macs arm64 e x64",
+    "destino": "apps/desktop/test/update-native.mjs:24",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.equal(second.file,'Mirai-'+version+'-macos-'+arch+'.pkg')",
+      "assert.equal(manualMac ? installed.product.version : after.version,version)"
+    ],
+    "manualMac": false
+  },
+  {
+    "contrato": "APPLY-04 APT atualiza o DEB x64 preservando a conta do serviço",
+    "destino": "apps/desktop/test/update-native.mjs:32",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.equal(after.account,before.account)",
+      "assert.equal(second.file,'Mirai-'+version+'-linux-x64.deb')",
+      "assert.equal(after.version,version)",
+      "assert.notEqual(before.servicePid,after.servicePid)"
+    ]
+  },
+  {
+    "contrato": "APPLY-05 a autorização é do sistema sem captura de credenciais pelo Mirai",
+    "destino": "apps/desktop/test/update-native.mjs:40",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.deepEqual(denied.authorization,{mechanism,result:'denied'})",
+      "assert.deepEqual(authorization,{mechanism,result:'success'})",
+      "assert.equal(denied.history.at(-1).result,'denied')",
+      "assert.equal(denied.before.version,denied.after.version)",
+      "assert.equal(result,'success')"
+    ]
+  },
+  {
+    "contrato": "APPLY-06 o instalador bem-sucedido reabre uma única instância na conta e perfil originais",
+    "destino": "apps/desktop/test/update-native.mjs:58",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "corrigir",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.equal(after.instances,1)",
+      "assert.notEqual(after.pid,before.pid)",
+      "assert.equal(after.account,before.account)",
+      "assert.equal(after.profile,before.profile)",
+      "assert.equal(after.version,version)"
+    ]
+  },
+  {
+    "contrato": "APPLY-08 atividades, conversas, abas e rascunhos sobrevivem à troca de versão",
+    "destino": "apps/desktop/test/update-native.mjs:68",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "corrigir",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "assert.match(before.data[name],/^[0-9a-f]{64}$/)",
+      "assert.equal(after.data[name],before.data[name])"
+    ]
+  },
+  {
+    "contrato": "PACK-055 Quatro pacotes sem clientes e SDKs embutidos",
+    "destino": "apps/desktop/test/pack-native.mjs:24",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "verifyInstalledProof(installed,after,revision)"
+    ]
+  },
+  {
+    "contrato": "PACK-063 Quatro instaladores menores na mesma arquitetura",
+    "destino": "apps/desktop/test/pack-native.mjs:31",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "verifyPackMatrix(await matrix(),version,revision)"
+    ]
+  },
+  {
+    "contrato": "PACK-075 Quatro clientes locais iniciam e retomam o mesmo ID",
+    "destino": "apps/desktop/test/pack-native.mjs:35",
+    "camada": "matriz nativa",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Requer evidências da revisão e do instalador de destino. A validação local sem os artefatos seria inconclusiva.",
+    "criterios": [
+      "verifyAgentEvidence(record,provider,candidates,revision)"
+    ]
+  },
+  {
+    "contrato": "instrumento mede o primeiro quadro do texto e do eco em três lotes de trinta",
+    "destino": "apps/desktop/test/benchmarks.mjs:26",
+    "camada": "Electron e PTY",
+    "classificacao": "essencial",
+    "acao": "corrigir",
+    "limite": "O mascaramento depende de fonte e compositor. Espera fontes antes da primeira amostra.",
+    "criterios": [
+      "assert.equal(samples.length, 30)",
+      "assert.ok(samples.every(n => Number.isFinite(n) && n >= 0))"
+    ],
+    "windowsMs": 30947.41,
+    "linuxFinalMs": 27074.48,
+    "grupoLinux": 1
+  },
+  {
+    "contrato": "a pintura ignora mensagem coberta, fora da janela ou invisível e eco oculto",
+    "destino": "apps/desktop/test/benchmarks.mjs:58",
+    "camada": "Electron e PTY",
+    "classificacao": "essencial",
+    "acao": "manter",
+    "limite": "Controle negativo com quatro ocultações e eco, seguido de controle visível.",
+    "criterios": [
+      "assert.rejects(page.paintKey({selector:'.user-bubble',text,key:'Enter',timeout:3000}),/No painted glyphs.*located=true/)",
+      "assert.rejects(page.paintKey({selector:'.xterm-rows',text:'MIRAI> x',key:'x',echo:true,timeout:3000}),/No painted glyphs.*located=true/)",
+      "assert.ok((await page.paintKey({selector:'.xterm-rows',text:'MIRAI> xy',key:'y',echo:true})).pixels[0]>0)"
+    ],
+    "windowsMs": 5765.58,
+    "linuxFinalMs": 2882.16,
+    "grupoLinux": 1
+  },
+  {
+    "contrato": "CHAT-01 envio frio e quente aparecem no p95 de até 100 ms",
+    "destino": "apps/desktop/test/benchmarks.mjs:97",
+    "camada": "Electron e PTY",
+    "classificacao": "essencial",
+    "acao": "corrigir",
+    "limite": "Depende do primeiro ensaio e mantém 100 ms para os dois lotes.",
+    "criterios": [
+      "assert.ok(latency, \"Medição de pintura ausente. Consulte a falha do instrumento.\")",
+      "assert.ok(latency.cold.p95 <= 100, String(latency.cold.p95))",
+      "assert.ok(latency.warm.p95 <= 100, String(latency.warm.p95))"
+    ],
+    "windowsMs": 0.22,
+    "linuxFinalMs": 0.32,
+    "grupoLinux": 1
+  },
+  {
+    "contrato": "TERM-01 eco real do PTY aparece no p95 de até 50 ms",
+    "destino": "apps/desktop/test/benchmarks.mjs:103",
+    "camada": "Electron e PTY",
+    "classificacao": "essencial",
+    "acao": "corrigir",
+    "limite": "Depende do primeiro ensaio e mantém 50 ms no PTY.",
+    "criterios": [
+      "assert.ok(latency, \"Medição de pintura ausente. Consulte a falha do instrumento.\")",
+      "assert.ok(latency.terminal.p95 <= 50, String(latency.terminal.p95))"
+    ],
+    "windowsMs": 0.09,
+    "linuxFinalMs": 0.1,
+    "grupoLinux": 1
+  },
+  {
+    "contrato": "VSC SQL compares TextMate engines in Electron",
+    "destino": "apps/desktop/test/benchmarks.mjs:108",
+    "camada": "TextMate",
+    "classificacao": "útil",
+    "acao": "corrigir",
+    "limite": "A referência só bloqueava divergências de escopos no Oniguruma.",
+    "criterios": [
+      "assert.equal(sha(lines.join('\\n')),reference.inputSha256)",
+      "assert.ok(sample.tokens > sample.lines)",
+      "assert.equal(scopes.length,reference.lines.length)",
+      "assert.ok(Number.isFinite(metrics.openMs)&&metrics.openMs>=0&&Number.isFinite(metrics.tokenizeMs)&&metrics.tokenizeMs>=0)",
+      "assert.equal(results.length,2)",
+      "assert.deepEqual(result.differences,[],result.engine + ' · linhas SQL divergentes')"
+    ],
+    "windowsMs": 1374.76,
+    "linuxFinalMs": 1073.27,
+    "grupoLinux": 1
+  },
+  {
+    "contrato": "Distribuição cobre cada teste uma vez e mantém a medição com seus consumidores",
+    "destino": "scripts/desktop-plan.test.mjs:5",
+    "camada": "executor",
+    "classificacao": "essencial",
+    "acao": "adicionar",
+    "limite": "Protege o conjunto de inscrições e a propagação de falhas. A execução no GitHub permanece pendente.",
+    "criterios": [
+      "assert.equal(shards.length, count)",
+      "assert.deepEqual(shards.flatMap(group => group.names).sort(), entries.map(entry => entry.name).sort())",
+      "assert.ok(benchmarks.length >= 5)",
+      "assert.ok(shards[0].names.includes(name), name)",
+      "assert.throws(() => partition([...entries, entries[0]]), /duplicado/)",
+      "assert.throws(() => partition(entries.slice(0, count - 1)), /vazio/)"
+    ]
+  },
+  {
+    "contrato": "Consolidação recusa omissão, duplicação, troca e falha até em subteste",
+    "destino": "scripts/desktop-plan.test.mjs:17",
+    "camada": "executor",
+    "classificacao": "essencial",
+    "acao": "adicionar",
+    "limite": "Protege o conjunto de inscrições e a propagação de falhas. A execução no GitHub permanece pendente.",
+    "criterios": [
+      "assert.throws(() => verify(['a','b'], result))"
+    ]
+  }
+]

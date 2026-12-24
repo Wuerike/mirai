@@ -26,6 +26,7 @@ let latency
 test('instrumento mede o primeiro quadro do texto e do eco em três lotes de trinta', { timeout: 150000 }, async t => {
   const page = await desktop(t)
   await waitFor(page, () => document.querySelector('.composer-field textarea'))
+  await page.eval(async () => { await document.fonts.ready })
   await page.sends({ delay: 180 })
   const cold = [], warm = [], terminal = []
   for (let i = 0; i < 30; i++) {
@@ -94,11 +95,13 @@ test('a pintura ignora mensagem coberta, fora da janela ou invisível e eco ocul
 })
 
 test('CHAT-01 envio frio e quente aparecem no p95 de até 100 ms', () => {
+  assert.ok(latency, "Medição de pintura ausente. Consulte a falha do instrumento.")
   assert.ok(latency.cold.p95 <= 100, String(latency.cold.p95))
   assert.ok(latency.warm.p95 <= 100, String(latency.warm.p95))
 })
 
 test('TERM-01 eco real do PTY aparece no p95 de até 50 ms', () => {
+  assert.ok(latency, "Medição de pintura ausente. Consulte a falha do instrumento.")
   assert.ok(latency.terminal.p95 <= 50, String(latency.terminal.p95))
 })
 
@@ -149,7 +152,7 @@ test('VSC SQL compares TextMate engines in Electron', async t => {
     results.push({ engine, bytes: bundle.contents.length, ...metrics,differences })
   }
   assert.equal(results.length,2)
-  assert.deepEqual(results.find(item=>item.engine==='oniguruma').differences,[])
+  for (const result of results) assert.deepEqual(result.differences,[],result.engine + ' · linhas SQL divergentes')
   t.diagnostic(JSON.stringify({reference:reference.revision,results,sizeDifference:results[1].bytes-results[0].bytes}))
   if (process.env.MIRAI_EVIDENCE) await writeFile(join(process.env.MIRAI_EVIDENCE, 'sql.json'), JSON.stringify(results, null, 2))
 })

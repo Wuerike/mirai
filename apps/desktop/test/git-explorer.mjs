@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { desktop, waitFor } from './harness.mjs'
+import { desktop, scrollEditor, waitFor } from './harness.mjs'
 
 export const git = (cwd,...args) => execFileSync('git',['-c','user.email=test@example.org','-c','user.name=Teste',...args],{cwd,encoding:'utf8'}).trim()
 const click = async (page,selector) => {
@@ -318,18 +318,12 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
   const scroller='.editor.modified .editor-scrollable'
   const slider=scroller+' .scrollbar.vertical .slider'
   await click(page,fileTab)
-  await waitFor(page,selector=>document.querySelector(selector),slider)
-  const point=await page.eval(selector=>{
-    const rect=document.querySelector(selector).getBoundingClientRect()
-    return [rect.left+80,rect.top+80]
-  },scroller)
-  await page.wheel(...point,0,780)
-  const position=await t.waitFor(async()=>{
-    const top=await page.eval(selector=>parseFloat(document.querySelector(selector)?.style.top),slider)
-    assert.ok(top>0)
-    return top
-  })
+  // FileDiff restores the old position on the first onDidUpdateDiff.
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor.side-by-side .editor.modified .line-insert'))
+  const position=await scrollEditor(page,scroller,780)
+  assert.ok(position>0)
   await click(page,projectTab)
+  await waitFor(page,()=>document.querySelector('.patch-layout.split .patch-pane'))
   await click(page,fileTab)
   await waitFor(page,(selector,top)=>parseFloat(document.querySelector(selector)?.style.top)===top,slider,position)
   await click(page,projectTab)

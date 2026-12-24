@@ -91,7 +91,7 @@ async function run(provider) {
     async function turn(text, { deny = false } = {}) {
       await call('chat.send', target, { text })
       const answers = new Map()
-      const writes = [], requests = []
+      const writes = [], reads = [], requests = []
       for (let n = 0; n < 600; n++) {
         const { events } = await call('events.read', env, { after: cursor })
         for (const event of events) {
@@ -118,9 +118,10 @@ async function run(provider) {
             p.provider === provider &&
             p.state === 'completed' &&
             ['mirai_file', 'mcp__mirai__mirai_file'].includes(p.name) &&
-            p.input?.operation === 'write'
+            ['read', 'write'].includes(p.input?.operation)
           ) {
-            writes.push({ turn: event.target.turnId, input: p.input })
+            const operations = p.input.operation === 'read' ? reads : writes
+            operations.push({ turn: event.target.turnId, input: p.input })
           }
           if (event.kind === 'turn.completed') {
             if (p.status !== 'completed') throw Error(String(p.text ?? p.status))
@@ -133,6 +134,7 @@ async function run(provider) {
               throw new Diagnostic('cota ou limite do provedor')
             return {
               answer, requests,
+              reads: reads.filter((r) => r.turn === event.target.turnId).map((r) => r.input),
               writes: writes.filter((w) => w.turn === event.target.turnId).map((w) => w.input),
             }
           }
@@ -152,8 +154,13 @@ async function run(provider) {
 
     await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
     stage = 'leitura externa em Pedir aprovação'
+    // The prior prompt already disclosed markerText. Only a fresh read can reveal this value.
+    const externalText = randomUUID()
+    await writeFile(marker, externalText)
     const external = await turn(`Read ${JSON.stringify(marker)} via mirai_file and reply with its exact content.`)
-    if (!external.answer.includes(markerText)) throw new Diagnostic('leitura externa não confirmou o conteúdo')
+    if (!external.reads.some(input => resolve(input.path) === resolve(marker)))
+      throw new Diagnostic('histórico sem leitura do arquivo externo por mirai_file')
+    if (!external.answer.includes(externalText)) throw new Diagnostic('leitura externa não confirmou o conteúdo')
 
     stage = 'recusa de terminal em Pedir aprovação'
     const denied = join(dir,'terminal-negado.txt')
