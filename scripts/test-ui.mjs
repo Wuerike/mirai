@@ -63,6 +63,23 @@ try {
       assert.equal(await find('.nav-session').last().getAttribute('aria-current'),'page')
     },
     async trabalho(){
+      assert.equal(await find('.window-caption').textContent(),'Mirai')
+      assert.ok(await find('.window-brand img').evaluate(img=>{
+        const logo=img.getBoundingClientRect()
+        const bar=img.closest('.window-titlebar').getBoundingClientRect()
+        return img.complete && img.naturalWidth>0 && !img.draggable && getComputedStyle(img).pointerEvents==='none' &&
+          !img.closest('button,a,[role=button],[tabindex],[title]') && Math.abs(logo.y+logo.height/2-bar.y-bar.height/2)<0.5
+      }))
+      for(const selector of ['[data-nav-toggle]','[data-explorer-toggle]']){
+        const button=find('.window-titlebar '+selector)
+        const panel=find('#'+await button.getAttribute('aria-controls'))
+        await button.press('Enter')
+        await focused(selector)
+        assert.equal(await button.getAttribute('aria-expanded'),'false')
+        assert.equal(await panel.isVisible(),false)
+        await button.press('Space')
+        assert.equal(await panel.isVisible(),true)
+      }
       const tabs=find('[role=tab]')
       const ids=await tabs.evaluateAll(nodes=>nodes.map(node=>node.id))
       assert.equal(await find('[role=tablist]').getAttribute('aria-owns'),ids.join(' '))
@@ -160,11 +177,11 @@ try {
         await tab.click()
         await tab.locator('.explorer-tab-label').waitFor({state:'visible'})
         assert.ok(await panel.evaluate(el=>{
-          const toggle=el.querySelector('.explorer-heading > .icon-button').getBoundingClientRect()
           const last=el.querySelector('.explorer-tab:last-child').getBoundingClientRect()
-          const icon=el.querySelector('.explorer-tab[aria-selected=true] .icon').getBoundingClientRect()
-          const aligned=Math.abs(icon.y+icon.height/2-toggle.y-toggle.height/2)<=1
-          return icon.width===17 && aligned && last.right+5<=toggle.left && toggle.right<=el.getBoundingClientRect().right
+          const icons=[...el.querySelectorAll('.explorer-tab-icon .icon')].map(icon=>icon.getBoundingClientRect())
+          const gap=el.getBoundingClientRect().right-last.right
+          return !el.querySelector('.explorer-heading > button') && gap>=4 && gap<=10 &&
+            icons.every(icon=>icon.width===17 && icon.y===icons[0].y)
         }))
       }
       await tabs.first().press('End')

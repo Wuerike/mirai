@@ -1,7 +1,7 @@
 /*
  * Window frame: rail, sidebar, tab bar, explorer and their drawers on narrow windows.
  * The sidebar heading, the tab bar and the explorer heading share one height, so the three columns meet on one line.
- * The top bar exists only on narrow windows, where the sidebar becomes a drawer.
+ * The workspace bar shows breadcrumbs on narrow windows, below the desktop title bar.
  */
 
 .shell {
@@ -54,11 +54,9 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .activity-rail button:not(:disabled):hover { background: transparent; color: var(--text); }
 .activity-rail button[aria-current=page] { color: var(--navigation); box-shadow: inset 2px 0 0 var(--navigation); }
 .activity-rail .icon { width: 22px; height: 22px; }
-.activity-rail .rail-brand { height: var(--bar-h); margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .sidebar:has(> .sidebar-panel[hidden]) .activity-rail { border-right: 0; }
 .activity-rail .rail-settings { margin-top: auto; }
 .rail-badge { position: absolute; top: 9px; right: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--rail); }
-.rail-brand:focus-visible { outline-offset: -3px; }
 
 /* Sidebar panel */
 .sidebar-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -285,9 +283,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .workspace-tab[data-dirty] .tab-close { opacity: 1; }
 .workspace-tab[data-dirty] .tab-close:not(:hover, :focus-visible) .icon { display: none; }
 .workspace-tab[data-dirty] .tab-close:not(:hover, :focus-visible) .tab-dirty { display: block; }
-.workspace-tabs > :is(.menu-trigger, [data-explorer-toggle]) { flex: none; align-self: center; width: var(--h-sm); min-height: var(--h-sm); }
-.workspace-tabs > [data-explorer-toggle] { margin-left: auto; }
-.workspace-tabs [data-explorer-toggle] .icon { width: 16px; height: 16px; }
+.workspace-tabs > .menu-trigger { flex: none; align-self: center; width: var(--h-sm); min-height: var(--h-sm); }
 @media (hover: none) { .workspace-tab .tab-close { opacity: 1; } }
 
 .checkout-state { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font-size: var(--fs-xs); }
@@ -306,8 +302,29 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .shell[data-nav-collapsed].nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: calc(var(--drawer-top) + var(--panel-gap)) auto var(--panel-gap) var(--panel-gap); width: min(calc(var(--side-width) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
 .shell[data-nav-collapsed] .workspace-bar { display: flex; gap: 7px; padding: 0 10px; }
 
-.workspace-frame { display: grid; height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; }
+.workspace-frame { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; }
 .workspace-frame > .shell { height: 100%; }
+
+/* Electron reserves the native buttons on the left or right, including at different zoom levels. */
+.window-titlebar {
+  --window-left: env(titlebar-area-x, 0px);
+  --window-right: max(0px, 100vw - var(--window-left) - env(titlebar-area-width, 100vw));
+  app-region: drag; user-select: none;
+  display: grid; align-items: center; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  min-height: max(var(--h-md), env(titlebar-area-height, 0px));
+  background: var(--rail); color: var(--muted); font-size: var(--fs-sm);
+}
+.window-brand {
+  margin-left: calc(var(--window-left) + var(--panel-gap, 0px)); width: var(--rail-w);
+  display: grid; place-items: center; pointer-events: none;
+}
+.window-actions {
+  display: flex; gap: var(--space-1); justify-self: end;
+  margin-right: calc(var(--window-right) + var(--control-gap));
+}
+.window-titlebar button, .workspace-frame :is(:popover-open, :modal) { app-region: no-drag; }
+.window-titlebar button:focus-visible { outline-offset: -2px; }
+.window-titlebar button[aria-expanded=true] { color: var(--text); }
 .subscription-footer:empty { display: none; }
 .subscription-footer { display: flex; position: relative; min-width: 0; background: var(--rail); color: var(--muted); }
 .subscription-footer > button:not(.update-notice) { min-width: 0; overflow: hidden; white-space: nowrap; display: flex; max-width: 100%; gap: 12px; justify-content: flex-start; min-height: 28px; padding: 3px 14px; border: 0; border-radius: 0; background: transparent; font-size: var(--fs-xs); }

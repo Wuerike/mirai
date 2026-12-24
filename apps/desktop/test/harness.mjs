@@ -49,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending,catalogClock,freshProfile=false,environmentUnavailable=false}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending,catalogClock,freshProfile=false,startHome=false,environmentUnavailable=false}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -79,7 +79,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-test-previous-session',GTK_THEME:'Adwaita'} : {}
   function startService(path,mode,environmentId,restart=false) {
     const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
-      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_RESTART:restart?'1':''}})
+      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_HOME:startHome?'1':'',MIRAI_FIXTURE_RESTART:restart?'1':''}})
     children.push(service)
     return {service,ready:ready(service)}
   }

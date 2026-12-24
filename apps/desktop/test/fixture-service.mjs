@@ -413,7 +413,7 @@ const restored=process.env.MIRAI_FIXTURE_RESTART==='1'?store.events(0).find(even
 const activity = restored??await dispatch(store, command('workspace.create', env, {
   title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'full-access',
 }))
-if(env.environmentId!=='secondary')await dispatch(store, command('navigation.select', activity.target))
+if(env.environmentId!=='secondary' && !process.env.MIRAI_FIXTURE_HOME)await dispatch(store, command('navigation.select', activity.target))
 if(mode==='setup-history'){
   const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})

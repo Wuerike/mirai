@@ -1,0 +1,41 @@
+import { useLayoutEffect } from 'react'
+import { colorOf, onAppearance } from './settings/appearance'
+import { shortcut } from './settings/keyboard'
+import { t } from './settings/text'
+import { IconButton } from './ui'
+
+type Props = {
+  navigationVisible: boolean
+  toggleNavigation: () => void
+  explorerVisible: boolean
+  toggleExplorer?: () => void
+}
+
+export function WindowTitleBar({navigationVisible, toggleNavigation, explorerVisible, toggleExplorer}: Props) {
+  useLayoutEffect(() => {
+    const setColors = window.mirai?.setTitleBarColors
+    if (!setColors) return
+    const sync = () => {
+      void setColors(colorOf('--rail').slice(0,7), colorOf('--text').slice(0,7))
+    }
+    sync()
+    return onAppearance(sync)
+  }, [])
+
+  const explorerLabel = t(explorerVisible ? 'collapseExplorer' : 'showExplorer')
+  return <div className="window-titlebar" data-density="header">
+    <div className="window-brand">
+      <img src="./mirai.svg" width="22" height="22" alt="" draggable={false}/>
+    </div>
+    <span className="window-caption">Mirai</span>
+    <div className="window-actions">
+      <IconButton data-nav-toggle icon={navigationVisible ? 'menuOpen' : 'menu'} label={t('toggleLeftSidebar')}
+        title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'}
+        aria-controls="workspace-navigation" aria-expanded={navigationVisible} onClick={toggleNavigation}/>
+      <IconButton data-explorer-toggle icon={explorerVisible ? 'panelOpen' : 'panel'} label={explorerLabel}
+        title={explorerLabel+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
+        aria-controls={toggleExplorer ? 'workspace-explorer' : undefined} aria-expanded={explorerVisible}
+        disabled={!toggleExplorer} onClick={toggleExplorer}/>
+    </div>
+  </div>
+}

@@ -1,4 +1,5 @@
 import {tabKey, type WorkspaceTab} from '@mirai/contracts'
+import {WindowTitleBar} from '../WindowTitleBar'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
 import {Fragment,useState} from 'react'
 import {Icon} from '../Icon'
@@ -82,6 +83,7 @@ const files=['README.md','index.ts'].map(path=>({kind:'file',path,target:{enviro
 
 export function Trabalho(){
   const en=locale()==='en'
+  const [navigation,toggleNavigation]=useState(true)
   const [tabs,setTabs]=useState<WorkspaceTab[]>(files)
   const [selected,select]=useState<string|null>(tabKey(files[0]))
   const [panel,toggle]=useState(true)
@@ -97,27 +99,29 @@ export function Trabalho(){
     setTabs(remaining)
     if(selected===key)select(remaining.length?tabKey(remaining[0]):null)
   }
-  return <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
-    <nav className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>
+  return <>
+  <WindowTitleBar navigationVisible={navigation} toggleNavigation={()=>toggleNavigation(!navigation)}
+    explorerVisible={panel} toggleExplorer={()=>toggle(!panel)}/>
+  <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
+    <nav id="workspace-navigation" hidden={!navigation} className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>
       {files.map(file=><Button key={file.path} variant="ghost" aria-pressed={file===current} onClick={()=>open(file)}>{file.path}</Button>)}
     </nav>
     <div className="workspace-panes" style={{flex:'1 1 260px'}}>
       <WorkspaceTabs group={{id:'primary',keys:tabs.map(tabKey),selected}} tabs={tabs}
         area="auto" label={en?'Open files':'Arquivos abertos'} focused focus={()=>{}} sessions={[]}
-        editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}>
-        <IconButton size="sm" icon="panel" label={en?'Git panel':'Painel Git'} aria-pressed={panel} onClick={()=>toggle(!panel)}/>
-      </WorkspaceTabs>
+        editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}/>
       {current?<section className="workspace-pane-content" role="tabpanel" id={tabPanelId(tabKey(current))} aria-labelledby={tabButtonId(tabKey(current))}>
         <pre style={{whiteSpace:'pre-wrap',padding:'var(--space-4)'}}>{current.path==='README.md'?'# Mirai':'export const version = 1'}</pre>
       </section>:<div className="workspace-pane-content"><EmptyState title={en?'No open files':'Nenhum arquivo aberto'}>{en?'Select a file.':'Selecione um arquivo.'}</EmptyState></div>}
     </div>
-    {panel&&<aside style={{resize:'horizontal',overflow:'auto',width:260,maxWidth:'100%',background:'var(--explorer-bg)',padding:'var(--space-4)'}}>
+    <aside id="workspace-explorer" hidden={!panel} style={{resize:'horizontal',overflow:'auto',width:260,maxWidth:'100%',background:'var(--explorer-bg)',padding:'var(--space-4)'}}>
       <div className="actions"><strong>Git</strong><IconButton size="xs" icon="refresh" label={t('refresh')} loading={pending}
         onClick={()=>{load(true);setTimeout(()=>load(false),900)}}/></div>
       {pending?<p role="status">{en?'Checking changes…':'Verificando alterações…'}</p>:
         <Notice role="alert" tone="error" title={en?'Repository unavailable':'Repositório indisponível'}>{en?'Check the folder path.':'Confira o caminho da pasta.'}</Notice>}
-    </aside>}
+    </aside>
   </div>
+  </>
 }
 
 export function Atividades(){

@@ -41,7 +41,7 @@ function openWindow() {
     ...windowOptions(join(__dirname, 'preload.cjs'), language.value, language.defaultLocale),
     icon: join(__dirname, '../ui/mirai.png'),
   })
-  // No menu bar; the menu stays behind it for its shortcuts (zoom, reload, developer tools).
+  // Keep the application menu hidden while preserving its keyboard shortcuts.
   window.setMenuBarVisibility(false)
   const contents = window.webContents
   let readyToClose=false, flushing=false
@@ -145,6 +145,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   ipcMain.handle("preferences:pair",(event,base,next)=>{verified(event);return preferences.savePair(base,next)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
+  if (process.platform !== 'darwin') ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor) => {
+    verified(event)
+    if (![color, symbolColor].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
+    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({ color, symbolColor })
+  })
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})
   ipcMain.handle('mirai:menuFocus',(event,value)=>{verified(event);event.sender.setIgnoreMenuShortcuts(value===true)})

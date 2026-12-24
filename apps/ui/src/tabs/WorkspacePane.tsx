@@ -15,7 +15,7 @@ import type { TabEdit } from './useTabStrips'
 type Props = {
   activity:Target; strip:TabStrip; sessions:Session[]; editable:boolean; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
   save:()=>boolean; saved:(file:OpenFile)=>void
-  actions:(group:TabGroupId, selected:WorkspaceTab|undefined, last:boolean)=>ReactNode
+  actions:(group:TabGroupId, selected:WorkspaceTab|undefined)=>ReactNode
   content:(tab:WorkspaceTab, group:TabGroupId, focused:boolean)=>ReactNode
 }
 
@@ -116,12 +116,12 @@ export function WorkspacePane({activity,strip,sessions,editable,edit,select,save
   } as CSSProperties}>
     {dividers.map(({axis,bounds})=><PaneDivider key={area(bounds)} axis={axis} area={area(bounds)} ratio={axis==='columns'?width:height}
       preview={value=>setPreview(current=>({...current,[axis]:value}))} resize={value=>edit({resize:value,axis})}/>)}
-    {panes.map(({group,items,bounds,focused,selected},index)=>
+    {panes.map(({group,items,bounds,focused,selected})=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions} editable={editable}
         label={paneLabel(bounds,columns,rows)}
         focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})} saved={saved}
         drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
-        {actions(group.id,selected,index===panes.length-1)}
+        {actions(group.id,selected)}
       </WorkspaceTabs>
     )}
     {/* The selected views share one keyed list, so a tab moving between panels keeps its mounted view. */}

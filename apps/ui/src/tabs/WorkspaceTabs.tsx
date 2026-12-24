@@ -26,7 +26,7 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 }
 
 type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
-  sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;saved:(file:OpenFile)=>void;children:ReactNode
+  sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;saved:(file:OpenFile)=>void;children?:ReactNode
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
 export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,saved,children,drag,preview,drop}:Props) {

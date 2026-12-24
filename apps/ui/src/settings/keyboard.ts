@@ -479,11 +479,11 @@ export function startKeyboard(){
    if(removed){stop();return}
   }
   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='a'&&!terminal&&!target.closest('.chat-view,input,textarea,[contenteditable=true],.monaco-editor,.tree-rows'))event.preventDefault()
-  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.title-suggestion,.session-rename,.settings-detail,.settings-navigation,dialog[open],:popover-open'))event.preventDefault()
+  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.title-suggestion,.session-rename,.settings-detail,.settings-navigation,.window-titlebar,dialog[open],:popover-open'))event.preventDefault()
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{
-  if(target&&!target.closest('.settings-detail,.nav-group,.activity-rail,.workspace-bar,dialog[open],:popover-open')){
+  if(target&&!target.closest('.settings-detail,.nav-group,.activity-rail,.workspace-bar,.window-titlebar,dialog[open],:popover-open')){
    const context=contextFor(target,commandRows())
    if(context.ctx['mirai.scope.app']||context.ctx.terminalFocus||context.ctx.editorTextFocus||context.ctx.filesExplorerFocus){lastContext=context;if(Object.values(keyPresentation()).some(meta=>meta.primary))publish({...overrides})}
   }

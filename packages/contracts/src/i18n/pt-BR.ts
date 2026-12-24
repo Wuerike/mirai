@@ -745,7 +745,6 @@ export const ptBR = {
     archiveSection: "Arquivo",
     navigation: "Navegação",
     sections: "Seções",
-    miraiHome: "Mirai: início",
     settings: "Configurações",
     noArchivedActivities: "Nenhuma atividade arquivada",
     newActivity: "Nova atividade",

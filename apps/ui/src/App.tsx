@@ -1,7 +1,7 @@
 import { MenuItem, RailAction, Button, IconButton, ContextMenu, EmptyState, Notice } from './ui'
 import { orderedItems, readOrder } from './workspaces/sidebarOrder'
 import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
-import { registerSidebarToggle, shortcut } from './settings/keyboard'
+import { registerSidebarToggle } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
 import { useProfile } from './settings/profile'
@@ -17,6 +17,7 @@ import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
+import { WindowTitleBar } from './WindowTitleBar'
 import { formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
@@ -95,7 +96,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const saveFile=useRef<(()=>void)|null>(null)
   const {strips,update,error:tabError}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
-  const [home, setHome] = useState(false)
   const [section, setSection] = useState<'activities'|'projects'|'archive'|'settings'|'manage'>('activities')
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('sessions')
   const [settingsSearch,setSettingsSearch] = useState({query:'',modified:false})
@@ -108,12 +108,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events,language)), [environments,language])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
-  const wanted = selected ?? (home ? undefined : restored && stripKey(restored.target))
+  const wanted = selected ?? (restored && stripKey(restored.target))
   function navigate(target:Target, page?:'manage', group?:TabGroupId) {
     const destination=stripKey(target)
     if(target.sessionId)void update(target,{open:{kind:'session',target},group})
     if(!target.sessionId || wanted!==destination)setCollapsedActivity(undefined)
-    setDrawer(undefined);select(destination);setPanel(undefined);setHome(false)
+    setDrawer(undefined);select(destination);setPanel(undefined)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
     const {environmentId,workspaceId}=target
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
@@ -282,9 +282,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   function openProjects(add=false) {
     setDrawer(undefined);setSection('projects');setAdding(add)
     void refreshCatalog().catch(()=>{})
-  }
-  function goHome() {
-    setDrawer(undefined);setPanel(undefined);select(undefined);setHome(true);setSection('activities')
   }
   async function endSession(session: Session) {
     const attempt = ++endAttempt.current
@@ -511,10 +508,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           (e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.'))) : undefined}/>
     </Fragment>
   }
-  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--panel-gap':panelGap+'px','--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
+  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame" style={{'--panel-gap':panelGap+'px'} as CSSProperties}>
+    <WindowTitleBar navigationVisible={navCollapsed ? drawer==='navigation' : navPinned}
+      toggleNavigation={toggleNavigation} explorerVisible={explorerVisible} toggleExplorer={exploring ? ()=>toggleExplorer() : undefined}/>
+    <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
-        <button type="button" className="rail-brand" aria-label={t('miraiHome')} title="Mirai" onClick={goHome}><img src="./mirai.svg" width="28" height="28" alt=""/></button>
         {rail.map(item=><RailAction key={item.id} label={item.label} icon={item.icon} current={view===item.id}
           disabled={item.disabled} badge={item.badge} onClick={()=>{setNavPinned(true);item.open()}}/>)}
         <RailAction icon="settings" label={t('settings')} current={settingsView}
@@ -540,9 +539,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       </div></nav></div>
     </aside>
     {navPinned && <SidebarResizer width={sideWidth} resize={setSideWidth}/>}
-    {/* Only narrow windows show this bar: it opens the navigation drawer and says where the person is. */}
+    {/* Only narrow windows show this bar: it shows the current path. */}
     <header className="workspace-bar">
-      <IconButton data-nav-toggle size="sm" label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation} icon="menu"/>
       <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
         {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : activityFormVisible ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
           activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{[activity.title,activity.identifier].filter(Boolean).join(' · ')}</span>
@@ -580,24 +578,20 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           save()
           return true
         }}
-        actions={(group,item,last)=><>
-          {scopeConnected && !activity.archived && <NewTabMenu activity={scope} tabs={strip.tabs}
+        actions={(group,item)=>scopeConnected && !activity.archived &&
+          <NewTabMenu activity={scope} tabs={strip.tabs}
             resourceTarget={item?.kind!=='subagent' && item?.target.worktreeId ? item.target : scope}
             open={value=>{
               if(value.kind==='session') return openNewSession(value.target,group)
               if(value.kind==='file'||value.kind==='untitled') focusNewFile.current=tabKey(value)
               openTab(value,group)
-            }}/>}
-          {last&&layout&&layout.groups.length>1&&<IconButton icon="menu" aria-controls="workspace-navigation" aria-expanded={navCollapsed?drawer==='navigation':navPinned} label={t('toggleLeftSidebar')} title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}/>}
-          {last && !explorerVisible && <IconButton data-explorer-toggle size="sm" label={t('showExplorer')} title={t('showExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
-            aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()} icon="panel"/>}
-        </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
+            }}/>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-labelledby="explorer-region-title" className="explorer" hidden={!explorerVisible}>
       <h2 className="sr-only" id="explorer-region-title">{t('activityExplorer')}</h2>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
-        observing={explorerVisible} revealedProject={revealedProject?.scope===scopeId?revealedProject:undefined} onProject={id=>{setProjectId(id);openProjects()}} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
+        observing={explorerVisible} revealedProject={revealedProject?.scope===scopeId?revealedProject:undefined} onProject={id=>{setProjectId(id);openProjects()}} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}

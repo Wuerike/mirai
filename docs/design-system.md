@@ -22,7 +22,7 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 | [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
 | [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
 | [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
-| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), use label, icon e current. Confira a seção ativa, o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px para o ícone de navegação. A marca abre o início com a imagem do produto. |
+| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), use label, icon e current. Confira a seção ativa, o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px para o ícone de navegação. A coluna começa por Atividades. A marca fica na barra de título. |
 | [Dialog e ConfirmDialog](../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
 | [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
 | [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
@@ -54,6 +54,17 @@ essas interações. Preserve os eventos da janela e os atalhos dos editores.
 
 ## Como testar as composições
 
+- Na [barra de título](../apps/ui/src/WindowTitleBar.tsx), a marca é uma
+  imagem estática, centralizada na altura da barra e alinhada à coluna
+  de ícones. Não recebe foco, dica ou realce ao passar o ponteiro.
+  O título central é sempre **Mirai**. O fundo acompanha
+  `--rail`. Arraste pelo título ou pelos espaços livres. Os dois botões
+  antes dos controles da janela alternam a navegação e o explorador.
+  O segundo fica desabilitado quando a tela não tem explorador. O desenho
+  e `aria-expanded` indicam qual painel está aberto. Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx),
+  teste Tab, Enter e Espaço. No Electron, confira o espaço dos controles
+  nativos com zoom, a volta do foco com Escape em janelas estreitas e
+  a preservação da aba do explorador ao reabrir.
 - Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), percorra as [abas reais](../apps/ui/src/tabs/WorkspaceTabs.tsx) com setas e feche todas com Delete. Reabra pelo navegador de arquivos. Redimensione o painel e atualize Git para ver espera e falha. Arraste, divisores e persistência dependem do Electron.
 - Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), envie uma mensagem. A primeira tentativa simula uma falha e mantém o texto. Tente novamente e acrescente mensagens até rolar o histórico. No aplicativo o compositor mantém o textarea próprio para menções, colagem de anexos, IME e histórico.
 - Em [Preferências](../apps/ui/src/ui/Layouts.stories.tsx), corrija o tamanho de fonte, filtre e remova o filtro. Em [Confirmação](../apps/ui/src/ui/Actions.stories.tsx), cancele, abra novamente e confirme duas vezes. A primeira resposta simula falha recuperável.
@@ -100,13 +111,13 @@ Tab disponível dentro do formulário.
   faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
 - As [abas do explorador](../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
   o contorno das centrais. A aba ativa se une ao fundo do explorador.
-  As três abas são fixas. O botão de painel recolhe a lateral inteira e
+  As três abas são fixas. O botão na barra de título recolhe a lateral inteira e
   reabri-la devolve o foco à aba ativa. Verifique as setas, Home e End.
   Na história [Explorador](../apps/ui/src/ui/Actions.stories.tsx), reduza a
   largura até o mínimo de 240 px. A aba ativa mantém o ícone e o nome
   completo. Só as abas inativas podem ocultar o nome.
   Distribua a largura livre entre as três abas e alinhe os ícones de 17 px
-  ao centro do botão de recolher. Preserve os títulos, nomes acessíveis,
+  entre si. Preserve os títulos, nomes acessíveis,
   contagem e estado de verificações.
   O conteúdo começa logo abaixo das abas. O menu de contexto de Arquivos
   oferece busca e recolhimento das pastas. Confira clique direito e Shift+F10.
@@ -121,7 +132,7 @@ ao alterar o comportamento que as justifica.
 
 | Região | Motivo do controle local |
 |---|---|
-| Navegação e projetos | Marca com imagem, fundo clicável da gaveta, linhas reordenáveis, contadores, seleção de página e árvore de sessões |
+| Navegação e projetos | Fundo clicável da gaveta, linhas reordenáveis, contadores, seleção de página e árvore de sessões |
 | Chat | Envio, interrupção, medidor de contexto, menções, fila editável, navegação de subagentes e caminhos de ferramentas com ação independente |
 | Modelos e Codex | Linha de modelo com favorito separado e listas com navegação e detalhe sincronizado |
 | Explorador e Git | Abas com foco móvel, expansão de grupos, resultados com caminhos e linhas de arquivo com estado Git |

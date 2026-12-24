@@ -743,7 +743,6 @@ export const en = {
     archiveSection: "Archive",
     navigation: "Navigation",
     sections: "Sections",
-    miraiHome: "Mirai: home",
     settings: "Settings",
     noArchivedActivities: "No archived activities",
     newActivity: "New activity",

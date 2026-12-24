@@ -7,6 +7,8 @@ export interface Environment { id: string; connect: () => Promise<LineClient>; r
 
 export function windowOptions(preload: string, locale:Locale='en', defaultLocale:Locale=locale) {
   return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' as const : 'hidden' as const,
+    titleBarOverlay: { height: 32 },
     webPreferences: { preload, additionalArguments:['--mirai-locale='+locale,'--mirai-default-locale='+defaultLocale], sandbox: true, contextIsolation: true, nodeIntegration: false } }
 }
 export function assertSender(frame: { url: string } | null, mainFrame: { url: string }, url: string) {

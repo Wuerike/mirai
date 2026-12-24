@@ -97,10 +97,10 @@ function usePulls(activity: Activity, projects: WorkspaceProject[], observing: b
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage, onProject, revealedProject }: {
+export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, onManage, onProject, revealedProject }: {
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
   activeDiff?: { target: Target; file?: string; staged?: boolean }
-  close: () => void; onManage: () => void; onProject?:(id:string)=>void; revealedProject?:{id:string;request:number}
+  onManage: () => void; onProject?:(id:string)=>void; revealedProject?:{id:string;request:number}
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
   const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
@@ -200,7 +200,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   return <div className="right-sidebar" ref={panel} onKeyDown={event => {
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
   }}>
-    <ExplorerTabs selected={view.tab} changed={changed} dot={dot} collapse={close}
+    <ExplorerTabs selected={view.tab} changed={changed} dot={dot}
       select={tab => save(v => ({ ...v, tab }))} find={find}
       collapseFolders={() => save(v => ({ ...v, expanded: {} }))}/>
     {view.tab === 'files' && searching &&

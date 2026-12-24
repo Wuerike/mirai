@@ -3,6 +3,8 @@ import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamU
 import { updateApi } from './updates/ipc'
 
 const api = {
+  setTitleBarColors: process.platform === 'darwin' ? undefined :
+    (background:string, foreground:string) => ipcRenderer.invoke('mirai:titleBarColors',background,foreground),
   firstUse:(legacy=false)=>ipcRenderer.invoke("preferences:firstUse",legacy),
   finishFirstUse:(status:"skipped"|"completed")=>ipcRenderer.invoke("preferences:finishFirstUse",status),
   writeDefaultFiles:(settings:string,keys:string)=>ipcRenderer.invoke('preferences:defaults',settings,keys),

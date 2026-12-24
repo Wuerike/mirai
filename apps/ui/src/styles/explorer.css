@@ -4,28 +4,26 @@
 .right-sidebar { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); container: explorer / inline-size; }
 .right-sidebar > * { flex: none; }
 
-/* Reserve room for the change count and the panel toggle at every width. */
-.explorer-heading { --tab-surface: var(--explorer-bg); --tab-shoulder: 6px; height: var(--bar-h); padding-inline: 2px 4px; }
-.explorer-heading > .icon-button { align-self: center; margin-top: 8px; }
+/* Reserve room for the change count at every width. */
+.explorer-heading { --tab-surface: var(--explorer-bg); --tab-shoulder: 6px; height: var(--bar-h); padding-inline: 2px; }
 .explorer-tabs { flex: 1; gap: var(--tab-shoulder); }
 .explorer-tab { flex: 1 0 auto; padding: 0 5px; white-space: nowrap; }
 .explorer-tab-icon { position: relative; display: inline-grid; place-items: center; }
 .explorer-tab-icon .icon { width: 17px; height: 17px; stroke-width: 1.8; }
 .explorer-tab[aria-selected=true] + .explorer-tab::before { content: none; }
 .explorer-tab + .explorer-tab[aria-selected=false]::before { left: calc(-1px - var(--tab-shoulder) / 2); }
-@container explorer (width < 420px) {
+@container explorer (width < 390px) {
   .explorer-tab[aria-selected=false] .explorer-tab-label { display: none; }
 }
-@container explorer (width >= 340px) {
+@container explorer (width >= 310px) {
   .explorer-tab:lang(en) .explorer-tab-label { display: inline; }
 }
-@container explorer (width >= 388px) {
+@container explorer (width >= 358px) {
   .explorer-tabs:not(:has(.explorer-badge)) .explorer-tab-label { display: inline; }
 }
-/* Keep the active label, the 99+ badge and the toggle at the 240px panel minimum. */
+/* Keep the active label and the 99+ badge at the 240px panel minimum. */
 @container explorer (width < 288px) {
-  .explorer-heading { --tab-shoulder: 4px; padding-inline: 2px; }
-  .explorer-heading > .icon-button { --control-height: var(--h-sm); }
+  .explorer-heading { --tab-shoulder: 4px; }
   .explorer-tab { padding-inline: 3px; gap: 4px; }
 }
 .explorer-badge {

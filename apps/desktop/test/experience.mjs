@@ -439,10 +439,9 @@ async function continueWithoutAgent(page){
 }
 
 async function emptyProjectHome(t){
-  const page=await desktop(t,'setup')
-  await continueWithoutAgent(page)
-  await clickAgentControl(page,'.rail-brand')
-  await waitFor(page,()=>document.querySelector('.home .actions button'))
+  const page=await desktop(t,'setup',{startHome:true})
+  await clickAgentButton(page,'Continuar sem agente')
+  await waitFor(page,()=>!document.querySelector('dialog[open]') && document.querySelector('.home .actions button'))
   assert.deepEqual((await packCommand(page,'catalog.list',{environmentId:page.scope.environmentId})).projects,[])
   return page
 }
@@ -1692,7 +1691,7 @@ test('PACK Conversa preserva o caminho usado por ferramentas, explorador e termi
   await waitFor(page,name=>document.querySelector('.tool-path')?.textContent===name,name)
   await clickCenter(page,'.tool-path')
   await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Notas no diretório da sessão.'))
-  await page.eval(()=>document.querySelector('[data-explorer-toggle]')?.click())
+  await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]')?.click())
   const tree='.explorer [role=tree]'
   const menu='.context-menu:popover-open [role=menuitem]'
   await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(row=>row.textContent===name),tree,name)
@@ -2885,7 +2884,7 @@ test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
 
 const draftsTree='[role="tree"][aria-label="Rascunhos da atividade"]'
 const showDrafts=async (page,tree=draftsTree)=>{
-  if(await page.eval(()=>!!document.querySelector('[data-explorer-toggle]')))await clickCenter(page,'[data-explorer-toggle]')
+  if(await page.eval(()=>!!document.querySelector('[data-explorer-toggle][aria-expanded=false]')))await clickCenter(page,'[data-explorer-toggle]')
   await waitFor(page,selector=>document.querySelector(selector)?.getBoundingClientRect().width>0,tree)
 }
 async function clickDraftEntry(page,name,tree=draftsTree) {
@@ -3845,6 +3844,51 @@ test('Painéis têm contornos separados e puxadores alinhados aos espaços',asyn
   for(const {point} of [handles[0],handles[2]])await page.drag(point,{...point,x:point.x+24})
   await t.waitFor(async()=>assert.deepEqual(await page.eval(panelWidths),[left+24,main,right-24]))
 })
+test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  for(const width of [1280,700]){
+    await resizeView(page,width,540)
+    const state=await page.eval(()=>{
+      const bar=document.querySelector('.window-titlebar')
+      const buttons=[...bar.querySelectorAll('button')]
+      const [left,right]=buttons
+      const rect=el=>el.getBoundingClientRect()
+      const area=navigator.windowControlsOverlay?.getTitlebarAreaRect()
+      const logo=bar.querySelector('.window-brand img')
+      const icon=rect(document.querySelector('.activity-rail .icon'))
+      const x=rect(logo).left+rect(logo).width/2
+      const y=rect(logo).top+rect(logo).height/2
+      return {
+        title:bar.textContent.trim(),
+        controls:buttons.map(button=>button.getAttribute('aria-controls')),
+        staticLogo:!logo.closest('button,a,[role=button],[tabindex],[title]') && document.elementFromPoint(x,y)===bar,
+        centered:Math.abs(y-rect(bar).height/2)<0.5 &&
+          (!icon.width || Math.abs(x-(area?.x??0)-icon.left-icon.width/2)<=0.5),
+        draggable:getComputedStyle(bar).appRegion==='drag' && buttons.every(button=>getComputedStyle(button).appRegion==='no-drag'),
+        fits:rect(bar).bottom===rect(document.querySelector('.shell')).top && rect(left).right<=rect(right).left &&
+          rect(right).right<=(area?.right || innerWidth) && document.documentElement.scrollHeight===innerHeight,
+        duplicates:!!document.querySelector('.activity-rail img,.explorer-heading > button,.workspace-tabs > [aria-controls^=workspace-]'),
+      }
+    })
+    assert.deepEqual(state,{title:'Mirai',controls:['workspace-navigation','workspace-explorer'],staticLogo:true,centered:true,draggable:true,fits:true,duplicates:false})
+  }
+  await resizeView(page,1280,840)
+  await page.eval(()=>document.querySelector('[data-nav-toggle]').focus())
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden && document.activeElement.ariaExpanded==='false')
+  await page.key('Enter')
+  await waitFor(page,()=>!document.querySelector('.sidebar-panel').hidden)
+  await page.chord('Tab')
+  await waitFor(page,()=>document.activeElement.matches('[data-explorer-toggle]'))
+  await appearance(page)
+  await selectTheme(page,'light')
+  assert.equal(await page.eval(()=>document.querySelector('.window-caption').textContent),'Mirai')
+  assert.ok(await page.eval(()=>document.querySelector('[data-explorer-toggle]').disabled &&
+    getComputedStyle(document.querySelector('.window-titlebar')).backgroundColor===getComputedStyle(document.querySelector('.shell')).backgroundColor))
+  await clickCenter(page,'.window-brand img')
+  assert.ok(await page.eval(()=>document.querySelector('.settings-detail')!==null))
+})
 test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a conversa',async t=>{
   const page=await wideNavigation(t)
   for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,0,0],[782,542,0,0],[768,768,0,0],[700,480,0,0]]){
@@ -3876,7 +3920,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),initial)
   await page.eval(()=>document.querySelector('[aria-label="Recolher explorador"]').click())
-  await waitFor(page,()=>document.querySelector('[data-explorer-toggle]'))
+  await waitFor(page,()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]'))
   await resizeView(page,768,768)
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),[608,820,0])
@@ -6289,8 +6333,8 @@ test('Abas do explorador acompanham a largura e preservam o foco ao reabrir',asy
   const active='.explorer-tab[title="Verificações"][aria-selected=true]:focus'
   await waitFor(page,s=>document.querySelector(s),active)
   assert.deepEqual(await state(),{...expected,labels:['Verificações']})
-  await clickCenter(page,'.explorer-heading > .icon-button')
-  await waitFor(page,()=>document.querySelector('[data-explorer-toggle]'))
+  await clickCenter(page,'.window-titlebar [data-explorer-toggle]')
+  await waitFor(page,()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]'))
   await clickCenter(page,'[data-explorer-toggle]')
   await waitFor(page,s=>document.querySelector(s),active)
   const [x,y]=await page.eval(()=>{
@@ -7339,7 +7383,7 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   await setControl(page,'terminal.integrated.fontSize','19')
   await setControl(page,'terminal.integrated.fontFamily','monospace')
   await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='19')
-  await page.eval(()=>document.querySelector('.activity-rail button:nth-child(2)').click())
+  await page.eval(()=>document.querySelector('.activity-rail button[title^="Atividades"]').click())
   await newTab(page,'Novo terminal')
   await waitFor(page,()=>document.querySelector('.xterm-rows'))
   assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontSize),'19px')
@@ -9362,7 +9406,9 @@ test('NAME-01 AC-08 Escape cancela sequência e restaura foco sem criação',asy
  assert.equal((await readTabs(page)).tabs.length,1)
 })
 test('NAME-01 AC-09 ausência de atividade editável impede criação',async t=>{
- const page=await creationPage(t);const count=await sessionCount(page),{path:root}=await packCommand(page,'files.list',page.scope),files=await readdir(root)
+ const page=await desktop(t,'scripted',{startHome:true})
+ await waitFor(page,()=>document.querySelector('.home'))
+ const count=await sessionCount(page),{path:root}=await packCommand(page,'files.list',page.scope),files=await readdir(root)
  async function noCreation(){
   for(const key of ['1','2','3']){
    await page.chord('Mod+N');await page.key(key)
@@ -9373,9 +9419,8 @@ test('NAME-01 AC-09 ausência de atividade editável impede criação',async t=>
   assert.deepEqual(await readdir(root),files)
   assert.equal((await readTabs(page)).tabs.length,1)
  }
- await clickCenter(page,'.rail-settings');await waitFor(page,()=>document.querySelector('.settings-detail'))
  await noCreation()
- await clickCenter(page,'.rail-brand');await waitFor(page,()=>document.querySelector('.home'))
+ await clickCenter(page,'.rail-settings');await waitFor(page,()=>document.querySelector('.settings-detail'))
  await noCreation()
  const preview=await packCommand(page,'archive.preview',page.scope)
  await packCommand(page,'workspace.archive',page.scope,{days:15,token:preview.token})

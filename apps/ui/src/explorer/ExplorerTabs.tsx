@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
-import { ContextMenu, IconButton, MenuItem } from '../ui'
+import { ContextMenu, MenuItem } from '../ui'
 import { badgeText, type checksDot, type SavedView } from './rules'
 
 export type ExplorerTab = SavedView['tab']
@@ -12,12 +12,11 @@ const tabs = [
   { id: 'checks', icon: 'checkCircle' },
 ] as const
 
-export function ExplorerTabs({selected, select, changed, dot, collapse, find, collapseFolders}: {
+export function ExplorerTabs({selected, select, changed, dot, find, collapseFolders}: {
   selected: ExplorerTab
   select: (tab: ExplorerTab) => void
   changed: number
   dot?: ReturnType<typeof checksDot>
-  collapse: () => void
   find: () => void
   collapseFolders: () => void
 }) {
@@ -67,7 +66,6 @@ export function ExplorerTabs({selected, select, changed, dot, collapse, find, co
         </button>
       })}
     </div>
-    <IconButton icon="panel" label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} onClick={collapse}/>
     {menu && <ContextMenu {...menu} label={t('files')} onClose={() => setMenu(undefined)}>
       <MenuItem onClick={() => { if (selected !== 'files') select('files'); find() }}>
         <span>{t('searchFiles')}</span><kbd>{shortcut('panel.find','Mod+F')}</kbd>

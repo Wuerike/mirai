@@ -40,7 +40,10 @@ async function start() {
   const nativeFrame=visible && process.env.MIRAI_PACK_NATIVE_FRAME==='1'
   const window = new BrowserWindow({ ...options, show: visible, ...(visible && {x:0,y:0,frame:nativeFrame}),
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: !visible } })
-  if(visible)window.setMenuBarVisibility(false)
+  window.setMenuBarVisibility(false)
+  if(process.platform!=='darwin')ipcMain.handle('mirai:titleBarColors',(event,color,symbolColor)=>{
+    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({color,symbolColor})
+  })
   window.webContents.setFrameRate(60)
   const environment=(id,path)=>({id,connect:async()=>{
     if (existsSync(join(path,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
