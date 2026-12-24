@@ -47,7 +47,7 @@ function renderRow(row: Row, context: RowContext): ReactNode {
       const provider = row.item.provider ?? 'claude'
       return <div className="assistant-bubble">
         <small className="assistant-author" data-provider={provider}>{providerNames[provider]}</small>
-        <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+        <Markdown messageKey={row.key} text={row.item.text} streaming={row.item.streaming} {...markdown}/>
       </div>
     }
     case 'thinking': return <Thinking item={row.item} live={row.live}/>

@@ -90,6 +90,8 @@ p.chat-start { text-align: center; }
 .mermaid-block > .ghost-button { justify-self: end; }
 .mermaid-diagram { overflow: auto; padding: 12px; border-radius: var(--r-lg); background: var(--code); }
 .mermaid-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mermaid-frame { position: relative; container-type: inline-size; overflow: clip; margin-inline: auto; }
+.mermaid-frame > svg { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
 .rich-note { color: var(--danger); font-size: var(--fs-xs); }
 
 /* Tool rows */

@@ -1,6 +1,6 @@
 import { Button, IconButton } from '../ui'
 import { t } from '../settings/text'
-import {memo,useMemo,useRef,useState} from 'react'
+import {createContext,useContext,memo,useMemo,useRef,useState} from 'react'
 import {Fragment,jsx,jsxs} from 'react/jsx-runtime'
 import {toJsxRuntime} from 'hast-util-to-jsx-runtime'
 import ReactMarkdown,{defaultUrlTransform,type Components} from 'react-markdown'
@@ -46,9 +46,12 @@ function marks() {
   return transform
 }
 
+const BlockIdentity=createContext<string|undefined>(undefined)
+
 type CommandActions={languages:string[];runCommand:(content:string,intent:'review'|'execute')=>Promise<void>}
 /** A fenced block; once closed, `mermaid` draws as a diagram and `html` gets "Visualizar". */
 function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Element;open:boolean}) {
+  const block=useContext(BlockIdentity)
   const [status,setStatus]=useState('')
   const [preview,setPreview]=useState(false)
   const code=node?.children.find(child=>child.type==='element' && child.tagName==='code')
@@ -72,7 +75,7 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
     </>}</div>
     {html && preview ? <HtmlPreview code={content}/> : <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>}
     {status && <span role="status">{status}</span>}</div>
-  return !open && language.toLowerCase()==='mermaid' ? <Mermaid code={content} fallback={view}/> : view
+  return !open && language.toLowerCase()==='mermaid' ? <Mermaid chatBlock={block && JSON.stringify([block,node?.position?.start.offset])} code={content} fallback={view}/> : view
 }
 
 // Syntax that ties blocks together: reference definitions, footnotes, raw HTML and display math.
@@ -110,7 +113,7 @@ const Block=memo(function Block({text,components,fresh,open}:{text:string;compon
 })
 
 /** Renders block by block: while the text streams only the last block changes, and new blocks fade in. */
-export function Markdown({text,onFile,languages,runCommand,streaming=false}:CommandActions & {text:string;streaming?:boolean;onFile:(href:string)=>Promise<void>}){
+export function Markdown({text,messageKey,onFile,languages,runCommand,streaming=false}:CommandActions & {text:string;messageKey?:string;streaming?:boolean;onFile:(href:string)=>Promise<void>}){
   const [failure,setFailure]=useState('')
   const latest=useRef({onFile,runCommand})
   latest.current={onFile,runCommand}
@@ -125,6 +128,8 @@ export function Markdown({text,onFile,languages,runCommand,streaming=false}:Comm
   for(const block of splitBlocks(text) ?? [text]) blocks.push({block,start:(blocks.at(-1)?.start ?? 0)+(blocks.at(-1)?.block.length ?? 0)})
   return <div className="chat-markdown">{blocks.map(({block,start},index)=>{
     const open=streaming && index===blocks.length-1
-    return <Block key={start} text={block} components={open ? components.open : components.closed} fresh={streaming} open={open}/>
+    return <BlockIdentity.Provider key={start} value={messageKey && JSON.stringify([messageKey,start])}>
+      <Block text={block} components={open ? components.open : components.closed} fresh={streaming} open={open}/>
+    </BlockIdentity.Provider>
   })}{failure && <p role="alert">{failure}</p>}</div>
 }

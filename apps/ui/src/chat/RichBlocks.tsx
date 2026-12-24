@@ -1,8 +1,8 @@
 import { Button } from '../ui'
-import { readTabView, writeTabView } from '../tabs/tabViewState'
+import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { useAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Options } from 'react-markdown'
 
 type PluggableList = NonNullable<Options['remarkPlugins']>
@@ -38,13 +38,15 @@ function enqueue(tab:string,item:Pending) {
   })
 }
 
-export function Mermaid({ code, fallback, onEdit, documentBlock }: {
-  code:string;fallback:ReactNode;onEdit?:()=>void;documentBlock?:DocumentBlock
+export function Mermaid({ code, fallback, onEdit, documentBlock, chatBlock }: {
+  code:string;fallback:ReactNode;onEdit?:()=>void;documentBlock?:DocumentBlock;chatBlock?:string
 }) {
   const palette=useAppearance()
   // Keep SVG ids distinct for identical diagrams in different blocks.
   const tab=documentBlock?.tab
-  const key=documentBlock && JSON.stringify([tab,documentBlock.pos,palette,code])
+  const session=useContext(TabViewContext)
+  const key=documentBlock ? JSON.stringify([tab,documentBlock.pos,palette,code])
+    : session && chatBlock ? JSON.stringify(['chat',session,chatBlock,palette,code]) : undefined
   const cached=key && drawings.get(key)
   const [result,setResult]=useState<{code:string;palette:Palette;svg:string|null}>()
   const svg=cached || (result?.code===code && result.palette===palette ? result.svg : undefined)
@@ -65,6 +67,27 @@ export function Mermaid({ code, fallback, onEdit, documentBlock }: {
     else void drawing.then(publish,()=>publish(null))
     return ()=>{live=false}
   },[code,palette,key,tab,svg])
+  const mount=useCallback((el:HTMLElement|null)=>{
+    if(!el || !svg)return
+    // Mermaid sanitizes the markup in strict mode. Keep the same DOM across chat reflows.
+    el.innerHTML=svg
+    if(tab!==undefined || !CSS.supports('transform','scale(calc(100cqi / 1px))'))return
+    const graph=el.querySelector('svg')
+    const box=graph?.viewBox.baseVal
+    if(!graph || !box || !box.width || !box.height || graph.getAttribute('width')!=='100%')return
+    // Keep foreignObject text at its original layout size. Scale the complete drawing
+    // while the frame reserves the correct height for the virtualized timeline.
+    const frame=document.createElement('div')
+    frame.className='mermaid-frame'
+    frame.style.maxWidth=graph.style.maxWidth || box.width+'px'
+    frame.style.aspectRatio=box.width+' / '+box.height
+    graph.replaceWith(frame)
+    frame.append(graph)
+    graph.style.maxWidth='none'
+    graph.style.width=box.width+'px'
+    graph.style.height=box.height+'px'
+    graph.style.transform='translateZ(0) scale(calc(100cqi / '+box.width+'px))'
+  },[svg,tab])
   if (svg===null) return <>{!documentBlock && fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
   const Diagram=onEdit?'button':'div'
   return <div className="mermaid-block">
@@ -72,7 +95,7 @@ export function Mermaid({ code, fallback, onEdit, documentBlock }: {
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
     {showCode || !svg ? fallback : <Diagram className="mermaid-diagram"
       {...onEdit?{type:'button' as const,onClick:onEdit,onMouseDown:(event:React.MouseEvent)=>event.preventDefault()}:{role:'img'}} aria-label={t('diagram')}
-      ref={(el:HTMLElement|null) => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
+      ref={mount}/>}
   </div>
 }
 
