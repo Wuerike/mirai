@@ -49,7 +49,7 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
     </SettingsGroup>}
     {saved&&saved!=='workbench.colorTheme'&&<small role="status">{t('settingsSaved')} · {saved}</small>}
     {(show('mirai.colors')||(Object.keys(slots) as Slot[]).some(slot=>show('mirai.colors.'+slot)))&&<SettingsGroup title={t('colors')} group="colors">
-      {(Object.keys(slots) as Slot[]).filter(id=>show('mirai.colors')||show('mirai.colors.'+id)).map(id=><SettingsRow key={id} title={t(slots[id][0])} id={'mirai.colors.'+id} technical={'mirai.colors.'+id} modified={!!custom[id]} actions={<ResetAction keys={['mirai.colors.'+id]} label={t(slots[id][0])} tip={t('restorePreference')+' · '+(custom[id]?colorDefault(id):colorOf(slots[id][1]))}/>}>
+      {(Object.keys(slots) as Slot[]).filter(id=>show('mirai.colors')||show('mirai.colors.'+id)).map(id=><SettingsRow key={id} title={t(slots[id][0])} id={'mirai.colors.'+id} technical={'mirai.colors.'+id} actions={<ResetAction keys={['mirai.colors.'+id]} label={t(slots[id][0])} tip={t('restorePreference')+' · '+(custom[id]?colorDefault(id):colorOf(slots[id][1]))}/>}>
         <input id={'mirai.colors.'+id} type="color" data-color={id} value={colorOf(slots[id][1]).slice(0,7)} onChange={e=>updateThemeColor(id,e.target.value)}/>
       </SettingsRow>)}
     </SettingsGroup>}

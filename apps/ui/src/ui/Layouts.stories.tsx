@@ -39,6 +39,7 @@ export function Preferencias(){
         ]} change={setGrouped}/>
       </SettingsRow>}
       {show(1)&&<SettingsRow id="font" title={rows[1]} description={en?'Adjust text in the integrated terminal without changing the editor or conversation.':'Ajuste o texto do terminal integrado sem alterar o tamanho da fonte do editor ou da conversa.'}
+        actions={!invalid&&font!=='13'&&<IconButton data-restore="font" icon="restore" label={t('restorePreference')} onClick={()=>setFont('13')}/>}
         error={invalid&&<p id="font-error" role="alert">{en?'Enter a positive integer.':'Informe um inteiro positivo.'}</p>}>
         <Input id="font" type="number" aria-invalid={invalid} aria-describedby={invalid?'font-error':undefined} value={font} onChange={e=>setFont(e.target.value)}/>
       </SettingsRow>}

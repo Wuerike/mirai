@@ -8409,9 +8409,12 @@ test('SET operational settings states preserve controls',async t=>{
 
 test('SET individual reset and access confirmation without global feedback',async t=>{
  const page=await settingsPage(t)
+ const height=()=>page.eval(()=>document.querySelector('[data-setting-key="editor.fontSize"]').getBoundingClientRect().height)
+ const initialHeight=await height()
  await setControl(page,'editor.fontSize','18')
- await waitFor(page,()=>document.querySelector('[data-setting-key="editor.fontSize"] [data-setting-modified]'))
+ await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
  const reset='[data-restore="editor.fontSize"]'
+ assert.equal(await height(),initialHeight)
  assert.match(await page.eval(reset=>document.querySelector(reset).title,reset),/13/)
  await themeClick(page,reset)
  await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='13')
@@ -8513,7 +8516,7 @@ test('SET editable global search and filters',async t=>{
  assert.equal(await page.eval(()=>document.querySelector('[data-settings-count=preferences]').textContent),'2')
  await evidence(page,'settings-search')
  await setControl(page,'editor.fontSize','18')
- await waitFor(page,()=>document.querySelector('[data-setting-key="editor.fontSize"] [data-setting-modified]'))
+ await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
  await themeClick(page,'.settings-filter-trigger')
  await waitFor(page,()=>document.querySelector('[data-settings-filter=modified]'))
  await themeClick(page,'[data-settings-filter=modified]')
