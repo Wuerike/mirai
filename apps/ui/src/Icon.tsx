@@ -19,6 +19,7 @@ const paths = {
   folderOpen: 'M3 18V7a2 2 0 0 1 2-2h5l2 2h6a2 2 0 0 1 2 2v2M3 18l3-7h16l-3 7a3 3 0 0 1-3 2H5a2 2 0 0 1-2-2Z',
   chat: 'M20 14a3 3 0 0 1-3 3H9l-5 4V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z',
   panel: 'M3 5h18v14H3ZM15 5v14',
+  layoutReset: 'M3 5h18v14H3ZM3 9h18M8 9v10m8-10v10',
   panelOpen: 'M3 5h18v14H3ZM15 5v14m2 0V5m2 0v14',
   menuOpen: 'M3 5h18v14H3ZM9 5v14M7 19V5M5 5v14',
   menu: 'M3 5h18v14H3ZM9 5v14',

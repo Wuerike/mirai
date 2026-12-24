@@ -45,7 +45,7 @@ import { AgentSetup } from './settings/AgentSetup'
 import {FirstUseGuide} from './settings/FirstUseGuide'
 import { useAgentInventory } from './settings/useAgentInventory'
 import { preloadModelCatalog } from './chat/useModelCatalog'
-import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
+import { defaultPanelWidths, ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { day, iso } from './ui/format'
 import './styles'
 
@@ -470,6 +470,17 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   useUnsaved()
   const viewTitle = !settingsView && !projectsView && !activityFormVisible && !archiveEmpty && activity && !managing && !noTab
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
+  function resetLayout(){
+    setDrawer(undefined)
+    setDrawerPreview(undefined)
+    setHeldMinimum(undefined)
+    setPreferExplorer(false)
+    setNavPinned(true)
+    setExplorerPinned(true)
+    setSideWidth(defaultPanelWidths.navigation)
+    setExplorerWidth(defaultPanelWidths.explorer)
+    if(workspace && scope && layout?.split)void update(scope,{resetLayout:true})
+  }
   function toggleNavigation() {
     if (navCollapsed) {
       setDrawer(drawer === 'navigation' ? undefined : 'navigation')
@@ -593,7 +604,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     </Fragment>
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame" style={{'--panel-gap':panelGap+'px'} as CSSProperties}>
-    <WindowTitleBar navigationVisible={navigationPanel.expanded}
+    <WindowTitleBar resetLayout={resetLayout} navigationVisible={navigationPanel.expanded}
       toggleNavigation={toggleNavigation} explorerVisible={explorerVisible} toggleExplorer={exploring ? ()=>toggleExplorer() : undefined}/>
     <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':visibleNavWidth+'px','--explorer-width':visibleExplorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'&&!navCollapsed} aria-label={t('navigation')}>

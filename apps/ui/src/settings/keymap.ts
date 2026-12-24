@@ -46,6 +46,7 @@ export interface Binding {
 export function appBindings():Binding[]{
   return [
     {id:"wrap.toggle",scope:"wrap",label:t('toggleWordWrap'),defaultKey:"Alt+Z"},
+    {id:"app.resetLayout",scope:"app",label:t('resetLayout'),defaultKey:platformKey("Mod+Alt+0")},
     {id:"app.toggleNavigation",scope:"app",label:t('toggleLeftSidebar'),defaultKey:platformKey("Mod+B"),sidebar:"navigation"},
     {id:"app.toggleExplorer",scope:"app",label:t('toggleRightSidebar'),defaultKey:platformKey("Mod+Alt+B"),sidebar:"explorer"},
     {id:"item.rename",scope:"namedItem",label:t("renameFocusedItem"),defaultKey:"F2"},
@@ -236,7 +237,7 @@ export function describeBinding(binding:Binding){
  }else if(['composer','suggest','queue','question'].includes(scope)){category='chat';subcategory=scope==='composer'&&id.endsWith('newline')?'editing':scope}
  else if(['namedItem','activity','creation','rename','catalog'].includes(scope)){category='activities';subcategory=scope==='catalog'?'creation':scope==='namedItem'?'rename':scope==='activity'?'catalog':scope}
  else if(id.startsWith('app.tab')||id==='app.close'||id==='app.reopen'||scope==='tabs'){subcategory='tabs'}
- else if(id.startsWith('app.toggle')||scope==='drawer'||scope==='resize'){subcategory='panels'}
+ else if(id==='app.resetLayout'||id.startsWith('app.toggle')||scope==='drawer'||scope==='resize'){subcategory='panels'}
  else if(scope==='menu'||scope==='dialog'){subcategory=scope}
  return {id:commandId(id),origin,category,subcategory,description:binding.label+' · '+scopes[scope].label,technical:command??commandId(id)}
 }

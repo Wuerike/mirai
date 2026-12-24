@@ -3,6 +3,7 @@ import { explorerWidth, readExplorerWidth, saveExplorerWidth } from './explorer/
 import { type PointerEvent, useRef, useState } from 'react'
 
 const key='mirai.sidebar.width', initial=400, min=220, max=560
+export const defaultPanelWidths={navigation:initial,explorer:explorerWidth.initial}
 export const rail=48
 export const panelGap=4
 const clamp=(value:number)=>Math.round(Math.min(max,Math.max(min,value)))

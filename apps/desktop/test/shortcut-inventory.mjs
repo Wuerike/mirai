@@ -1,6 +1,7 @@
 // Commands and focus contexts from the Mirai keyboard inventory, independent of the settings catalog.
 export const appCommands = [
   ['wrap.toggle','Alternar quebra visual','Editor de texto e diffs','Alt+Z'],
+  ['app.resetLayout','Restaurar layout','Janela da atividade','Mod+Alt+0'],
   ['app.toggleNavigation','Alternar barra lateral esquerda','Janela da atividade','Mod+B'],
   ['app.toggleExplorer','Alternar barra lateral direita','Janela da atividade','Mod+Alt+B'],
   ['item.rename','Renomear item em foco','Atividade, sessão ou terminal','F2'],

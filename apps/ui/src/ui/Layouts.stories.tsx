@@ -111,7 +111,7 @@ export function Trabalho(){
     if(selected===key)select(remaining.length?tabKey(remaining[0]):null)
   }
   return <>
-  <WindowTitleBar navigationVisible={navigation} toggleNavigation={()=>toggleNavigation(!navigation)}
+  <WindowTitleBar resetLayout={()=>{toggleNavigation(true);toggle(true)}} navigationVisible={navigation} toggleNavigation={()=>toggleNavigation(!navigation)}
     explorerVisible={panel} toggleExplorer={()=>toggle(!panel)}/>
   <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
     <nav id="workspace-navigation" hidden={!navigation} className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>

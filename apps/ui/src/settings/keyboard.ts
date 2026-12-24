@@ -382,6 +382,12 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
   if(!event.repeat)guided.actions.choose(row.id)
   return true
  }
+ if(row.id==='app.resetLayout'){
+  const reset=document.querySelector<HTMLButtonElement>('[data-reset-layout]:enabled')
+  if(!reset)return false
+  if(!event.repeat)reset.click()
+  return true
+ }
  if(row.sidebar){if(!event.repeat)toggleSidebar?.(row.sidebar,target);return true}
  if(row.tabNavigation!==undefined)return navigateTabs?.(row.tabNavigation,target)??false
  // Native default keyboard handling owns editor-specific semantics (selection,

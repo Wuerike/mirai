@@ -507,6 +507,7 @@ export const en = {
     windowsExit: "Exit",
     diffLines: "Diff lines",
     textEditorAndDiffs: "Text editor and diffs",
+    resetLayout: "Reset layout",
     toggleLeftSidebar: "Toggle left sidebar",
     showLeftSidebar: "Show left sidebar",
     collapseLeftSidebar: "Collapse left sidebar",

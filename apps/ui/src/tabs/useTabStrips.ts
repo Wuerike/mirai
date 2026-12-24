@@ -8,7 +8,7 @@ import { errorText } from '../ui/useAction'
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string;remember?:boolean} | {reopen:true} | {focus:TabGroupId}
+export type TabEdit = {resetLayout:true} | {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string;remember?:boolean} | {reopen:true} | {focus:TabGroupId}
   | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:TabSide;group?:TabGroupId} | {resize:number;axis:TabAxis}
   | {move:string;group:TabGroupId;anchor:TabAnchor}
 function apply(state:TabStrip,edit:Exclude<TabEdit,{reopen:true}>):TabStrip {
@@ -16,6 +16,11 @@ function apply(state:TabStrip,edit:Exclude<TabEdit,{reopen:true}>):TabStrip {
   if('split' in edit) return splitTab(state,edit.split,edit.side,edit.group)
   if('move' in edit) return moveTab(state,edit.move,edit.group,edit.anchor)
   const layout=layoutFor(state)
+  if('resetLayout' in edit){
+    if(!layout.split)return state
+    return withTabLayout(state,{focus:'primary',ratio:.5,
+      groups:[{id:'primary',keys:state.tabs.map(tabKey),selected:state.selected}]})
+  }
   if('resize' in edit) {
     const ratio=edit.axis==='columns' ? 'ratio' : 'rowRatio'
     return hasTabAxis(layout.split,edit.axis) && edit.resize!==(layout[ratio] ?? .5)

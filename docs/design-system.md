@@ -137,6 +137,21 @@ oculto. Troque “Mostrar” por “Recolher” quando estiver visível, inclusi
 se estiver flutuando. A dica repete o nome acessível e acrescenta o atalho
 configurado entre parênteses. A história Trabalho permite alternar ambos.
 
+#### Restaurar layout
+
+O primeiro botão do grupo à direita da barra de título e o atalho
+configurável `Ctrl+Alt+0` restauram a composição da atividade atual.
+A ação fecha os painéis flutuantes, reúne os grupos em uma faixa na
+ordem de leitura e mantém a aba ativa. A restauração também desfaz uma
+divisão temporariamente oculta pela largura da janela. Não fecha abas,
+não altera o tamanho da janela e não pede confirmação.
+
+A navegação volta a 400 px e o explorador a 300 px. Ambos ficam
+habilitados para retornar automaticamente. Em uma sessão, de 500 a
+899 px aparecem o trilho e a conversa. De 900 a 1.203 px cabe também a
+navegação. A partir de 1.204 px as duas laterais ficam visíveis.
+A dica do botão acompanha o atalho escolhido nas configurações.
+
 #### Orçamento horizontal
 
 As medidas abaixo usam pixels CSS. As larguras salvas das laterais excluem

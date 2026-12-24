@@ -5,13 +5,14 @@ import { t } from './settings/text'
 import { IconButton } from './ui'
 
 type Props = {
+  resetLayout: () => void
   navigationVisible: boolean
   toggleNavigation: () => void
   explorerVisible: boolean
   toggleExplorer?: () => void
 }
 
-export function WindowTitleBar({navigationVisible, toggleNavigation, explorerVisible, toggleExplorer}: Props) {
+export function WindowTitleBar({resetLayout, navigationVisible, toggleNavigation, explorerVisible, toggleExplorer}: Props) {
   useLayoutEffect(() => {
     const setColors = window.mirai?.setTitleBarColors
     if (!setColors) return
@@ -30,6 +31,8 @@ export function WindowTitleBar({navigationVisible, toggleNavigation, explorerVis
     </div>
     <span className="window-caption">Mirai</span>
     <div className="window-actions">
+      <IconButton data-reset-layout icon="layoutReset" label={t('resetLayout')} onClick={resetLayout}
+        title={t('resetLayout')+' ('+shortcut('app.resetLayout','Mod+Alt+0')+')'}/>
       <IconButton data-nav-toggle icon={navigationVisible ? 'menuOpen' : 'menu'} label={navigationLabel}
         title={navigationLabel+' ('+shortcut('app.toggleNavigation','Mod+B')+')'}
         aria-controls="workspace-navigation" aria-expanded={navigationVisible} onClick={toggleNavigation}/>

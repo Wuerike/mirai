@@ -4187,6 +4187,47 @@ for(const locale of ['pt-BR','en'])test('Dicas da barra de título acompanham as
   }
 })
 
+test('Restaurar layout reúne abas, mantém a seleção e recompõe as laterais por prioridade',async t=>{
+  const page=await activityWithSessions(t,3)
+  await resizeView(page,1600,800)
+  await resizeHandle(page,'.sidebar-resizer',40)
+  await resizeHandle(page,'.explorer-resizer',50)
+  await splitByDrag(page)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  await clickTabLabel(page,'Sessão 1')
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).layout.focus,'primary'))
+  const before=await readTabs(page)
+  await clickCenter(page,'[data-reset-layout]')
+  await waitPaneSelections(page,'Sessão 1')
+  await checkColumns(page,[448,834,300])
+  await t.waitFor(async()=>{
+    const saved=await readTabs(page)
+    assert.deepEqual(saved.tabs,before.tabs)
+    assert.equal(saved.selected,before.selected)
+    assert.equal(saved.layout?.split,undefined)
+  })
+  await splitByDrag(page,'bottom')
+  await waitFor(page,()=>document.querySelector('.pane-divider'))
+  await resizeView(page,500,580)
+  await clickCenter(page,'[data-nav-toggle]')
+  await waitFor(page,()=>document.querySelector('.drawer-backdrop'))
+  await page.chord('Mod+Alt+0')
+  await waitFor(page,()=>!document.querySelector('.drawer-backdrop'))
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).layout?.split,undefined))
+  for(const [width,expected] of [[500,[48,438,0]],[899,[48,837,0]],[900,[448,438,0]],[1203,[448,741,0]],[1204,[448,438,300]]]){
+    await resizeView(page,width,580)
+    await checkColumns(page,expected)
+  }
+  await clickCenter(page,'[data-nav-toggle]')
+  await clickCenter(page,'[data-explorer-toggle]')
+  await page.chord('Mod+Alt+0')
+  await checkColumns(page,[448,438,300])
+  await page.reload()
+  await waitPaneSelections(page,'Sessão 1')
+  await checkColumns(page,[448,438,300])
+})
+
 test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
@@ -4195,7 +4236,7 @@ test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
     const state=await page.eval(()=>{
       const bar=document.querySelector('.window-titlebar')
       const buttons=[...bar.querySelectorAll('button')]
-      const [left,right]=buttons
+      const [reset,left,right]=buttons
       const rect=el=>el.getBoundingClientRect()
       const area=navigator.windowControlsOverlay?.getTitlebarAreaRect()
       const logo=bar.querySelector('.window-brand img')
@@ -4209,12 +4250,12 @@ test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
         centered:Math.abs(y-rect(bar).height/2)<0.5 &&
           (!icon.width || Math.abs(x-(area?.x??0)-icon.left-icon.width/2)<=0.5),
         draggable:getComputedStyle(bar).appRegion==='drag' && buttons.every(button=>getComputedStyle(button).appRegion==='no-drag'),
-        fits:rect(bar).bottom===rect(document.querySelector('.shell')).top && rect(left).right<=rect(right).left &&
+        fits:rect(bar).bottom===rect(document.querySelector('.shell')).top && rect(reset).right<=rect(left).left && rect(left).right<=rect(right).left &&
           rect(right).right<=(area?.right || innerWidth) && document.documentElement.scrollHeight===innerHeight,
         duplicates:!!document.querySelector('.activity-rail img,.explorer-heading > button,.workspace-tabs > [aria-controls^=workspace-]'),
       }
     })
-    assert.deepEqual(state,{title:'Mirai',controls:['workspace-navigation','workspace-explorer'],staticLogo:true,centered:true,draggable:true,fits:true,duplicates:false})
+    assert.deepEqual(state,{title:'Mirai',controls:[null,'workspace-navigation','workspace-explorer'],staticLogo:true,centered:true,draggable:true,fits:true,duplicates:false})
   }
   await resizeView(page,1280,840)
   await page.eval(()=>document.querySelector('[data-nav-toggle]').focus())

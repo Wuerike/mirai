@@ -509,6 +509,7 @@ export const ptBR = {
     windowsExit: "Sair",
     diffLines: "Linhas do diff",
     textEditorAndDiffs: "Editor de texto e diffs",
+    resetLayout: "Restaurar layout",
     toggleLeftSidebar: "Alternar barra lateral esquerda",
     showLeftSidebar: "Mostrar barra lateral esquerda",
     collapseLeftSidebar: "Recolher barra lateral esquerda",
