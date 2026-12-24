@@ -2,7 +2,7 @@
 
 ## Interface
 
-- As ações do explorador e das árvores usam alvos de 24 px. O cabeçalho reserva 28 px para fechar o painel. O título cede espaço quando a busca está aberta.
+- As abas do explorador acompanham a largura do painel. A aba ativa sempre exibe o ícone e o nome. O conteúdo começa logo abaixo delas. Clique com o botão direito em **Arquivos** para buscar arquivos ou recolher pastas.
 - As confirmações agrupam os botões no fim do diálogo e permitem quebra de linha. A ação de cancelar recebe foco inicial nas confirmações simples.
 - A navegação destaca a atividade selecionada. O chat usa o mesmo peso de fonte no texto e na camada de menções.
 - Os menus de contexto aproveitam a altura disponível da janela. Menus de ações e de contexto compartilham a navegação por setas, Home e End.

@@ -1,6 +1,6 @@
-import { ExplorerToolbar } from './ExplorerToolbar'
+import { ExplorerSearch } from './ExplorerSearch'
 import { MenuItem, IconButton, Button, MenuButton } from '../ui'
-import { shortcut } from '../settings/keyboard'
+import { ExplorerTabs } from './ExplorerTabs'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApplicationError, changedCount, command, type Status, type Target } from '@mirai/contracts'
@@ -14,11 +14,7 @@ import { Checks, type PullInfo } from './Checks'
 import { FileTree, type TreeControls, type TreeHost } from './FileTree'
 import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, rootOpen, toggleCollapsed, writeView, type SavedView } from './rules'
 
-export type ExplorerTab = SavedView['tab']
 export type StatusEntry = { status?: Status; error?: string }
-const tabs: { id: ExplorerTab; label: string; icon: 'files' | 'branch' | 'checkCircle' }[] = [
-  { id: 'files', get label(){return t('files')}, icon: 'files' }, { id: 'changes', get label(){return t('changes')}, icon: 'branch' }, { id: 'checks', get label(){return t('checks')}, icon: 'checkCircle' },
-]
 const checkNames = { get failed(){return t('failingChecks')}, get pending(){return t('runningChecks')} }
 
 export const checkoutTarget = (activity: Activity, project: WorkspaceProject): Target =>
@@ -61,10 +57,9 @@ function useStatuses(activity: Activity, projects: WorkspaceProject[], observing
   const key = ready.map(p => p.worktreeId).join()
   const latest = useRef({ ready, activity, observing })
   latest.current = { ready, activity, observing }
-  const read = useCallback(async (only?: string) => {
+  const read = useCallback(async () => {
     for (const project of latest.current.ready) {
       if (!latest.current.observing || document.hidden) break
-      if (only && project.projectId !== only) continue
       try {
         const status = await window.mirai!.command(command('git.status', checkoutTarget(latest.current.activity, project))) as unknown as Status
         setStatuses(s => ({ ...s, [project.projectId]: { status } }))
@@ -73,7 +68,7 @@ function useStatuses(activity: Activity, projects: WorkspaceProject[], observing
   }, [])
   useProjectPolling(key, observing, read, fast ? 2000 : 10_000)
   const set = useCallback((projectId: string, status: Status) => setStatuses(s => ({ ...s, [projectId]: { status } })), [])
-  return { statuses, set, read }
+  return { statuses, set }
 }
 
 /** The pull request of each ready project's branch, read again every 30 s while a check runs and every 2 min otherwise. */
@@ -114,7 +109,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const isOpen = (key: string) => rootOpen(view,key)
   const openRoot = useCallback((key: string, open?: boolean) => save(v => toggleCollapsed(v, key, open)), [save])
 
-  const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
+  const { statuses, set: setStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
   const { pulls, read: readPulls } = usePulls(activity, projects ?? [], observing)
   const ready = (projects ?? []).filter(p => p.state === 'Pronta')
   const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
@@ -165,7 +160,6 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const find = () => { setSearching(true); requestAnimationFrame(() => searchField.current?.select()) }
   const endFind = () => { setQuery(''); setSearching(false); requestAnimationFrame(() => headOf(currentRoot)?.focus()) }
   const tool = useAction()
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   const projectTools = (target: Target, name: string, vscode: boolean) =>
     <MenuButton label={t('moreActionsForItem', name)} className="icon-button" buttonLabel={t('moreActionsForItem', name)} title={t('moreActions')} role="menu" button={<Icon name="more"/>}>
@@ -206,37 +200,11 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   return <div className="right-sidebar" ref={panel} onKeyDown={event => {
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
   }}>
-    <header className="explorer-heading">
-      <div role="tablist" aria-label={t('activityPanel')} className="explorer-tabs">
-        {tabs.map((tab, i) => <button key={tab.id} ref={el => { tabRefs.current[i] = el }} type="button" role="tab" aria-selected={view.tab === tab.id}
-          tabIndex={view.tab === tab.id ? 0 : -1} aria-label={tab.id === 'changes' && changed ? tab.label+' '+badgeText(changed) : tab.id === 'checks' && dot ? `${tab.label}: ${dot === 'failed' ? t('someChecksFailed') : t('checksRunning')}` : tab.label}
-          aria-description={tab.id==='changes'&&changed?changed+' '+t(changed===1?'changedFile':'changedFiles'):undefined}
-          title={tab.label} className="explorer-tab" onClick={() => save(v => ({ ...v, tab: tab.id }))}
-          onKeyDown={event => {
-            const next = event.key === 'ArrowRight' ? (i + 1) % tabs.length : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
-            if (next < 0) return
-            event.preventDefault(); save(v => ({ ...v, tab: tabs[next].id })); tabRefs.current[next]?.focus()
-          }}>
-          <span className="explorer-tab-icon">
-            <Icon name={tab.icon}/>
-            {tab.id === 'checks' && dot && <span className={`explorer-dot ${dot}`} aria-hidden="true"/>}
-          </span>
-          <span className="explorer-tab-label">{tab.label}</span>
-          {tab.id === 'changes' && badgeText(changed) && <>{' '}<span className="explorer-badge" aria-hidden="true">{badgeText(changed)}</span></>}
-        </button>)}
-      </div>
-      <IconButton icon="close" label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} onClick={close}/>
-    </header>
-
-    <ExplorerToolbar title={activity.title} refresh={() => {
-      if (view.tab === 'changes') void readStatus()
-      else if (view.tab === 'files') {
-        for (const control of Object.values(controls.current)) control.refresh()
-      } else void readPulls()
-    }} search={view.tab === 'files' ? {
-      field: searchField, open: searching, query, change: setQuery, start: find, close: endFind,
-      collapse: () => { for (const control of Object.values(controls.current)) control.collapseAll() }
-    } : undefined}/>
+    <ExplorerTabs selected={view.tab} changed={changed} dot={dot} collapse={close}
+      select={tab => save(v => ({ ...v, tab }))} find={find}
+      collapseFolders={() => save(v => ({ ...v, expanded: {} }))}/>
+    {view.tab === 'files' && searching &&
+      <ExplorerSearch field={searchField} query={query} change={setQuery} close={endFind}/>}
     {tool.error && <p className="explorer-error" role="alert">{tool.error}</p>}
     {projectsError && <p className="explorer-error" role="alert">{projectsError}</p>}
 

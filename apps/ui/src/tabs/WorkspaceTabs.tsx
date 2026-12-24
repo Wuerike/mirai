@@ -97,7 +97,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
       const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined
       const session=tab.kind==='session'?sessions.find(s=>s.key===sessionKey(tab.target)):undefined
       const renameable=editable&&(tab.kind==='terminal'||!!session&&!session.ended)
-      return <div key={id} className="workspace-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
+      return <div key={id} className="workspace-tab panel-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
         data-dragging={preview?.key===id || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
         {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<InlineName name={tab.kind==='session'?title:tab.name}

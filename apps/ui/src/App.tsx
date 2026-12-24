@@ -74,7 +74,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   useEffect(() => {
     if (!drawer) return
     const container = window.document.getElementById(drawer === 'navigation' ? 'workspace-navigation' : 'workspace-explorer')
-    container?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+    container?.querySelector<HTMLButtonElement>(drawer === 'explorer' ? '.explorer-tab[aria-selected=true]' : 'button:not(:disabled)')?.focus()
     function dismiss(event: KeyboardEvent) {
       if (event.key === 'Escape' && !window.document.querySelector('dialog[open], :popover-open')) {
         setDrawer(undefined)
@@ -416,7 +416,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
     // Keep focus in the editor or composer when a shortcut changes the layout.
-    if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '[data-explorer-toggle]' : '#workspace-explorer .explorer-heading button')?.focus())
+    if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '[data-explorer-toggle]' : '#workspace-explorer .explorer-tab[aria-selected=true]')?.focus())
   }
   const onSidebarShortcut = useEffectEvent((side: Sidebar, source: Element) => {
     if (side === 'navigation') toggleNavigation()

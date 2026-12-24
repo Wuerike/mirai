@@ -3299,12 +3299,12 @@ async function prepareRevealDrafts(page,size,tree=draftsTree,visual=false) {
   }
   else await resizeView(page,...size)
   await showDrafts(page,tree)
-  await waitFor(page,title=>document.querySelector('.explorer-toolbar-title')?.textContent===title,revealActivityTitle)
+  await waitFor(page,title=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.firstChild?.textContent===title,revealActivityTitle)
   if(visual)assert.equal(await page.eval(()=>devicePixelRatio),1)
   if(visual && size[0]>=700){
     // Set up the reported explorer view with no content tab selected.
     await page.eval(()=>document.querySelector('.tab-close').click())
-    await waitFor(page,()=>!document.querySelector('.workspace-tab') && document.querySelector('.explorer-toolbar-title')?.checkVisibility())
+    await waitFor(page,()=>!document.querySelector('.workspace-tab') && document.querySelector('.explorer-tabs')?.checkVisibility())
   }
   return folder
 }
@@ -3422,7 +3422,7 @@ if(process.platform==='linux')test('PACK-107 Linux revela na sessão gráfica at
     closeLinuxManager(script)
     t.diagnostic(runLinuxWindow(script,'compare',direct,fromMirai).trim())
   }else await waitLinuxReveal(t,page,folder)
-  assert.equal(await page.eval(()=>document.querySelector('.explorer-toolbar-title').textContent),revealActivityTitle)
+  assert.equal(await page.eval(()=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title').firstChild.textContent),revealActivityTitle)
 })
 
 test('PACK-118 Erro ao revelar mantém atividade e usa tradução',async t=>{
@@ -3439,7 +3439,7 @@ test('PACK-118 Erro ao revelar mantém atividade e usa tradução',async t=>{
     await page.clickAt(...point)
     await waitFor(page,message=>document.querySelector('.explorer-notice[role=alert] > span')?.textContent===message,message)
     assert.equal(await selected(),original)
-    assert.equal(await page.eval(()=>document.querySelector('.explorer-toolbar-title').textContent),revealActivityTitle)
+    assert.equal(await page.eval(()=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title').firstChild.textContent),revealActivityTitle)
     await clickDraftEntry(page,revealFolderName,tree)
     await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(item=>item.textContent===name),tree,revealFileName)
   }
@@ -6252,6 +6252,57 @@ const activityButton=title=>activityEntry(title)+' .nav-activity-link'
 async function waitActivityExpansion(page,title,expanded){
   await waitFor(page,(selector,expanded)=>document.querySelector(selector)?.getAttribute('aria-expanded')===String(expanded),activityButton(title),expanded)
 }
+
+test('Abas do explorador acompanham a largura e preservam o foco ao reabrir',async t=>{
+  const page=await desktop(t)
+  await page.resize([1600,840])
+  await waitFor(page,()=>document.querySelector('.explorer-resizer') && document.querySelector('.workspace-tab[data-selected=true]'))
+  const state=()=>page.eval(()=>{
+    const tab=document.querySelector('.explorer-tab[aria-selected=true]')
+    const center=document.querySelector('.workspace-tab[data-selected=true]')
+    const rect=el=>el.getBoundingClientRect()
+    return {
+      labels:[...document.querySelectorAll('.explorer-tab-label')].filter(el=>el.getClientRects().length).map(el=>el.textContent),
+      aligned:rect(tab).top===rect(center).top && rect(tab).bottom===rect(center).bottom,
+      attached:rect(tab).bottom===rect(document.querySelector('.explorer-scroll')).top,
+      curved:['::before','::after'].every(side=>getComputedStyle(tab,side).backgroundImage.startsWith('radial-gradient(')),
+      fixed:document.querySelectorAll('.explorer-tabs button').length===3 && !document.querySelector('.explorer-tabs .tab-close'),
+    }
+  })
+  const expected={aligned:true,attached:true,curved:true,fixed:true}
+  assert.deepEqual(await state(),{...expected,labels:['Arquivos']})
+  await clickCenter(page,'.explorer-tab[title="Arquivos"]')
+  await page.chord('Mod+F')
+  await waitFor(page,()=>document.activeElement.matches('.explorer-search input'))
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.explorer-search') && document.activeElement.matches('.tree-head-toggle'))
+  for(const [key,width,labels] of [['Home','560',['Arquivos','Alterações','Verificações']],['End','240',['Arquivos']]]){
+    await page.eval(()=>document.querySelector('.explorer-resizer').focus())
+    await page.chord(key)
+    await waitFor(page,w=>document.querySelector('.explorer-resizer').ariaValueNow===w,width)
+    assert.deepEqual(await state(),{...expected,labels})
+  }
+  await clickCenter(page,'.explorer-tab[title="Alterações"]')
+  await waitFor(page,()=>document.querySelector('.explorer-tab[title="Alterações"][aria-selected=true]'))
+  assert.deepEqual(await state(),{...expected,labels:['Alterações']})
+  await page.chord('ArrowRight')
+  const active='.explorer-tab[title="Verificações"][aria-selected=true]:focus'
+  await waitFor(page,s=>document.querySelector(s),active)
+  assert.deepEqual(await state(),{...expected,labels:['Verificações']})
+  await clickCenter(page,'.explorer-heading > .icon-button')
+  await waitFor(page,()=>document.querySelector('[data-explorer-toggle]'))
+  await clickCenter(page,'[data-explorer-toggle]')
+  await waitFor(page,s=>document.querySelector(s),active)
+  const [x,y]=await page.eval(()=>{
+    const box=document.querySelector('.explorer-tab[title="Arquivos"]').getBoundingClientRect()
+    return [box.left+box.width/2,box.top+box.height/2]
+  })
+  await page.clickAt(x,y,1,'right')
+  await waitFor(page,()=>document.querySelector('.context-menu:popover-open [role=menuitem]:focus'))
+  await page.key('Enter')
+  await waitFor(page,()=>document.activeElement.matches('.explorer-search input'))
+  assert.ok(await page.eval(()=>document.querySelector('.explorer-tab[aria-selected=true]').title==='Arquivos'))
+})
 
 test('NAV-01 recolhe pela linha da atividade preservando a aba e a barra direita',async t=>{
   const page=await desktop(t)

@@ -1,7 +1,8 @@
 import type { EffortLevel } from '@mirai/contracts'
 import { EffortOptions } from '../chat/ModelCatalogPanel'
 import { ToolToggle } from '../chat/rows/ToolToggle'
-import { ExplorerToolbar } from '../explorer/ExplorerToolbar'
+import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
+import { ExplorerSearch } from '../explorer/ExplorerSearch'
 import {useRef,useState} from 'react'
 import { Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
 import {t} from '../settings/text'
@@ -40,13 +41,19 @@ export function Explorador(){
   const [query,setQuery]=useState('')
   const [open,setOpen]=useState(false)
   const [status,setStatus]=useState('')
-  return <div style={{width:300,maxWidth:'100%',resize:'horizontal',overflow:'auto',background:'var(--explorer-bg)'}}>
-    <ExplorerToolbar title="mirai / desktop / components" refresh={()=>setStatus(t('refresh'))} search={{
-      field,open,query,change:setQuery,
-      start:()=>{setOpen(true);requestAnimationFrame(()=>field.current?.select())},
-      close:()=>{setOpen(false);setQuery('');field.current?.closest('.explorer-toolbar')?.querySelector('button')?.focus()},
-      collapse:()=>setStatus(t('collapseFolders'))
-    }}/>
+  const [tab,select]=useState<ExplorerTab>('files')
+  const [collapsed,collapse]=useState(false)
+  if(collapsed)return <IconButton icon="panel" label={t('showExplorer')} onClick={()=>collapse(false)}/>
+  return <div className="right-sidebar" style={{width:300,maxWidth:'100%',minWidth:238,resize:'horizontal',overflow:'auto',background:'var(--explorer-bg)'}}>
+    <ExplorerTabs selected={tab} select={select} changed={124} dot="pending" collapse={()=>collapse(true)}
+      find={()=>{setOpen(true);requestAnimationFrame(()=>field.current?.select())}}
+      collapseFolders={()=>setStatus(t('collapseFolders'))}/>
+    {tab==='files'&&open&&<ExplorerSearch field={field} query={query} change={setQuery}
+      close={()=>{
+        setOpen(false)
+        setQuery('')
+        field.current?.closest('.right-sidebar')?.querySelector<HTMLButtonElement>('.explorer-tab[aria-selected=true]')?.focus()
+      }}/>}
     <p role="status">{status}</p>
   </div>
 }

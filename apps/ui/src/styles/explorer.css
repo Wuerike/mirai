@@ -1,34 +1,42 @@
 @font-face { font-family: MiraiFileIcons; src: url("./seti.woff") format("woff"); font-display: block; }
-/* The right sidebar: tabs, a toolbar, and one scroll area with a root per folder of the activity (Arquivos) or a group per project (Alterações, Verificações). */
+/* The right sidebar: tabs and one scroll area with a root per folder of the activity (Arquivos) or a group per project (Alterações, Verificações). */
 
 .right-sidebar { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); container: explorer / inline-size; }
 .right-sidebar > * { flex: none; }
 
-/* Heading: the three tabs and the close button, on the shared 48px line. Labels show when they fit; the chosen tab keeps its label. */
-.explorer-heading { background: var(--panel-header); display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 8px; border-bottom: 1px solid var(--line); }
-.explorer-heading > .icon-button { margin-left: auto; }
-.explorer-tabs { display: flex; gap: 2px; min-width: 0; }
-.explorer-tab { gap: 6px; min-width: 34px; min-height: 32px; padding: 0 9px; border-color: transparent; background: transparent; color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
-.explorer-tab:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.explorer-tab[aria-selected=true] { background: var(--explorer-bg); color: var(--navigation); box-shadow: inset 0 -2px 0 var(--navigation); }
+/* Reserve room for the change count and the panel toggle at every width. */
+.explorer-heading { --tab-surface: var(--explorer-bg); height: var(--bar-h); }
+.explorer-heading > .icon-button { align-self: center; margin-left: auto; }
+.explorer-tab { padding: 0 9px; white-space: nowrap; }
 .explorer-tab-icon { position: relative; display: inline-grid; place-items: center; }
-.explorer-tab .icon { width: 17px; height: 17px; }
-@container explorer (max-width: 379px) { .explorer-tab:not([aria-selected=true]) .explorer-tab-label { display: none; } }
-@container explorer (max-width: 259px) { .explorer-tab-label { display: none; } }
+@container explorer (width < 420px) {
+  .explorer-tab[aria-selected=false] .explorer-tab-label { display: none; }
+}
+@container explorer (width >= 388px) {
+  .explorer-tabs:not(:has(.explorer-badge)) .explorer-tab-label { display: inline; }
+}
+/* Keep the active label, the 99+ badge and the toggle at the 240px panel minimum. */
+@container explorer (width < 288px) {
+  .explorer-heading { --tab-shoulder: 4px; padding-inline: 2px; }
+  .explorer-tabs { gap: 4px; }
+  .explorer-tab { padding-inline: 5px; }
+  .explorer-tab + .explorer-tab[aria-selected=false]::before { left: -3px; }
+}
 .explorer-badge {
   min-width: 16px; height: 16px; margin-left: -2px; padding: 0 4px; border-radius: var(--r-pill);
   background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .explorer-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel-header); }
+.explorer-tab[aria-selected=true] .explorer-dot { box-shadow: 0 0 0 2px var(--tab-surface); }
 .explorer-dot.failed { background: var(--danger); }
 .explorer-dot.pending { background: var(--warn); }
+@media (forced-colors: active) {
+  .explorer-dot { border: 4px solid Highlight; }
+}
 
-/* Toolbar under the tabs: the activity's name (or the search field) and the tab's tools */
-.explorer-toolbar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 6px 4px 12px; border-bottom: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
-.explorer-toolbar-title { flex: 1; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
-.explorer-search { position: relative; flex: 1; min-width: 0; margin-left: -6px; }
-.explorer-search > .icon { position: absolute; top: 8px; left: 9px; width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
-.explorer-search input { min-height: 30px; padding: 4px 8px 4px 28px; font-size: var(--fs-sm); }
+/* Search occupies space only while open. */
+.explorer-search { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.explorer-search input { min-width: 0; min-height: 30px; padding: 4px 8px; font-size: var(--fs-sm); }
 .explorer-note { padding: 6px 12px; color: var(--muted); }
 .explorer-error { padding: 6px 12px; color: var(--danger); overflow-wrap: anywhere; }
 .explorer-empty { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; color: var(--muted); text-wrap: pretty; }

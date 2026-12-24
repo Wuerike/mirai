@@ -15,7 +15,7 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 |---|---|
 | [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
 | [Button e IconButton](../apps/ui/src/ui/Button.tsx) · [Variantes](../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
-| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. A [barra do explorador](../apps/ui/src/explorer/ExplorerToolbar.tsx) deixa o título ceder espaço para ações e busca. Teste com busca aberta, Escape e atalhos. O estado `aria-pressed` do botão de busca acompanha a abertura do campo. Ele permanece ativo com a consulta vazia ou preenchida e volta a inativo ao fechar. |
+| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. A [busca de arquivos](../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
 | [Input](../apps/ui/src/ui/Input.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../apps/ui/src/files/SaveUntitledDialog.tsx). |
 | [Textarea](../apps/ui/src/ui/Input.tsx) · [Conversa](../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../apps/ui/src/explorer/Changes.tsx). |
 | [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
@@ -27,7 +27,7 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 | [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
 | [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
 
-A história Explorador usa Toolbar via ExplorerToolbar. A história Confirmação
+A história Explorador usa Toolbar via ExplorerSearch. A história Confirmação
 mostra Dialog e DialogFooter por meio de ConfirmDialog. Para a busca no
 conteúdo, consulte os [cenários de useContentFind](#evolução-e-custo-das-verificações).
 
@@ -57,7 +57,7 @@ essas interações. Preserve os eventos da janela e os atalhos dos editores.
 - Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), percorra as [abas reais](../apps/ui/src/tabs/WorkspaceTabs.tsx) com setas e feche todas com Delete. Reabra pelo navegador de arquivos. Redimensione o painel e atualize Git para ver espera e falha. Arraste, divisores e persistência dependem do Electron.
 - Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), envie uma mensagem. A primeira tentativa simula uma falha e mantém o texto. Tente novamente e acrescente mensagens até rolar o histórico. No aplicativo o compositor mantém o textarea próprio para menções, colagem de anexos, IME e histórico.
 - Em [Preferências](../apps/ui/src/ui/Layouts.stories.tsx), corrija o tamanho de fonte, filtre e remova o filtro. Em [Confirmação](../apps/ui/src/ui/Actions.stories.tsx), cancele, abra novamente e confirme duas vezes. A primeira resposta simula falha recuperável.
-- Em [Explorador](../apps/ui/src/ui/Actions.stories.tsx), compare busca aberta e fechada. O aplicativo devolve o foco à raiz da árvore e a história usa a ferramenta de busca como destino. Compare a navegação de [Menus](../apps/ui/src/ui/Actions.stories.tsx) no gatilho e no contexto.
+- Em [Explorador](../apps/ui/src/ui/Actions.stories.tsx), compare busca aberta e fechada. O aplicativo devolve o foco à raiz da árvore e a história usa a aba Arquivos como destino. Compare a navegação de [Menus](../apps/ui/src/ui/Actions.stories.tsx) no gatilho e no contexto.
 
 Use controles nativos diretamente para cor, arquivo e a caixa de combinação ancorada de [projetos](../apps/ui/src/projects/Catalog.tsx). O seletor de formato de Markdown mantém botões próprios para mostrar negrito, itálico e outros estilos. Os editores e a grade virtual de dados têm métricas de linha próprias. As ações ao redor deles seguem a escala compartilhada.
 
@@ -98,6 +98,16 @@ Tab disponível dentro do formulário.
 - Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
   abas por aria-owns. Fechar e renomear têm controles próprios na mesma
   faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
+- As [abas do explorador](../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
+  o contorno das centrais. A aba ativa se une ao fundo do explorador.
+  As três abas são fixas. O botão de painel recolhe a lateral inteira e
+  reabri-la devolve o foco à aba ativa. Verifique as setas, Home e End.
+  Na história [Explorador](../apps/ui/src/ui/Actions.stories.tsx), reduza a
+  largura até o mínimo de 240 px. A aba ativa mantém o ícone e o nome
+  completo. Só as abas inativas podem ocultar o nome.
+  Preserve os títulos, nomes acessíveis, contagem e estado de verificações.
+  O conteúdo começa logo abaixo das abas. O menu de contexto de Arquivos
+  oferece busca e recolhimento das pastas. Confira clique direito e Shift+F10.
 - As cores dos provedores vêm de --provider-claude, --provider-opencode
   e --provider-copilot em [tokens.css](../apps/ui/src/styles/tokens.css). O nome do
   agente acompanha a marca.

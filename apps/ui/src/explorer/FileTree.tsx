@@ -15,9 +15,8 @@ import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, p
 import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input as TreeInput, type Row } from './tree'
 import { visibleFiles } from './visibleFiles'
 
-/** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
+/** Keyboard navigation across roots in the panel. */
 export interface TreeControls {
-  refresh: () => void; collapseAll: () => void; create: (mode: 'file' | 'folder') => void
   /** Puts the focus on the first or last row; false when the root shows no rows. */
   focus: (where: 'first' | 'last') => boolean
 }
@@ -214,7 +213,6 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     return true
   }
   register({
-    refresh, create: mode => startCreate(mode), collapseAll: () => setExpanded([]),
     focus: where => shown && focusRow(where === 'first' ? 0 : rows.length - 1),
   })
 

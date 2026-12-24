@@ -135,10 +135,37 @@ try {
       assert.equal(await grouped.getAttribute('value'),'a2')
     },
     async explorador(){
-      await find('[aria-pressed=false]').click()
+      const tabs=find('.explorer-tab')
+      assert.equal(await tabs.count(),3)
+      assert.equal(await find('.explorer-badge').textContent(),'99+')
+      const panel=find('.right-sidebar')
+      await panel.evaluate(el=>{el.style.width='238px'}) // 240px including the panel borders
+      await page.evaluate(()=>document.fonts.ready)
+      for(const tab of await tabs.all()){
+        await tab.click()
+        await tab.locator('.explorer-tab-label').waitFor({state:'visible'})
+        assert.ok(await panel.evaluate(el=>{
+          const toggle=el.querySelector('.explorer-heading > .icon-button').getBoundingClientRect()
+          const last=el.querySelector('.explorer-tab:last-child').getBoundingClientRect()
+          const icon=el.querySelector('.explorer-tab[aria-selected=true] .icon')
+          return icon.getBoundingClientRect().width>0 && last.right<=toggle.left && toggle.right<=el.getBoundingClientRect().right
+        }))
+      }
+      await tabs.first().press('End')
+      await focused('.explorer-tab:last-child[aria-selected=true]')
+      await key('Home')
+      await focused('.explorer-tab:first-child[aria-selected=true]')
+      assert.equal(await find('input[type=search]').count(),0)
+      await tabs.first().click({button:'right'})
+      await find('[role=menuitem]').first().click()
       await focused('input[type=search]')
       await key('Escape')
-      await focused('button[aria-pressed=false]')
+      await focused('.explorer-tab:first-child')
+      assert.equal(await find('input[type=search]').count(),0)
+      await key('Shift+F10')
+      await find('[role=menuitem]').last().click()
+      await focused('.explorer-tab:first-child')
+      assert.ok(await find('[role=status]').textContent())
     },
     async 'navegacao-e-painel'(){
       await find('[aria-haspopup=dialog]').click()

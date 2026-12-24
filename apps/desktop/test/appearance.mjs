@@ -81,6 +81,8 @@ test('PACK-101 As seis paletas distinguem cabeçalhos, atividade, sessão e comp
       accent:['html','--accent'],navigation:['html','--navigation'],selectedToken:['html','--selected'],
       heading:['.nav-heading','background-color'],tabs:['.workspace-tabs','background-color'],
       explorerHeading:['.explorer-heading','background-color'],explorer:['.explorer','background-color'],
+      explorerTab:['.explorer-tab[aria-selected=true]','background-color'],
+      explorerInk:['.explorer-tab[aria-selected=true]','color'],
       activity:['.nav-activity-row:has([aria-current=page])','background-color'],
       tab:['.workspace-tab [aria-selected=true]','color'],
       composer:['.chat-composer','background-color'],composerHint:['html','--faint'],
@@ -97,6 +99,8 @@ test('PACK-101 As seis paletas distinguem cabeçalhos, atividade, sessão e comp
     assert.deepEqual(colors.selectedInk,colors.navigation,id+' selected session')
     assert.deepEqual(colors.heading,colors.tabs,id+' shared header')
     assert.deepEqual(colors.heading,colors.explorerHeading,id+' explorer header')
+    assert.deepEqual(colors.explorerTab,colors.explorer,id+' explorer tab surface')
+    assert.deepEqual(colors.explorerInk,colors.navigation,id+' explorer tab label')
     assert.notDeepEqual(colors.heading,colors.side,id+' distinct header')
     assert.notDeepEqual(colors.explorer,colors.side,id+' explorer surface')
     assert.ok(contrastRatio(colors.activity,colors.side)<contrastRatio(colors.selected,colors.side),id+' session emphasis')
