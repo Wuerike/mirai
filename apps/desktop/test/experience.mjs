@@ -2378,6 +2378,8 @@ test('PACK Divisor respeita os dois limites na janela mínima',async t=>{
   await resizeView(page,700,480)
   await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  assert.equal(await page.eval(()=>document.querySelector('.workspace-tabs').getBoundingClientRect().top-
+    document.querySelector('.window-titlebar').getBoundingClientRect().bottom),4)
   for(const [position,narrow] of [[.02,0],[.98,1]]){
     await dragDivider(page,position)
     const dimensions=await page.eval(()=>{
@@ -4008,6 +4010,10 @@ test('REV JAN-02 cada painel abre com uma ação e Escape devolve o foco ao acio
     await page.eval(s=>document.querySelector(s).focus(),trigger)
     await page.key('Enter')
     await waitFor(page,s=>document.querySelector(s).contains(document.activeElement) && document.querySelector(s).getBoundingClientRect().width>0,panel)
+    assert.deepEqual(await page.eval(selector=>{
+      const top=s=>document.querySelector(s).getBoundingClientRect().top
+      return [top(selector)-top('.workspace-tabs'),top('.drawer-backdrop')-top('.shell')]
+    },panel),[0,0])
     await page.key('Escape')
     await waitFor(page,(s,p)=>document.activeElement.matches(s) && !document.querySelector(p).getClientRects().length,trigger,panel)
   }
@@ -5313,9 +5319,10 @@ test('PICKER-C02 Painel estreito preserva o cabeçalho e exibe agentes no menu c
     const sameRow=send.top<trigger.bottom&&trigger.top<send.bottom
     const fields=[...document.querySelectorAll('#composer-fixture .picker-trigger > :is(b,span)')]
     const readable=fields.every(field=>field.scrollWidth<=field.clientWidth+1)
-    return [Math.round(box.width),box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,readable,
+    const composer=design.closest('.chat-composer').getBoundingClientRect()
+    return [box.left===composer.left&&box.right===composer.right,box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,readable,
       getComputedStyle(design.querySelector('.picker-wide-agents')).display]
-  },picker),[352,true,true,true,true,true,'none'])
+  },picker),[true,true,true,true,true,true,'none'])
   await pickerCapture(page,'painel-lateral-estreito',368)
   await pick(page,picker+' .picker-narrow-agents')
   await waitFor(page,()=>document.querySelectorAll('.narrow-agent-options:popover-open button').length===8)
@@ -5432,10 +5439,33 @@ test('PICKER-C27 Oferece somente níveis anunciados para o modelo',async t=>{
   await pick(page,pickerModel('codex','gpt'))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(e=>e.dataset.effort)),['low','medium','high','xhigh'])
 })
-test('PICKER-C28 Omite esforço para modelo sem níveis',async t=>{
+test('PICKER-C28 Mantém a coluna de esforço ao trocar de agente e de modelo',async t=>{
   const page=await openPickerDemo(t)
+  const width=()=>page.eval(()=>document.querySelector('.picker-model-list').getBoundingClientRect().width)
+  const before=await width()
+  await pick(page,pickerFilter('opencode'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort p').innerText),'Escolha um modelo')
+  assert.equal(await width(),before)
   await pick(page,pickerModel('opencode','mini'))
-  assert.equal(await page.eval(()=>document.querySelector('.picker-effort')),null)
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort p').innerText),'Não disponível')
+  assert.deepEqual(await effortLevelsShown(page),[])
+  assert.equal(await width(),before)
+})
+
+test('PICKER-C29 O menu acompanha as duas bordas do compositor ao redimensionar',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  for(const width of [872,620,556,555,368,872]){
+    const layout=await page.eval(async width=>{
+      const panel=document.querySelector('.model-catalog-menu:popover-open')
+      panel.closest('.picker-demo-frame').style.width=width+'px'
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const menu=panel.getBoundingClientRect(),composer=panel.closest('.chat-composer').getBoundingClientRect()
+      return [menu.left-composer.left,menu.right-composer.right,menu.width,
+        !!panel.querySelector('.picker-effort').getClientRects().length]
+    },width)
+    assert.deepEqual(layout,[0,0,Math.min(width-24,730),width>555])
+  }
 })
 test('PICKER-C30 Marca o nível escolhido no grupo de esforço',async t=>{
   const page=await openPickerDemo(t)
@@ -5785,6 +5815,81 @@ test('EFF-06 sinaliza níveis desatualizados às vinte e quatro horas',async t=>
   assert.deepEqual(await effortLookups(page,'effort-end'),['enhanced'])
   await writeFile(join(page.dir,'liberar-effort-enhanced'),'')
   await waitFor(page,()=>!document.querySelector('[data-effort-stale]'))
+})
+
+test('EFF-12 trocar de agente limpa esforço e impede aplicar o modelo anterior',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await choosePickerFilter(page,'opencode')
+  await selectRealModel(page,'opencode','enhanced')
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  await pick(page,pickerEffort('high'))
+  assert.equal(await selectedEffort(page),'high')
+  await choosePickerFilter(page,'codex')
+  assert.deepEqual(await effortLevelsShown(page),[])
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort').hasAttribute('data-awaiting-model')),true)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,reviewButton),true)
+  assert.equal(await pickerSelected(page),null)
+  await selectRealModel(page,'codex','gpt')
+  assert.equal(await selectedEffort(page),'xhigh')
+  await choosePickerFilter(page,'opencode')
+  assert.equal(await pickerSelected(page),null)
+  await selectRealModel(page,'opencode','enhanced')
+  assert.equal(await selectedEffort(page),'medium')
+  await closeModelCatalog(page)
+  assert.match(await triggerText(page),/Claude Code/)
+})
+
+test('EFF-13 a espera pelo esforço não pisca nem reaparece em outro agente',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'segurar-effort-enhanced'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-effort-enhanced'),'').catch(()=>{}))
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await waitFor(page,()=>document.querySelector('[data-model=enhanced]'))
+  const width=await page.eval(()=>document.querySelector('.picker-model-list').clientWidth)
+  const frame=await page.eval(()=>new Promise(resolve=>{
+    const observer=new MutationObserver(()=>{
+      if(!document.querySelector('[data-model=enhanced][data-selected=true]'))return
+      observer.disconnect()
+      resolve([document.querySelector('.picker-model-list').clientWidth,document.querySelector('.picker-effort')?.textContent,
+        !!document.querySelector('[data-effort]'),document.querySelector('.picker-footer button').disabled])
+    })
+    observer.observe(document.querySelector('.picker-catalog'),{attributes:true,subtree:true,childList:true})
+    document.querySelector('[data-model=enhanced] .picker-model-select').click()
+  }))
+  assert.deepEqual(frame,[width,'Esforço',false,true])
+  await waitFor(page,()=>document.querySelector('.picker-effort [role=status]')?.textContent==='Carregando…')
+  await choosePickerFilter(page,'codex')
+  await writeFile(join(page.dir,'liberar-effort-enhanced'),'')
+  await waitEffortLookup(page,'effort-end','enhanced')
+  assert.deepEqual(await effortLevelsShown(page),[])
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort').hasAttribute('data-awaiting-model')),true)
+  await selectRealModel(page,'codex','mini')
+  assert.deepEqual(await effortLevelsShown(page),['low','medium'])
+  assert.equal(await selectedEffort(page),'medium')
+})
+
+test('EFF-14 o filtro de outro agente oculta o esforço confirmado sem alterar a conversa',async t=>{
+  const page=await pickerConversation(t)
+  await selectEnhanced(page)
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  await pick(page,pickerEffort('high'))
+  await applyPicker(page)
+  await waitFor(page,()=>!document.querySelector('.picker-catalog')&&document.querySelector('.picker-trigger b')?.textContent==='Enhanced')
+  const applied=await triggerText(page)
+  await openRealPicker(page)
+  await pick(page,pickerEffort('medium'))
+  await pick(page,pickerFilter('favorites'))
+  await pick(page,pickerFilter('all'))
+  assert.equal(await selectedEffort(page),'medium')
+  await choosePickerFilter(page,'codex')
+  assert.deepEqual(await effortLevelsShown(page),[])
+  assert.equal(await triggerText(page),applied)
+  await choosePickerFilter(page,'opencode')
+  assert.deepEqual(await pickerSelected(page),['opencode','enhanced'])
+  assert.equal(await selectedEffort(page),'high')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,reviewButton),true)
 })
 
 test('EFF-07 ignora níveis atrasados de modelo deixado para trás',async t=>{
@@ -9562,7 +9667,7 @@ test('NAME-01 AC-08 Escape cancela sequência e restaura foco sem criação',asy
  await page.key('Escape');await waitFor(page,()=>document.activeElement.matches('.composer-field textarea'))
  await page.key('1');assert.equal(await page.eval(()=>document.activeElement.value),'1')
  assert.equal((await readTabs(page)).tabs.length,1)
- for(const selector of ['.workspace-tabs button[aria-label="Nova aba"]','.workspace-bar']){
+ for(const selector of ['.workspace-tabs button[aria-label="Nova aba"]','.workspace-tabs .tab-strip']){
   await creationMenu(page);await clickCenter(page,selector)
   await waitFor(page,()=>!document.querySelector('.new-tab-menu:popover-open')&&document.activeElement.matches('.composer-field textarea'))
   await page.key('2');await page.key('3')
@@ -9730,16 +9835,16 @@ async function editActivityName(page){
  await clickCenter(page,activityPencil)
  await waitFor(page,()=>document.activeElement.matches('.nav-activity-row .session-rename input'))
 }
-async function activityName(page){return page.eval(()=>document.querySelector('.nav-activity-title').firstChild.textContent)}
+async function activityName(page){return page.eval(()=>document.querySelector('.nav-activity[data-current] .nav-activity-title')?.firstChild.textContent)}
 
-test('NAME-ACTIVITY lápis edita inline e salva atividade atualizando cabeçalho',async t=>{
+test('NAME-ACTIVITY lápis edita e salva o nome da atividade na navegação',async t=>{
  const page=await creationPage(t),original=await activityName(page)
  await editActivityName(page)
  assert.deepEqual(await page.eval(()=>[document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd]),[original,0,original.length])
  assert.equal(await page.eval(()=>!!document.querySelector('dialog[open]')),false)
  await page.type('Atividade renomeada');await page.key('Enter')
  await waitFor(page,()=>document.querySelector('.nav-activity-title')?.textContent==='Atividade renomeada')
- assert.ok(await page.eval(()=>document.querySelector('.workspace-bar')?.textContent.includes('Atividade renomeada')))
+ assert.ok(await page.eval(()=>document.querySelector('.nav-activity-link[aria-current=page]').title.startsWith('Atividade renomeada')))
  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(page.scope.workspaceId).title),'Atividade renomeada')
 })
 test('NAME-ACTIVITY cancelar e vazio mantêm título e restauram foco',async t=>{
@@ -9800,7 +9905,7 @@ test('NAME-02 AC-01 menu por clique direito, Shift+F10 e tecla Menu de contexto'
  for(const key of [undefined,'Shift+F10','ContextMenu']){
   await openActivityMenu(page,otherActivityLink,key)
   assert.deepEqual(await activityMenuItems(page),expected)
-  assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
+  assert.equal(await activityName(page),original)
   await page.key('Escape');await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
  }
  // Reopen at the same anchor before the previous popover's asynchronous close notification.
@@ -9815,7 +9920,7 @@ test('NAME-02 AC-01 menu por clique direito, Shift+F10 e tecla Menu de contexto'
  assert.equal(closed,true,'Escape closes the previous popover synchronously')
  await waitFor(page,()=>document.querySelector('.context-menu:popover-open'))
  assert.deepEqual(await activityMenuItems(page),expected)
- assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
+ assert.equal(await activityName(page),original)
 })
 test('NAME-02 AC-02 sessão criada na atividade inativa com preferências e aba selecionada',async t=>{
  const {page,other}=await twoNamingActivities(t)
@@ -9848,7 +9953,7 @@ test('NAME-02 AC-04 menu abre consulta de sessões encerradas da atividade clica
  await waitFor(page,()=>document.querySelector('dialog[open] [role=alert],dialog[open] .picker-items'))
  assert.ok(await page.eval(()=>document.querySelector('dialog[open]').textContent.includes('Atividade de destino')))
  await clickCenter(page,'dialog[open] .picker-items button');await waitFor(page,()=>!document.querySelector('dialog[open]'))
- await waitFor(page,()=>document.querySelector('.workspace-bar').textContent.includes('Atividade de destino'))
+ await t.waitFor(async()=>assert.equal(await activityName(page),'Atividade de destino'))
 })
 test('NAME-02 AC-05 renomear pelo menu edita a atividade clicada inline',async t=>{
  const {page,original,other}=await twoNamingActivities(t)
@@ -9857,7 +9962,7 @@ test('NAME-02 AC-05 renomear pelo menu edita a atividade clicada inline',async t
  assert.equal(await page.eval(()=>document.activeElement.value),'Atividade de destino')
  await page.type('Destino renomeado');await page.key('Enter')
  await waitFor(page,()=>document.querySelector('.nav-activity-link[title^="Destino renomeado"]'))
- assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
+ assert.equal(await activityName(page),original)
  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(other.target.workspaceId).title),'Destino renomeado')
 })
 test('NAME-02 AC-06 gerenciamento abre página da atividade clicada',async t=>{
@@ -9865,7 +9970,7 @@ test('NAME-02 AC-06 gerenciamento abre página da atividade clicada',async t=>{
  await openActivityMenu(page);await activityMenuAction(page,'Gerenciar atividade')
  await waitFor(page,()=>document.querySelector('[data-activity-manage][aria-current=page]'))
  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-activity[data-current] .nav-activity-title')].map(el=>el.textContent)),['Atividade de destino'])
- assert.ok(await page.eval(()=>document.querySelector('.workspace-bar').textContent.includes('Atividade de destino')))
+ assert.ok(await page.eval(()=>!!document.querySelector('.activity-management')))
 })
 for(const [name,button,content] of [
  ['Gerenciar atividade','.nav-activity[data-current] [data-activity-manage]','.activity-management'],
@@ -9990,7 +10095,7 @@ test('NAME-03 AC-04 nomes persistidos por Enter e Salvar atualizam representaç�
  await focusedRename(page,'.nav-activity-link');await page.type('Atividade com nome manual');await page.key('Enter')
  await waitFor(page,()=>document.querySelector('.nav-activity-title')?.textContent==='Atividade com nome manual')
  await waitFor(page,()=>document.activeElement.matches('.nav-activity-link'))
- assert.ok(await page.eval(()=>document.querySelector('.workspace-bar').textContent.includes('Atividade com nome manual')))
+ assert.ok(await page.eval(()=>document.activeElement.title.startsWith('Atividade com nome manual')))
  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(page.scope.workspaceId).title),'Atividade com nome manual')
  await focusedRename(page,sessionLink);await page.type('Nome manual da sessão');await page.key('Enter')
  await waitPaneSelections(page,'Nome manual da sessão');await noNameCard(page)

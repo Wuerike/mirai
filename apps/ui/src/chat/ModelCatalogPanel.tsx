@@ -1,5 +1,5 @@
 import { Input, IconButton, Button, MenuButton, MenuOption } from '../ui'
-import {useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
@@ -10,7 +10,7 @@ export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'
 export type PickerSelection={model:PickerModel;effort?:EffortLevel;useAgentDefault?:true}
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
-  onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter
+  onResetSelection:()=>void;onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter
   checkingAgents?:boolean;action?:ReactNode;notice?:ReactNode;hidden?:boolean;error?:string;loadingEffort?:boolean
   effortOutdated?:boolean;effortError?:string;onEffortRetry?:()=>void;onUseDefault?:()=>void
 }
@@ -47,7 +47,7 @@ export function PickerAgentMark({provider}:{provider:string}){
   </span>
 }
 
-export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,checkingAgents,action,notice,hidden,error,loadingEffort,
+export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSelection,onEffort,onRetry,initialFilter,checkingAgents,action,notice,hidden,error,loadingEffort,
   effortOutdated,effortError,onEffortRetry,onUseDefault}:Props){
   const favorites=useModelFavorites()
   const [view,setView]=useState<PickerFilter|undefined>(initialFilter)
@@ -65,7 +65,15 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && (agent.state==='error'||agent.state==='ready'&&!!agent.message))
   const outdated=agents.filter(agent=>agent.outdated&&(filter==='all'||filter==='favorites'||filter===agent.id))
   const efforts=orderedEfforts(selection.model.efforts)
-  const showEffort=efforts.length>0||loadingEffort||!!effortError||effortOutdated
+  const otherAgent=filter!=='all'&&filter!=='favorites'&&filter!==selection.model.provider
+  const needsModel=otherAgent||!models.some(model=>model.provider===selection.model.provider&&model.value===selection.model.value)
+  const lookup=!needsModel&&loadingEffort&&!efforts.length?modelKey(selection.model):undefined
+  const [slowLookup,setSlowLookup]=useState<string>()
+  useEffect(()=>{
+    if(!lookup){setSlowLookup(undefined);return}
+    const timer=setTimeout(()=>setSlowLookup(lookup),200)
+    return ()=>clearTimeout(timer)
+  },[lookup])
   const pending=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
 
   useLayoutEffect(()=>{
@@ -98,6 +106,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   },[])
 
   function chooseFilter(value:PickerFilter){
+    if(value!=='all'&&value!=='favorites'&&value!==selection.model.provider)onResetSelection()
     setView(value)
     if(list.current)list.current.scrollTop=0
   }
@@ -139,7 +148,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         value={query} onChange={event=>{setView(filter);setQuery(event.target.value);if(list.current)list.current.scrollTop=0}} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();else navigateModels(event)}}/>
       <kbd>Esc</kbd>
     </label>
-    <div className={`picker-columns${showEffort?' has-effort':''}`}>
+    <div className="picker-columns">
       <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
           <Button variant="ghost" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</Button>
@@ -175,20 +184,24 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
             ? <>{t('emptyModelFavorites')} <Button onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button></>
             : t('pickerNoResults')}</p>}
       </div>
-      {showEffort&&<div className="picker-effort">
-        <h3>{t('pickerEffort')}</h3><p>{selection.model.displayName}</p>
-        {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
-        {loadingEffort&&<p role="status">{t('loading')}</p>}
-        {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort}/>}
-        {effortError&&<div className="picker-note picker-effort-error">
-          <p role="alert">{effortError}</p>
-          <Button data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</Button>
-          <Button data-effort-default onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>
-        </div>}
-      </div>}
+      <div className="picker-effort" data-awaiting-model={needsModel||undefined}>
+        <h3>{t('pickerEffort')}</h3>
+        {needsModel?<p>{t('pickerChooseModel')}</p>:<>
+          {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
+          {lookup&&<div className="picker-effort-wait" role="status">{slowLookup===lookup?t('loading'):null}</div>}
+          {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort}/>}
+          {!lookup&&!efforts.length&&!effortError&&<p>{t('pickerNoEffort')}</p>}
+          {effortError&&<div className="picker-note picker-effort-error">
+            <p role="alert">{effortError}</p>
+            <Button data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</Button>
+            <Button data-effort-default onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>
+          </div>}
+        </>}
+      </div>
     </div>
     <footer className="picker-footer">
-      <div>{error?<p role="alert">{error}</p>:notice??<><Icon name="check"/>{t(pending?'pickerPending':'pickerCurrent')}</>}</div>
+      <div>{error?<p role="alert">{error}</p>:needsModel?<span className="picker-model-prompt">{t('pickerChooseModel')}</span>:
+        notice??<><Icon name="check"/>{t(pending?'pickerPending':'pickerCurrent')}</>}</div>
       {action}
     </footer>
   </div>

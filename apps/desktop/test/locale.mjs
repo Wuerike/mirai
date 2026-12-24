@@ -138,7 +138,7 @@ test('LOCALE-03 mudança de idioma preserva nomes arquivos e conteúdo de tercei
   await changeLanguage(page, 'pt-BR')
   assert.equal((await errors())[0], 'Título inválido')
   await page.reload()
-  await waitFor(page, () => [...document.querySelectorAll('.nav-activity-title,.nav-entry-name,.breadcrumbs span,.nav-entry')].some(el => el.textContent==='Atividade arquivada'))
+  await waitFor(page, () => [...document.querySelectorAll('.nav-activity-title,.nav-entry-name,.nav-entry')].some(el => el.textContent==='Atividade arquivada'))
   await waitFor(page,()=>[...document.querySelectorAll('.md-block p')].some(el=>el.textContent==='Atividade arquivada'))
   await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
   await waitFor(page,()=>document.querySelector('.tree-head-toggle'))

@@ -77,9 +77,27 @@ Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [ToolToggle](
 No [catálogo de modelos](../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
 
 Em [Catálogo](../apps/ui/src/ui/Actions.stories.tsx), pesquise Mini e escolha um
-nível de esforço durante a detecção. Ao concluir a detecção, a busca, o filtro
-e a escolha continuam ativos. Limpe a busca e escolha Fast para ver os níveis
-do outro modelo. No aplicativo, cada agente fica disponível assim que confirma
+nível de esforço durante a detecção. O nome do modelo aparece na linha
+selecionada, sem se repetir no painel de esforço. Ao concluir a detecção,
+a busca, o filtro e a escolha continuam ativos. Limpe a busca e filtre por
+OpenCode. Escolha Plain e depois Fast para conferir os estados sem níveis
+e com níveis de esforço.
+
+O menu acompanha as bordas esquerda e direita do compositor, inclusive ao
+redimensionar a conversa. Em conversas com mais de 555 px, a coluna Esforço
+permanece visível e a lista de modelos mantém sua largura. Antes da seleção,
+a coluna pede um modelo. Em conversas mais estreitas, o pedido aparece no
+rodapé e a seção recolhe até a seleção. Para um modelo sem níveis, mostre
+“Não disponível”.
+
+Filtrar por outro agente descarta a escolha pendente e mantém a configuração
+aplicada à conversa. Se o agente filtrado for o da conversa, o seletor volta
+à configuração confirmada. Aplicar fica desabilitado até haver uma mudança.
+Todos, Favoritos e a busca preservam a escolha. Ao selecionar outro modelo,
+retire os níveis anteriores de imediato e indique a espera após 200 ms.
+Uma resposta atrasada só pode atualizar as opções do seu modelo.
+
+No aplicativo, cada agente fica disponível assim que confirma
 a conta. Enquanto a detecção continua, a lista geral e os favoritos indicam
 a espera e já permitem usar os resultados disponíveis.
 
@@ -105,6 +123,11 @@ desabilitados. Um painel com campos usa a função de diálogo e mantém
 Tab disponível dentro do formulário.
 
 ## Histórico, respostas e abas
+
+No Electron, reduza a janela até 700 × 480 px e divida a área em duas
+colunas. A faixa de abas fica logo abaixo da barra de título, mesmo com a
+navegação recolhida. Arraste o divisor ou use Home, End e as setas. Cada
+painel pode encolher até 180 px quando há espaço para os dois.
 
 - Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), cada mensagem tem um balão ajustado ao texto. As enviadas ficam à direita sobre `--chat-user-bg`. As respostas e mensagens de outras sessões ficam à esquerda sobre `--raised`, com o autor dentro do balão. Código em bloco, tabelas, diagramas e fórmulas em destaque podem usar toda a largura da coluna. A rolagem horizontal fica no conteúdo largo. Ferramentas e avisos mantêm linhas próprias.
 - A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.

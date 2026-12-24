@@ -72,7 +72,7 @@ function mountFixture(content:ReactNode){
     area.id='composer-fixture'
     main.append(area)
   }
-  fixture=createRoot(area)
+  fixture=createRoot(area,{identifierPrefix:'composer-fixture-'})
   fixture.render(content)
 }
 
@@ -166,7 +166,7 @@ function PickerDemo({options}:{options:PickerDemo}){
           }}
           onEscape={()=>{if(!review)return false;back();return true}}>
           {close=> <><ModelCatalogPanel agents={agents} hidden={review} initialFilter={filter} confirmed={confirmed} selection={selection}
-            onSelect={model=>setSelection({model,effort:modelKey(model)===modelKey(opus)?'high':model.defaultEffort})}
+            onResetSelection={()=>setSelection(confirmed)} onSelect={model=>setSelection({model,effort:modelKey(model)===modelKey(opus)?'high':model.defaultEffort})}
             onEffort={effort=>setSelection({...selection,effort})}
             onRetry={provider=>setAgents(items=>items.map(agent=>agent.id===provider?
               {...agent,state:'ready',models:catalogModels.filter(model=>model.provider===provider)}:agent))}

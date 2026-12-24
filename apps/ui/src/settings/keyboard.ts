@@ -483,7 +483,7 @@ export function startKeyboard(){
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{
-  if(target&&!target.closest('.settings-detail,.nav-group,.activity-rail,.workspace-bar,.window-titlebar,dialog[open],:popover-open')){
+  if(target&&!target.closest('.settings-detail,.nav-group,.activity-rail,.window-titlebar,dialog[open],:popover-open')){
    const context=contextFor(target,commandRows())
    if(context.ctx['mirai.scope.app']||context.ctx.terminalFocus||context.ctx.editorTextFocus||context.ctx.filesExplorerFocus){lastContext=context;if(Object.values(keyPresentation()).some(meta=>meta.primary))publish({...overrides})}
   }

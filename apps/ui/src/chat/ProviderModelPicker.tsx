@@ -222,13 +222,17 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   function close(){
     element.current?.hidePopover()
   }
-  function closePicker(){
-    setOpen(false)
+  function resetSelection(){
     effortRequest.current++
     confirmedEffortDemand.current=undefined
     setDraft(undefined)
     setEffortLookup(undefined)
     leaveReview()
+  }
+
+  function closePicker(){
+    setOpen(false)
+    resetSelection()
   }
 
   function choose(model:PickerModel){
@@ -362,7 +366,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
     {()=> <>
       <ModelCatalogPanel agents={agents} checkingAgents={inventory?.status==='checking'} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
-        hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({model:selection.model,effort})}}
+        hidden={!!review} onResetSelection={resetSelection} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({model:selection.model,effort})}}
         onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||selectionIssue}
         effortOutdated={selection.model.effortConfirmedAt!==undefined&&Date.now()-selection.model.effortConfirmedAt>=modelCatalogOutdatedMs}
         effortError={modelAvailable?effortError:undefined}

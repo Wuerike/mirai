@@ -131,17 +131,21 @@ export function Catalogo(){
     efforts:['low','medium','high'],defaultEffort:'medium'},effort:'medium'}
   const [selection,select]=useState(confirmed)
   const [checking,setChecking]=useState(true)
-  return <div className="conversation-body" style={{maxWidth:690}}>
-    <ModelCatalogPanel checkingAgents={checking} confirmed={confirmed} selection={selection}
-      agents={[
-        {id:'codex',label:'Codex',state:'ready',models:[confirmed.model]},
-        ...checking?[]:[{id:'opencode',label:'OpenCode',state:'ready' as const,models:[
-          {provider:'opencode',value:'fast',displayName:'Fast',description:'',efforts:['low' as const],defaultEffort:'low' as const},
-        ]}],
-      ]}
-      onSelect={model=>select({model,effort:model.defaultEffort})} onEffort={effort=>select({...selection,effort})}
-      onRetry={()=>setChecking(true)}
-      action={<Button onClick={()=>setChecking(!checking)}>{checking?(en?'Finish detection':'Concluir detecção'):t('agentSetupDetectAgain')}</Button>}/>
+  return <div className="conversation-body" style={{maxWidth:800}}>
+    <div style={{width:'var(--chat-panel-width)',marginInline:'auto'}}>
+      <ModelCatalogPanel checkingAgents={checking} confirmed={confirmed} selection={selection}
+        agents={[
+          {id:'codex',label:'Codex',state:'ready',models:[confirmed.model]},
+          ...checking?[]:[{id:'opencode',label:'OpenCode',state:'ready' as const,models:[
+            {provider:'opencode',value:'plain',displayName:'Plain',description:'',efforts:[]},
+            {provider:'opencode',value:'fast',displayName:'Fast',description:'',efforts:['low' as const],defaultEffort:'low' as const},
+          ]}],
+        ]}
+        onResetSelection={()=>select(confirmed)}
+        onSelect={model=>select({model,effort:model.defaultEffort})} onEffort={effort=>select({...selection,effort})}
+        onRetry={()=>setChecking(true)}
+        action={<Button onClick={()=>setChecking(!checking)}>{checking?(en?'Finish detection':'Concluir detecção'):t('agentSetupDetectAgain')}</Button>}/>
+    </div>
   </div>
 }
 

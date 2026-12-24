@@ -136,7 +136,6 @@ rótulos que nomeiam coisas.
 | Trilho de ícones à esquerda | "Seções" (aria). Botões: "Mirai: início", "Atividades", "Projetos", "Arquivo", "Configurações" | `.activity-rail`, `rail` |
 | Lista ao lado do trilho | Título conforme a seção: "Atividades", "Projetos", "Arquivo", "Configurações" | `.sidebar-panel`, `.nav-group` |
 | Item de atividade na lista | Título da atividade; ao abrir, mostra sessões, subagentes, terminais e "Conferir entrega" | `.nav-activity`, `entry()` |
-| Barra superior (janela estreita) | "Caminho de navegação" (breadcrumbs) | `.workspace-bar` |
 | Faixa de abas | "Abas da atividade" (aria), "barra de abas" (Configurações), botão "Nova aba" | `WorkspaceTabs`, `NewTabMenu` |
 | Área principal | sem nome | `#workspace-main` |
 | Início | "Mirai", "Começar uma atividade", "Cadastrar projetos" | `Home` |
@@ -550,7 +549,7 @@ Valores guardados, que misturam idiomas e grafias:
 
 ### 5.5 Classes CSS e ids com conceito
 
-- `workspace` significa atividade: `.workspace-bar`, `.workspace-tabs`,
+- `workspace` significa atividade: `.workspace-tabs`,
   `.active-workspace`, `#workspace-navigation`, `#workspace-explorer`,
   `#workspace-main`.
 - `activity` significa atividade (`.nav-activity`, `.activity-management`),

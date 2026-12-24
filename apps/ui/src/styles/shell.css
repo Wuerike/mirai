@@ -1,7 +1,6 @@
 /*
  * Window frame: rail, sidebar, tab bar, explorer and their drawers on narrow windows.
  * The sidebar heading, the tab bar and the explorer heading share one height, so the three columns meet on one line.
- * The workspace bar shows breadcrumbs on narrow windows, below the desktop title bar.
  */
 
 .shell {
@@ -13,7 +12,7 @@
 .shell.with-explorer {
   grid-template: "side main explorer" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr) var(--explorer-width, 300px);
 }
-.sidebar, .explorer, .workspace-bar, main:not(:has(> .workspace-panes)), .workspace-tabs, .workspace-pane-content,
+.sidebar, .explorer, main:not(:has(> .workspace-panes)), .workspace-tabs, .workspace-pane-content,
 .workspace-panes:not(:has(> .workspace-pane-content))::after {
   border: 1px solid var(--line); border-radius: var(--r-md);
 }
@@ -174,14 +173,6 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .sidebar-panel nav [data-nav-more] { justify-content: flex-start; color: var(--faint); font-size: var(--fs-xs); }
 @media (hover: none) { .session-row-tools { opacity: 1; } }
 
-/* Top bar (narrow windows only) */
-.workspace-bar { grid-area: bar; display: none; align-items: center; gap: 10px; min-width: 0; padding: 0 18px; background: var(--panel-header); color: var(--muted); font-size: var(--fs-sm); }
-.breadcrumbs { display: flex; align-items: center; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-.breadcrumbs > * { flex: none; display: inline-flex; align-items: center; font: inherit; }
-.breadcrumbs > * + *::before { content: "/" / ""; margin: 0 9px; color: var(--faint); font-weight: 400; }
-.breadcrumbs > :last-child { color: var(--text); }
-.drawer-backdrop { display: none; }
-
 /* Tab bar: the selected tab takes the content's background and covers the bar's bottom line. */
 .workspace-panes { flex: 1 1 0; min-width: 0; min-height: 0; display: grid; grid-template: calc(var(--bar-h) + 1px) minmax(0,1fr) / minmax(0,1fr); }
 .workspace-panes[data-columns=true] {
@@ -339,13 +330,12 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .tool-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tool-actions button { font-size: var(--fs-xs); }
 
-.shell[data-explorer-collapsed] { --drawer-top: 0px; grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width) + var(--rail-w)) minmax(0, 1fr); }
-.shell[data-explorer-collapsed] .explorer { position: absolute; z-index: 4; inset: calc(var(--drawer-top) + var(--panel-gap)) var(--panel-gap) var(--panel-gap) auto; width: min(var(--explorer-width), 88vw); box-shadow: var(--shadow-pop); }
-.drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: var(--drawer-top) 0 0; border: 0; border-radius: 0; background: var(--scrim); }
-.shell[data-nav-collapsed] { --drawer-top: calc(var(--bar-h) + var(--panel-gap)); grid-template: "bar" var(--bar-h) "main" minmax(0, 1fr) / minmax(0, 1fr); }
+.shell[data-explorer-collapsed] { grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width) + var(--rail-w)) minmax(0, 1fr); }
+.shell[data-explorer-collapsed] .explorer { position: absolute; z-index: 4; inset: var(--panel-gap) var(--panel-gap) var(--panel-gap) auto; width: min(var(--explorer-width), 88vw); box-shadow: var(--shadow-pop); }
+.drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: 0; border: 0; border-radius: 0; background: var(--scrim); }
+.shell[data-nav-collapsed] { grid-template: "main" minmax(0, 1fr) / minmax(0, 1fr); }
 .shell[data-nav-collapsed] :is(.sidebar, .sidebar-resizer) { display: none; }
-.shell[data-nav-collapsed].nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: calc(var(--drawer-top) + var(--panel-gap)) auto var(--panel-gap) var(--panel-gap); width: min(calc(var(--side-width) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
-.shell[data-nav-collapsed] .workspace-bar { display: flex; gap: 7px; padding: 0 10px; }
+.shell[data-nav-collapsed].nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: var(--panel-gap) auto var(--panel-gap) var(--panel-gap); width: min(calc(var(--side-width) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
 
 .workspace-frame { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; }
 .workspace-frame > .shell { height: 100%; }

@@ -554,15 +554,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       </div></nav></div>
     </aside>
     {navPinned && <SidebarResizer width={sideWidth} resize={setSideWidth}/>}
-    {/* Only narrow windows show this bar: it shows the current path. */}
-    <header className="workspace-bar">
-      <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
-        {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : activityFormVisible ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
-          activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{[activity.title,activity.identifier].filter(Boolean).join(' · ')}</span>
-            {managing ? <span>{t('manage')}</span> : viewTitle && <span>{viewTitle}</span>}
-          </> : <span>{t('home')}</span>}
-      </nav>
-    </header>
     <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {(!settingsView||settingsPage==='sessions')&&environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
