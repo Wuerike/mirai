@@ -1,4 +1,5 @@
-import {tabKey, type WorkspaceTab} from '@mirai/contracts'
+import {tabKey, type Event, type WorkspaceTab} from '@mirai/contracts'
+import {Timeline} from '../chat/TimelineView'
 import {WindowTitleBar} from '../WindowTitleBar'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
 import {Fragment,useState} from 'react'
@@ -50,7 +51,8 @@ export function Conversa(){
   const en=locale()==='en'
   const [failed,setFailed]=useState(false)
   const [sending,setSending]=useState(false)
-  const [messages,setMessages]=useState<{id:string;text:string}[]>([])
+  const [events,setEvents]=useState<Event[]>([])
+  const target={environmentId:'demo'}
   const [draft,setDraft]=useState('')
   const prompt=en?'Write a message':'Escreva uma mensagem'
   function submit(){
@@ -59,20 +61,23 @@ export function Conversa(){
     const text=draft
     setTimeout(()=>{
       setSending(false)
-      if(!messages.length&&!failed){setFailed(true);return}
+      if(!events.length&&!failed){setFailed(true);return}
       setFailed(false)
-      setMessages(items=>[...items,{id:crypto.randomUUID(),text}])
+      const operationId=crypto.randomUUID()
+      const reply=en?'The tests passed. **All 12 checks** are green.':'Os testes passaram. **Todas as 12 verificações** foram concluídas.'
+      setEvents(items=>[...items,
+        {operationId,target,sequence:items.length,kind:'chat.message',payload:{role:'user',text,at:Date.now()}},
+        {operationId,target,sequence:items.length+1,kind:'chat.item',payload:{kind:'text',itemId:operationId,provider:'claude',text:reply}},
+      ])
       setDraft('')
     },700)
   }
-  return <div className="conversation-body" style={{display:'grid',gridTemplateRows:'1fr auto',height:'70vh',maxWidth:760,margin:'auto'}}>
-    <div style={{overflow:'auto',overflowWrap:'anywhere'}} aria-live="polite">
-      {!messages.length&&!failed&&<EmptyState title={en?'Start a conversation':'Comece a conversa'}/>}
-      {messages.map(({id,text})=><div key={id} className="user-message"><p className="user-bubble">{text}</p></div>)}
-      {failed&&<Notice role="alert" tone="error" title={en?'Message not sent':'Falha no envio'}>
+  return <div className="conversation-body" style={{height:'70vh',maxWidth:760,margin:'auto'}}>
+    <Timeline conversation="demo" events={events} target={target} cwd=""
+      markdown={{languages:[],onFile:async()=>{},runCommand:async()=>{}}}
+      empty={failed?<Notice role="alert" tone="error" title={en?'Message not sent':'Falha no envio'}>
         {en?'Your draft is still here. Try again.':'Seu rascunho foi mantido. Tente novamente.'}
-      </Notice>}
-    </div>
+      </Notice>:<EmptyState title={en?'Start a conversation':'Comece a conversa'}/>}/>
     <form className="chat-composer" onSubmit={e=>{e.preventDefault();submit()}}>
       <Textarea readOnly={sending} rows={3} aria-label={prompt} placeholder={prompt} value={draft} onChange={e=>setDraft(e.target.value)}/>
       <div className="composer-bar"><span>Claude Code</span><Button type="submit" loading={sending} disabled={!draft.trim()} variant="primary">{t('send')}</Button></div>

@@ -43,7 +43,13 @@ function renderRow(row: Row, context: RowContext): ReactNode {
     case 'history': return <HandoffSummaryReceipt receipt={row.receipt}/>
     case 'outgoing': return markdown.outgoing?.(row.event)
     case 'user': return <UserMessage handoff={row.handoff} event={row.event} target={target}/>
-    case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
+    case 'text': {
+      const provider = row.item.provider ?? 'claude'
+      return <div className="assistant-bubble">
+        <small className="assistant-author" data-provider={provider}>{providerNames[provider]}</small>
+        <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+      </div>
+    }
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
       : <ToolRow open={context.expanded.has(row.key)} toggle={()=>toggle(row.key)} item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>

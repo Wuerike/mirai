@@ -99,6 +99,7 @@ Tab disponível dentro do formulário.
 
 ## Histórico, respostas e abas
 
+- Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), cada mensagem tem um balão ajustado ao texto. As enviadas ficam à direita sobre `--chat-user-bg`. As respostas e mensagens de outras sessões ficam à esquerda sobre `--raised`, com o autor dentro do balão. Código em bloco, tabelas, diagramas e fórmulas em destaque podem usar toda a largura da coluna. A rolagem horizontal fica no conteúdo largo. Ferramentas e avisos mantêm linhas próprias.
 - A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.
 - O [rodapé de assinaturas](../apps/ui/src/SubscriptionFooter.tsx) acompanha o ambiente dos agentes. Trocar de atividade no mesmo ambiente mantém os valores e as leituras em andamento, sem detectar agentes novamente. Cada distribuição WSL tem seu próprio ambiente. Atualizar pelo painel ou detectar agentes novamente consulta os dados atuais.
 - [Disclosure](../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx)

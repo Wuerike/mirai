@@ -291,6 +291,24 @@ try {
       await key('Escape')
       await focused('[aria-haspopup=dialog]')
     },
+    async conversa(){
+      const draft=find('.chat-composer textarea')
+      const send=find('.chat-composer [type=submit]')
+      await draft.fill('Testes?')
+      await send.click()
+      await find('[role=alert]').waitFor()
+      assert.equal(await draft.inputValue(),'Testes?')
+      await send.press('Enter')
+      await find('.assistant-bubble .chat-markdown strong').waitFor()
+      assert.equal(await find('.user-bubble').textContent(),'Testes?')
+      assert.equal(await find('.assistant-bubble .assistant-author').textContent(),'Claude Code')
+      const sent=await find('.user-bubble').boundingBox()
+      const reply=await find('.assistant-bubble').boundingBox()
+      assert(sent.x>reply.x && sent.x+sent.width>reply.x+reply.width)
+      assert(sent.y+sent.height<=reply.y)
+      assert(await find('.history-scroll').evaluate(el=>el.scrollWidth===el.clientWidth))
+      await audit('conversa')
+    },
     async 'controles-da-conversa'(){
       for(const selector of ['.fold-toggle','.tool-toggle']){
         await find(selector).press('Space')
