@@ -4,6 +4,7 @@ import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
 import {Fragment,useState} from 'react'
 import {Icon} from '../Icon'
 import {useSidebarOrder} from '../workspaces/OrderedSection'
+import {useActivitySwitch} from '../workspaces/useActivitySwitch'
 import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
@@ -138,6 +139,8 @@ export function Atividades(){
   const sessions=en?['Review the sidebar','Test shortcuts']:['Revisar a barra lateral','Testar atalhos']
   const [position,setPosition]=useState('list')
   const [current,select]=useState(1)
+  const switchActivity=useActivitySwitch(String(current),true)
+  const [page,setPage]=useState<'activity'|'manage'|'create'>('activity')
   const [expanded,expand]=useState(true)
   const [session,open]=useState(0)
   const top=position==='top'
@@ -147,8 +150,11 @@ export function Atividades(){
       <option value="list">{t('openActivityInList')}</option>
       <option value="top">{t('openActivityAtTop')}</option>
     </Select>
-    <div className="sidebar" style={{gridArea:'auto'}}><div className="sidebar-panel"><nav aria-label={t('activities')}>
-      <div className="nav-heading"><h2>{t('activities')}</h2></div>
+    <div className="sidebar activity-preview" style={{gridArea:'auto'}}><div className="sidebar-panel"><nav aria-label={t('activities')}>
+      <div className="nav-heading"><h2>{t('activities')}</h2>
+        <IconButton data-nav-add size="xs" icon="add" label={t('newActivity')} title={t('newActivity')}
+          aria-current={page==='create'?'page':undefined} onClick={()=>setPage('create')}/>
+      </div>
       {sorted.map((id,index)=>{
         const active=id===current,visible=active&&expanded
         const order=controls(String(id))
@@ -157,13 +163,21 @@ export function Atividades(){
           <div className="nav-activity" data-current={active||undefined} data-drop={order['data-drop']}>
             <div className="nav-activity-row">
               <button type="button" className="nav-activity-link" {...order} aria-expanded={visible}
-                aria-current={active?'page':undefined} onClick={()=>{select(id);expand(!visible)}}>
+                aria-current={active&&page==='activity'?'page':undefined} onClick={()=>{
+                  const show=()=>{if(!active)open(0);select(id);expand(page!=='activity'||!visible);setPage('activity')}
+                  if(!active&&page==='activity')switchActivity(String(id),show)
+                  else show()
+                }}>
                 <Icon name={visible?'folderOpen':'folder'}/><span className="nav-activity-title">{names[id]}</span>
               </button>
+              <div className="nav-activity-tools">
+                <IconButton icon="settings" data-activity-manage label={t('manageNamedActivity',names[id])} title={t('manageActivity')}
+                  aria-current={active&&page==='manage'?'page':undefined} onClick={()=>{select(id);setPage('manage');if(!active)expand(true)}}/>
+              </div>
             </div>
-            {visible&&<div className="nav-sessions">{sessions.map((name,i)=>
+            {visible&&<div className="nav-sessions">{sessions.slice(0,id===0?1:2).map((name,i)=>
               <div key={name} className="session-row">
-                <button type="button" className="nav-session" aria-current={session===i?'page':undefined} onClick={()=>open(i)}>
+                <button type="button" className="nav-session" aria-current={page==='activity'&&session===i?'page':undefined} onClick={()=>{open(i);setPage('activity')}}>
                   <Icon name="chat"/><span className="nav-session-title">{name}</span>
                 </button>
               </div>)}</div>}

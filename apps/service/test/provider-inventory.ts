@@ -3,12 +3,20 @@ import {mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
-import {ApplicationError,type ProviderName} from '@mirai/contracts'
+import {ApplicationError,type ProviderName,wslPath} from '@mirai/contracts'
 import {AgentInventory, inspectAgent} from '../src/providers/inventory'
 import {resolveAgentProgram,runAgentProgram} from '../src/providers/program'
 
 const here={id:'native',cwd:process.cwd()}
 const guest={id:'wsl:test',cwd:process.cwd()}
+
+test('Atividades das duas formas de caminho WSL identificam a distribuição dos agentes',()=>{
+  assert.equal(wslPath('\\\\wsl$\\Ubuntu\\home\\a')?.[1],'Ubuntu')
+  assert.equal(wslPath('\\\\wsl.localhost\\Ubuntu\\home\\b')?.[1],'Ubuntu')
+  assert.equal(wslPath('\\\\wsl.localhost\\Debian\\home\\a')?.[1],'Debian')
+  assert.equal(wslPath('\\\\server\\Ubuntu\\a'),null)
+  assert.equal(wslPath('C:\\atividades\\a'),null)
+})
 
 function pendingProbe(){
   let resolve!:(value:Awaited<ReturnType<typeof inspectAgent>>)=>void

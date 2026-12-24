@@ -147,20 +147,26 @@ export function NavegacaoEPainel(){
   const trigger=useRef<HTMLButtonElement>(null)
   const [open,setOpen]=useState(false)
   const [settings,setSettings]=useState(false)
+  const [expanded,setExpanded]=useState(true)
+  const panel={id:'example-navigation',expanded,toggle:()=>setExpanded(value=>!value)}
+  function navigate(toSettings:boolean){setSettings(toSettings);setExpanded(true)}
   function close(){setOpen(false);trigger.current?.focus()}
-  return <div style={{display:'flex',gap:12,minHeight:180,alignItems:'flex-end',position:'relative'}}>
-    <nav style={{alignSelf:'stretch'}} className="activity-rail" aria-label={t('sections')}>
-      <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} badge onClick={()=>setSettings(false)}/>
-      <RailAction icon="project" label={t('projects')} current={false} disabled onClick={()=>{}}/>
-      <RailAction icon="settings" label={t('settings')} current={settings} onClick={()=>setSettings(true)}/>
+  return <div style={{display:'grid',gridTemplateColumns:'auto minmax(0,1fr)',gridTemplateRows:'minmax(180px,1fr) auto'}}>
+    <nav className="activity-rail" aria-label={t('sections')}>
+      <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} panel={panel} badge onClick={()=>navigate(false)}/>
+      <RailAction icon="project" label={t('projects')} current={false} panel={panel} disabled onClick={()=>{}}/>
+      <RailAction icon="settings" label={t('settings')} current={settings} panel={panel} onClick={()=>navigate(true)}/>
     </nav>
-    <div style={{position:'relative',flex:1}} data-density="header">
+    <div id={panel.id} hidden={!expanded} className="sidebar-panel" style={{display:'flex',flexDirection:'column',justifyContent:'space-between',background:'var(--side)'}} data-density="header">
+      <div className="nav-heading" style={{margin:0}}><h2>{settings?t('settings'):t('activities')}</h2></div>
+    </div>
+    <footer className="subscription-footer" style={{gridColumn:'1 / -1'}}>
       <Button ref={trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?'example-panel':undefined}
-        onClick={()=>setOpen(!open)}>{t('subscriptionUsage')}</Button>
+        onClick={()=>setOpen(!open)}>{t('subscriptionUsage')} <span className="usage-chip">Codex <strong>42%</strong></span></Button>
       {open&&<AnchoredPanel id="example-panel" className="subscription-detail" trigger={trigger}
         label={t('subscriptionUsage')} onDismiss={reason=>reason==='outside'?setOpen(false):close()}>
         <header><h2>{t('subscriptionUsage')}</h2><IconButton data-panel-focus icon="close" label={t('close')} onClick={close}/></header>
       </AnchoredPanel>}
-    </div>
+    </footer>
   </div>
 }

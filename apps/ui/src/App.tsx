@@ -1,6 +1,7 @@
 import { MenuItem, RailAction, Button, IconButton, ContextMenu, EmptyState, Notice } from './ui'
 import { orderedItems, readOrder } from './workspaces/sidebarOrder'
 import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
+import { useActivitySwitch } from './workspaces/useActivitySwitch'
 import { registerSidebarToggle } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
@@ -18,7 +19,7 @@ import { SessionSubagents } from './chat/SessionSubagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
 import { WindowTitleBar } from './WindowTitleBar'
-import { formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
+import { formatMessage, command, isInside, layoutFor, tabKey, wslPath, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -152,6 +153,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     setCollapsedActivity(current=>current===scopeId ? current : undefined)
   },[scopeId])
   const strip=scopeId ? strips[scopeId] : undefined
+  const switchActivity=useActivitySwitch(scopeId,!!strip)
   const layout=strip && layoutFor(strip)
   const sideBySide=layout?.split?.axis==='columns'||(layout?.groups.length??0)>2
   const explorerCollapsed=availableWidth-railWidth-panelWidth-explorerWidth-2*panelGap<(sideBySide?880:480)
@@ -182,15 +184,16 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
-  const chosenId=chosen?.id
-  const setupTarget=useMemo(()=>environmentId?
-    (scopeConnected?{environmentId,...workspaceId&&{workspaceId}}:undefined):
-    chosenId?{environmentId:chosenId}:undefined,
-  [environmentId,workspaceId,scopeConnected,chosenId])
-  const setupKey=setupTarget&&stripKey(setupTarget)
+  const agentEnvironment=environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
+  const distribution=activity && wslPath(activity.path)?.[1].toLowerCase()
+  // Only WSL needs a workspace to route commands. The workspace itself does not own the account.
+  const agentWorkspace=distribution ? workspaceId : undefined
+  const setupTarget=useMemo(()=>agentEnvironment?{environmentId:agentEnvironment,...agentWorkspace&&{workspaceId:agentWorkspace}}:undefined,
+    [agentEnvironment,agentWorkspace])
+  const setupKey=agentEnvironment && JSON.stringify([agentEnvironment,distribution])
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
-  const agents=useAgentInventory(setupTarget,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey)
+  const agents=useAgentInventory(setupTarget,setupKey,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey)
   const activeTarget=useRef(current?.target)
   activeTarget.current=current?.target
   const activeSessionKey=current?.key,activeProvider=current?.provider??'claude'
@@ -267,12 +270,21 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
   const visibleSessions = activityGroup?.open ?? []
   const openAtTop=useProfile().values['mirai.activities.openPosition']==='top'
-  const topActivity=openAtTop && view==='activities' && !activityFormVisible && !activity?.archived ? scopeId : undefined
+  const topActivity=openAtTop && view==='activities' && !activity?.archived ? scopeId : undefined
   const {sorted:active,controls}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target),topActivity)
   const navigation=useRef<HTMLElement>(null)
   useLayoutEffect(()=>{
-    if(topActivity && navigation.current)navigation.current.scrollTop=0
-  },[topActivity])
+    const nav=navigation.current
+    if(!nav || !scopeId || view!=='activities' || nav.scrollTop<=0)return
+    if(topActivity){nav.scrollTop=0;return}
+    // Collapsing a long group above the clicked activity can hide it behind the sticky heading.
+    const row=nav.querySelector('.nav-activity[data-current] .nav-activity-row')
+    const heading=nav.querySelector('.nav-heading')
+    if(row && heading){
+      const offset=row.getBoundingClientRect().top-heading.getBoundingClientRect().bottom
+      if(offset<0)nav.scrollTop+=offset
+    }
+  },[topActivity,scopeId,view])
   const archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
@@ -294,12 +306,15 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   const endReason=endIssue ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
-    const selected=!activityFormVisible && !managing && activity===a
+    const currentActivity=activity===a
+    const selected=currentActivity && !activityFormVisible && !managing
     const key=stripKey(a.target)
-    const expanded=activity===a && collapsedActivity!==key
+    const expanded=currentActivity && collapsedActivity!==key
     function setExpanded(value:boolean) {
-      if(value && !selected)navigate(a.target)
-      else setCollapsedActivity(value ? undefined : key)
+      if(!value || selected)return setCollapsedActivity(value ? undefined : key)
+      const open=()=>navigate(a.target)
+      if(activity && !a.archived && !drawer && !activityFormVisible && !managing)switchActivity(key,open)
+      else open()
     }
     const groupId='activity-sessions-'+encodeURIComponent(key)
     const group=sessionGroups.get(key)
@@ -318,7 +333,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
     const reorder=a.archived ? {} : controls(key)
-    return <div key={sessionKey(a.target)} className="nav-activity" data-current={selected && !a.archived ? true : undefined} data-drop={reorder['data-drop']}>
+    return <div key={sessionKey(a.target)} className="nav-activity" data-current={currentActivity && !a.archived ? true : undefined} data-drop={reorder['data-drop']}>
       <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
@@ -382,10 +397,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     </div>
   }
   const attention = sessions.some(s=>s.pendingRequests.length)
-  const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
+  const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive'|'settings';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
     {id:'activities',label:attention ? t('activitiesNeedAttention') : t('activities'),icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
     {id:'projects',label:t('projects'),icon:'project',disabled:!connected,open:()=>openProjects()},
     {id:'archive',label:t('archiveSection'),icon:'archive',open:()=>{setDrawer(undefined);setSection('archive')}},
+    {id:'settings',label:t('settings'),icon:'settings',open:()=>{setDrawer(undefined);setSection('settings')}},
   ]
   const archiveEmpty = view==='archive' && !activity?.archived
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
@@ -415,6 +431,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       }
     }
   }
+  const navigationPanel={id:'navigation-panel',expanded:navCollapsed ? drawer==='navigation' : navPinned,toggle:toggleNavigation}
   function toggleExplorer(moveFocus = true) {
     const hiding=explorerVisible
     if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
@@ -509,17 +526,15 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     </Fragment>
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame" style={{'--panel-gap':panelGap+'px'} as CSSProperties}>
-    <WindowTitleBar navigationVisible={navCollapsed ? drawer==='navigation' : navPinned}
+    <WindowTitleBar navigationVisible={navigationPanel.expanded}
       toggleNavigation={toggleNavigation} explorerVisible={explorerVisible} toggleExplorer={exploring ? ()=>toggleExplorer() : undefined}/>
     <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
         {rail.map(item=><RailAction key={item.id} label={item.label} icon={item.icon} current={view===item.id}
-          disabled={item.disabled} badge={item.badge} onClick={()=>{setNavPinned(true);item.open()}}/>)}
-        <RailAction icon="settings" label={t('settings')} current={settingsView}
-          onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}/>
+          panel={navigationPanel} disabled={item.disabled} badge={item.badge} onClick={()=>{setNavPinned(true);item.open()}}/>)}
       </nav>
-      <div className="sidebar-panel" hidden={!panelWidth}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
+      <div id={navigationPanel.id} className="sidebar-panel" hidden={!panelWidth}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :

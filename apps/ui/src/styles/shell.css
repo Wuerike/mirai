@@ -65,17 +65,29 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   justify-content: flex-start; width: 100%; min-height: var(--h-sm); padding: 4px 10px;
   border-color: transparent; background: transparent; color: var(--text-soft); font-size: var(--fs-sm); text-align: left;
 }
-.sidebar-panel nav button:not(:disabled, :where(.nav-activity-link, .nav-session)[aria-current=page]):hover {
+.sidebar-panel nav button:not(:disabled, :where(.nav-activity-link, .nav-session)[aria-current=page], :where(.nav-activity[data-current] .nav-activity-link)):hover {
   border-color: transparent; background: var(--hover);
 }
 .sidebar-panel nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-panel nav button:where(:not([data-action])) .icon { color: var(--muted); }
 .sidebar-panel nav [aria-current=page] { background: var(--selected); color: var(--text); }
-.sidebar-panel nav .nav-activity-link[aria-current=page] { font-weight: 600; }
+.sidebar-panel nav .nav-activity-link[aria-current=page], .nav-activity[data-current] .nav-activity-link { font-weight: 600; }
 .sidebar-panel nav [aria-current=page]:where(:not([data-action])) .icon { color: var(--navigation); }
 @keyframes nav-swap { from { opacity: 0; transform: translateY(10px); } }
 .nav-swap { animation: nav-swap .22s var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .nav-swap { animation: none; } }
+
+/* Fade one snapshot over the live workspace. Moving rows independently makes long lists jump. */
+@keyframes activity-out { to { opacity: 0; } }
+:root:active-view-transition-type(activity) { view-transition-name: none; }
+:root:active-view-transition-type(activity) :is(.shell, .activity-preview) { view-transition-name: activity; }
+:root:active-view-transition-type(activity)::view-transition { pointer-events: none; }
+::view-transition-group(activity), ::view-transition-new(activity) { animation: none; }
+::view-transition-new(activity), ::view-transition-old(activity) { mix-blend-mode: normal; }
+::view-transition-old(activity) { z-index: 1; animation: activity-out 140ms ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(activity) { animation: none; }
+}
 
 .nav-group + .nav-group { margin-top: 18px; }
 .nav-heading {
@@ -100,6 +112,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 :is(.nav-activity, .nav-session)[data-drop=before] { box-shadow: 0 -2px var(--accent); }
 :is(.nav-activity, .nav-session)[data-drop=after] { box-shadow: 0 2px var(--accent); }
 .nav-activity-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 3px; border-radius: var(--r-md); }
+.nav-activity-row button { transition-property: background-color, border-color; }
 .nav-activity-row:has([aria-current=page]) { background: var(--current-activity); box-shadow: inset 2px 0 var(--navigation); }
 .nav-activity-row:hover:not(:has([aria-current=page])) { background: var(--hover); }
 .sidebar-panel nav .nav-activity-row .nav-activity-link { gap: 6px; min-width: 0; background: transparent; }
@@ -108,6 +121,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-activity-title small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--faint); font-size: var(--fs-xs); font-weight: 400; }
 .nav-activity-tools { display: flex; gap: var(--space-2); align-items: center; }
 .nav-activity-tools > button { opacity: 0; }
+.nav-activity[data-current] .nav-activity-tools > button,
 .nav-activity-row:is(:hover, :focus-within, :has([aria-current=page])) .nav-activity-tools > button { opacity: 1; }
 .nav-sessions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: var(--space-2) 0 var(--space-4) 19px; padding-left: 7px; border-left: 1px solid var(--line); }
 .nav-sessions:empty { display: none; }
@@ -124,7 +138,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 .nav-activity[data-current]:has(.nav-sessions:not(:empty)) .nav-activity-row { border-radius: var(--r-md) var(--r-md) 0 0; }
 .nav-activity[data-current] .nav-activity-row:has(.nav-activity-link) :is(button, .icon, small) { color: var(--on-navigation); }
-.nav-activity[data-current] .nav-activity-tools button:not(:disabled):hover {
+.nav-activity[data-current] .nav-activity-tools button:is([aria-current=page], :not(:disabled):hover) {
   background: color-mix(in srgb, var(--on-navigation) 12%, transparent);
 }
 .nav-activity[data-current] .nav-activity-row:has(.nav-activity-link) button:focus-visible { outline-offset: -3px; outline-color: var(--on-navigation); }

@@ -1180,6 +1180,37 @@ test('PACK-057 Configurações lista todos os agentes e o composer e o rodapé e
   assert.ok(requests.every(entry=>entry.provider==='claude'&&entry.environmentId==='test'))
 })
 
+test('Trocar de atividade no mesmo ambiente preserva o inventário e o uso das assinaturas',async t=>{
+  const page=await usagePage(t,'usage-inventory')
+  await continueWithoutAgent(page)
+  await writeFile(join(page.dir,'agent-present-claude'),'externo')
+  await openAgentSettings(page)
+  await rescanAgents(page)
+  await showComposer(page)
+  await waitComposerAgents(page,['claude'])
+  await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},{title:'Outra atividade',selection:[],accessMode:'full-access'})
+  await waitFor(page,()=>document.querySelector('footer[aria-busy=false] [data-provider=claude]')?.textContent.includes('87%'))
+  const generation=async()=>(await packCommand(page,'providers.status',page.scope)).inventory.generation
+  const before=await generation()
+  const reads=await usageRequests(page)
+  await page.eval(()=>{
+    const footer=document.querySelector('.subscription-footer')
+    const observer=new MutationObserver(()=>{footer.dataset.reloaded='true'})
+    observer.observe(footer,{attributeFilter:['aria-busy'],childList:true,subtree:true,characterData:true})
+  })
+  for(const title of ['Outra atividade','Desktop test']){
+    await openFixtureActivity(page,title)
+    await waitComposerAgents(page,['claude'])
+    await waitFor(page,()=>document.querySelector('footer[aria-busy=false] [data-provider=claude]')?.textContent.includes('87%'))
+    assert.equal(await generation(),before)
+    assert.deepEqual(await usageRequests(page),reads)
+    assert.equal(await page.eval(()=>document.querySelector('.subscription-footer').dataset.reloaded),undefined)
+  }
+  await openUsage(page)
+  await usageState(page,'new')
+  assert.match(await page.eval(()=>document.querySelector('footer [data-provider=claude]').textContent),/92%/)
+})
+
 test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
   const page=await usagePage(t,'usage-inventory')
   await continueWithoutAgent(page)
@@ -3925,6 +3956,42 @@ test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
   await clickCenter(page,'.window-brand img')
   assert.ok(await page.eval(()=>document.querySelector('.settings-detail')!==null))
 })
+test('Ícone da seção ativa alterna a lateral sem sair da página',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await resizeView(page,1280,840)
+  const active='.activity-rail [aria-current=page]'
+  const panel=expanded=>waitFor(page,value=>{
+    const current=document.querySelector('.activity-rail [aria-current=page]')
+    return current?.ariaExpanded===String(value) && current.getBoundingClientRect().width>0 &&
+      document.getElementById(current.getAttribute('aria-controls')).hidden===!value &&
+      document.querySelector('[data-nav-toggle]').ariaExpanded===String(value)
+  },expanded)
+  await clickCenter(page,'.nav-activity[data-current] [data-activity-manage]')
+  await waitFor(page,()=>document.querySelector('.activity-management'))
+  await clickCenter(page,active)
+  await panel(false)
+  await page.key('Enter')
+  await panel(true)
+  assert.ok(await page.eval(()=>!!document.querySelector('.activity-management')))
+  await clickCenter(page,'[data-nav-toggle]')
+  await panel(false)
+  for(const label of ['Projetos','Arquivo','Configurações','Atividades']){
+    const icon=`.activity-rail [aria-label="${label}"]`
+    await clickCenter(page,icon)
+    await panel(true)
+    assert.ok(await page.eval(s=>document.querySelector(s).ariaCurrent==='page',icon))
+    await clickCenter(page,icon)
+    await panel(false)
+  }
+  await clickCenter(page,active)
+  await panel(true)
+  await resizeView(page,700,480)
+  await clickCenter(page,'[data-nav-toggle]')
+  await waitFor(page,()=>document.querySelector('.shell.nav-open'))
+  await clickCenter(page,active)
+  await waitFor(page,()=>!document.querySelector('.shell.nav-open')&&document.activeElement.matches('[data-nav-toggle]'))
+})
 test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a conversa',async t=>{
   const page=await wideNavigation(t)
   for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,0,0],[782,542,0,0],[768,768,0,0],[700,480,0,0]]){
@@ -6438,6 +6505,12 @@ test('NAV-10 exibir a atividade no topo preserva a ordem manual ao trocar e reab
   assert.deepEqual(await entries(),[b,a,c])
   assert.equal(await saved(),original)
   assert.equal(await page.eval(()=>document.querySelector('.nav-activity-link').draggable),false)
+  await clickCenter(page,'[data-nav-add]')
+  await waitFor(page,()=>document.querySelector('#activity-title'))
+  assert.deepEqual(await entries(),[b,a,c])
+  assert.equal(await page.eval(()=>document.querySelector('.nav-activity[data-current] .nav-activity-title')?.textContent),b)
+  await clickCenter(page,activityButton(b))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.eval(s=>document.querySelector(s).focus(),activityButton(c))
   await page.chord('Alt+ArrowUp')
   await waitFor(page,title=>document.querySelectorAll('.nav-activity-title')[1]?.textContent===title,c)
@@ -6456,6 +6529,29 @@ test('NAV-10 exibir a atividade no topo preserva a ordem manual ao trocar e reab
   assert.deepEqual(await entries(),[c,b,a])
   assert.equal(await saved(),reordered)
   assert.equal(await page.eval(()=>document.querySelectorAll('.nav-activity-link[draggable=true]').length),3)
+})
+
+test('Trocar de atividade após rolar um grupo longo mantém o título visível',async t=>{
+  const page=await activityWithSessions(t,8)
+  await page.resize([1280,480])
+  for(let i=1;i<=18;i++){
+    await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},{title:'Atividade '+i,selection:[],accessMode:'full-access'})
+  }
+  await waitFor(page,()=>document.querySelectorAll('.nav-activity-link').length===19)
+  const title=await page.eval(()=>{
+    const next=document.querySelector('.nav-activity:not([data-current]) .nav-activity-link')
+    next.closest('nav').scrollTop=230
+    return next.querySelector('.nav-activity-title').textContent
+  })
+  await clickCenter(page,activityButton(title))
+  await waitActivityExpansion(page,title,true)
+  await waitPaneSelections(page,'Sessão 1')
+  assert.ok(await page.eval(()=>{
+    const row=document.querySelector('.nav-activity[data-current] .nav-activity-row')
+    const nav=row.closest('nav')
+    return row.getBoundingClientRect().top>=nav.querySelector('.nav-heading').getBoundingClientRect().bottom-1 &&
+      row.getBoundingClientRect().bottom<=nav.getBoundingClientRect().bottom
+  }))
 })
 
 test('NAV-01 recolhe pela linha da atividade preservando a aba e a barra direita',async t=>{
@@ -9732,8 +9828,34 @@ test('NAME-02 AC-06 gerenciamento abre página da atividade clicada',async t=>{
  const {page}=await twoNamingActivities(t)
  await openActivityMenu(page);await activityMenuAction(page,'Gerenciar atividade')
  await waitFor(page,()=>document.querySelector('[data-activity-manage][aria-current=page]'))
- assert.equal(await page.eval(()=>document.querySelector('[data-activity-manage][aria-current=page]').closest('.nav-activity').querySelector('.nav-activity-title').textContent),'Atividade de destino')
+ assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-activity[data-current] .nav-activity-title')].map(el=>el.textContent)),['Atividade de destino'])
  assert.ok(await page.eval(()=>document.querySelector('.workspace-bar').textContent.includes('Atividade de destino')))
+})
+for(const [name,button,content] of [
+ ['Gerenciar atividade','.nav-activity[data-current] [data-activity-manage]','.activity-management'],
+ ['Nova atividade','[data-nav-add]','#activity-title'],
+])test(name+' mantém o destaque e o título volta à atividade',async t=>{
+ const page=await creationPage(t)
+ const style=()=>page.eval(()=>{
+   const link=document.querySelector('.nav-activity-link')
+   const group=link.closest('.nav-activity')
+   return {
+     header:getComputedStyle(link.closest('.nav-activity-row')).backgroundColor,
+     group:getComputedStyle(group).backgroundColor,
+     link:getComputedStyle(link).backgroundColor,
+     color:getComputedStyle(link).color,
+     weight:getComputedStyle(link).fontWeight,
+     tools:getComputedStyle(group.querySelector('[data-activity-manage]')).opacity,
+   }
+ })
+ const before=await style()
+ await clickCenter(page,button)
+ await waitFor(page,(content,button)=>document.querySelector(content)&&document.querySelector(button+'[aria-current=page]'),content,button)
+ assert.ok(await page.eval(()=>document.querySelector('.nav-activity[data-current] .nav-activity-link[aria-expanded=true]:not([aria-current])')!==null))
+ assert.deepEqual(await style(),before)
+ await clickCenter(page,'.nav-activity-link')
+ await waitFor(page,()=>document.querySelector('.composer-field textarea')&&document.querySelector('.nav-activity-link[aria-current=page][aria-expanded=true]'))
+ assert.deepEqual(await style(),before)
 })
 test('NAME-02 AC-07 ícones continuam oferecendo as ações correspondentes',async t=>{
  const {page,other}=await twoNamingActivities(t);await endOtherSession(page,other)

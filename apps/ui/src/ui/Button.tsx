@@ -32,13 +32,15 @@ export function IconButton({icon, label, title, size, loading, disabled, type='b
   </button>
 }
 
-/** Primary navigation with an optional attention indicator and a pinned settings destination. */
-export function RailAction({icon,label,current,disabled,badge,onClick}:{
+/** The current destination toggles the panel without navigating away from its content. */
+export function RailAction({icon,label,current,panel,disabled,badge,onClick}:{
   icon: ComponentProps<typeof Icon>['name']; label: string; current: boolean
+  panel: {id:string;expanded:boolean;toggle:()=>void}
   disabled?: boolean; badge?: boolean; onClick: () => void
 }) {
   return <button type="button" className={icon==='settings'?'rail-settings':undefined} aria-label={label}
-    title={label} aria-current={current?'page':undefined} disabled={disabled} onClick={onClick}>
+    title={label} aria-current={current?'page':undefined} aria-controls={current?panel.id:undefined}
+    aria-expanded={current?panel.expanded:undefined} disabled={disabled} onClick={current?panel.toggle:onClick}>
     <Icon name={icon}/>{badge && <span className="rail-badge" aria-hidden="true"/>}
   </button>
 }

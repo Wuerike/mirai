@@ -2,7 +2,7 @@ import { AnchoredPanel, Button, IconButton, DialogFooter } from './ui'
 import { formats } from './ui/format'
 import {locale,useLocale} from './settings/locale'
 import { t } from './settings/text'
-import {memo,useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {memo,useCallback,useEffect,useEffectEvent,useMemo,useRef,useState} from 'react'
 import {command,providerNames,type AgentInventoryState,type ProviderName,type SubscriptionUsage,type Target,type UsageBalance,type UsageWindow} from '@mirai/contracts'
 import {UpdateNotice} from './updates/UpdateNotice'
 import {Icon} from './Icon'
@@ -58,10 +58,10 @@ type UsageView={key:string;accounts:Accounts;busy:boolean}
 
 export const SubscriptionFooter=memo(function SubscriptionFooter({target,inventory,checking,updatesVisible}:{updatesVisible?:boolean;target?:Target;inventory?:AgentInventoryState;checking:boolean}){
   useLocale()
-  const environmentId=target?.environmentId,workspaceId=target?.workspaceId
+  const environmentId=target?.environmentId
   const clients=useMemo(()=>detectedAgents(inventory),[inventory])
-  const scope=JSON.stringify([environmentId,workspaceId])
-  const key=JSON.stringify([scope,inventory?.environmentId,inventory?.generation,inventory?.status])
+  const scope=inventory?.environmentId??environmentId
+  const key=JSON.stringify([scope,inventory?.generation,inventory?.status])
   const [view,setView]=useState<UsageView>(),[open,setOpen]=useState(false)
   const [remaining,setRemaining]=useState(false),[now,setNow]=useState(Date.now)
   useEffect(()=>{
@@ -74,12 +74,11 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const busy=checking||!!current?.busy||(clients.some(client=>client.status==='ready')&&!current)
   const login=clients.filter(client=>client.status==='login')
   const generation=useRef(0),trigger=useRef<HTMLButtonElement>(null)
-  const refresh=useCallback(()=>{
-    if(!environmentId)return
+  const refresh=useCallback((target?:Target)=>{
+    if(!target)return
     const id=++generation.current
     const ready=clients.filter(client=>client.status==='ready')
     if(!ready.length)return
-    const target={environmentId,...workspaceId&&{workspaceId}}
     // The service verifies the active account before it can return usage from a previous reading.
     setView({key,accounts:{},busy:true})
     void Promise.all(ready.map(async ({id:provider})=>{
@@ -96,10 +95,12 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     })).finally(()=>{
       if(id===generation.current)setView(old=>old?.key===key?{...old,busy:false}:old)
     })
-  },[clients,environmentId,key,workspaceId])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the open panel is scoped to the current activity.
+  },[clients,key])
+  // Route through the latest workspace without reloading the same distribution's accounts.
+  const destination=useEffectEvent(()=>target)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close when the provider environment changes.
   useEffect(()=>{setOpen(false)},[scope])
-  useEffect(()=>{refresh();return ()=>{generation.current++}},[refresh])
+  useEffect(()=>{refresh(destination());return ()=>{generation.current++}},[refresh])
   const rows=Object.values(current?.accounts??{}).filter((v):v is SubscriptionUsage=>!!v&&v!=='unavailable')
   const unconfirmed=clients.flatMap(client=>{
     if(client.status!=='ready')return []
@@ -159,7 +160,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
         <h3>{providerNames[id]}</h3><p>{status}</p>
       </section>)}
       {!clients.length&&<p>{empty}</p>}
-      <DialogFooter><Button aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy)refresh()}} aria-disabled={busy}>
+      <DialogFooter><Button aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy)refresh(target)}} aria-disabled={busy}>
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
       </Button></DialogFooter>
     </AnchoredPanel>}

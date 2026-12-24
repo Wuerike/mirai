@@ -1,4 +1,4 @@
-import { appError, isRecord } from '@mirai/contracts'
+import { appError, isRecord, wslPath } from '@mirai/contracts'
 import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
@@ -31,7 +31,7 @@ export interface AgentProgram {
 export const managedAgentRoot=(home:string)=>join(home,'.local','share','mirai','agents')
 const executableName=(id:ProviderId)=>id==='antigravity'?'agy':id
 export const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+executableName(id)+(platform==='win32'?'.exe':'')
-export const wslLocation=(cwd:string)=>process.platform==='win32'?/^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(.*)$/i.exec(cwd):null
+export const wslLocation=(cwd:string)=>process.platform==='win32'?wslPath(cwd):null
 
 // Ask the guest user's login profile for PATH. Its banner must stay off the RPC stream.
 export const wslProfile = `login_shell=$(getent passwd "$(id -un)" | cut -d: -f7)

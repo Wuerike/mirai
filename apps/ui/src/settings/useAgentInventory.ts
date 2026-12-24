@@ -1,11 +1,11 @@
 import {command,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type ProviderName,type Target} from '@mirai/contracts'
-import {useCallback,useEffect,useMemo,useState} from 'react'
+import {useCallback,useEffect,useEffectEvent,useMemo,useState} from 'react'
 import {errorText} from '../ui/useAction'
 import {t} from './text'
 import type {CatalogRevisions} from '../chat/useModelCatalog'
 
 interface Snapshot {
-  scope: Target
+  scope: {key:string}
   inventory?: AgentInventoryState
   installations: AgentInstallation[]
   checking: boolean
@@ -13,19 +13,19 @@ interface Snapshot {
   error?: unknown
 }
 
-export function useAgentInventory(target:Target|undefined,watch:boolean) {
-  const environmentId=target?.environmentId,workspaceId=target?.workspaceId
-  const scope=useMemo(()=>environmentId?{environmentId,...workspaceId&&{workspaceId}}:undefined,[environmentId,workspaceId])
+export function useAgentInventory(target:Target|undefined,key:string|undefined,watch:boolean) {
+  // A reconnect starts a new lifetime even when the environment key is the same.
+  const scope=useMemo(()=>key?{key}:undefined,[key])
   const [state,setState]=useState<Snapshot>()
   const current=state?.scope===scope?state:undefined
 
   const detect=useCallback(async()=>{
-    if(!scope)return
+    if(!scope||!target)return
     setState(previous=>({
       ...(previous?.scope===scope?previous:{scope,installations:[]}),checking:true,error:undefined,
     }))
     try{
-      const reply=await window.mirai!.command(command('providers.detect',scope))
+      const reply=await window.mirai!.command(command('providers.detect',target))
       const inventory=reply.inventory as AgentInventoryState
       setState(previous=>{
         if(previous?.scope!==scope)return previous
@@ -35,23 +35,23 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
     }catch(error){
       setState(previous=>previous?.scope===scope?{...previous,checking:false,error}:previous)
     }
-  },[scope])
-  useEffect(()=>{void detect()},[detect])
+  },[scope,target])
+  const detectOnEntry=useEffectEvent(detect)
+  useEffect(()=>{if(scope)void detectOnEntry()},[scope])
 
   const interval=watch||current?.checking||current?.inventory?.status==='checking'||
     current?.installations.some(operation=>operation.status==='installing')?260:1000
   useEffect(()=>{
-    if(!scope)return
-    const target=scope
+    if(!scope||!target)return
     let active=true,timer:ReturnType<typeof setTimeout>
-    async function refresh(){
+    const refresh=async()=>{
       try{
         const reply=await window.mirai!.command(command('providers.status',target))
         if(!active)return
         const snapshot=reply.inventory as AgentInventoryState|null
         const installations=reply.installations as AgentInstallation[]
         setState(previous=>{
-          if(previous?.scope!==target)return previous
+          if(previous?.scope!==scope)return previous
           const inventory=snapshot?latest(previous.inventory,snapshot):previous.inventory
           const catalogRevisions=revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)
           const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
@@ -64,14 +64,14 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
     }
     void refresh()
     return ()=>{active=false;clearTimeout(timer)}
-  },[scope,interval])
+  },[scope,target,interval])
 
   function acceptInstallation(entry:AgentInstallation){
     setState(previous=>previous&&previous.scope===scope?{
       ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
     }:previous)
   }
-  return {target:scope,inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
+  return {target,inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
 }

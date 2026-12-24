@@ -22,7 +22,7 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 | [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
 | [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
 | [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
-| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), use label, icon e current. Confira a seção ativa, o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px para o ícone de navegação. A coluna começa por Atividades. A marca fica na barra de título. |
+| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
 | [Dialog e ConfirmDialog](../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
 | [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
 | [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
@@ -100,6 +100,7 @@ Tab disponível dentro do formulário.
 ## Histórico, respostas e abas
 
 - A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.
+- O [rodapé de assinaturas](../apps/ui/src/SubscriptionFooter.tsx) acompanha o ambiente dos agentes. Trocar de atividade no mesmo ambiente mantém os valores e as leituras em andamento, sem detectar agentes novamente. Cada distribuição WSL tem seu próprio ambiente. Atualizar pelo painel ou detectar agentes novamente consulta os dados atuais.
 - [Disclosure](../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx)
   reúne resumo e seta para [grupos](../apps/ui/src/chat/rows/Folds.tsx) e pensamentos. Use turn para a divisão
   entre turnos. Um pensamento sem conteúdo expansível é um estado textual.
@@ -201,6 +202,10 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   usa `--navigation` no cabeçalho e `--on-navigation` no texto e nos ícones.
   O grupo de sessões usa `--activity-surface`. A sessão atual usa `--side`
   no fundo e `--navigation` no título e no ícone. Recolher mantém o destaque.
+  Em **Gerenciar atividade** e **Nova atividade**, o grupo mantém posição,
+  destaque e estado de expansão. O título conserva o peso e as ações ficam
+  visíveis. A engrenagem ou o botão **+** indica a página atual. Clicar no
+  título volta à atividade com as sessões expandidas.
   Passar o ponteiro sobre a atividade, sessão ou terminal selecionado mantém
   o fundo e a cor do texto. Os botões de ação têm destaque próprio.
 - Em **Aparência e idioma**, `mirai.activities.openPosition` mantém a
@@ -208,6 +213,10 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   aberta aparece antes de **Outras atividades** e rola com a lista.
   Ao trocar de atividade, a anterior volta à posição manual. Arrastar
   ou usar Alt+↑/↓ nas demais preserva a posição reservada à atividade aberta.
+- Ao trocar de atividade pela lista, mantenha o título selecionado visível
+  abaixo do cabeçalho fixo. Preserve a imagem anterior até as abas de destino
+  aparecerem, por até 100 ms. A imagem desaparece em 140 ms, sem deslocar
+  as linhas individualmente. Com movimento reduzido, a troca é imediata.
 - Use `--accent` em ações e foco, `--on-accent` sobre o botão preenchido e
   `--accent-ink` para texto em destaque, como menções. A mensagem enviada
   usa `--chat-user-bg`.
