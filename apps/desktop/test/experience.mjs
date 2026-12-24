@@ -2854,6 +2854,42 @@ test('PACK-097 Barra revela a aba sem deslocar o chat',async t=>{
   await waitFor(page,(selector,before)=>Math.abs(document.querySelector(selector).scrollTop-before)<=2,history,before)
 })
 
+test('Lista de abas fecha em segundo plano e protege edições no painel de origem',async t=>{
+  const {page}=await keyboardPanes(t,[1,2,3,4,5,6,7,8,9,10],[11])
+  await resizeView(page,1200,760)
+  const pane='.workspace-tabs[data-pane="primary"]'
+  const trigger=pane+' .tab-viewport .menu-trigger'
+  const menu=pane+' .hidden-tabs:popover-open'
+  await waitFor(page,s=>document.querySelector(s),trigger)
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-pane="secondary"] .tab-viewport .menu-trigger')),false)
+  await clickCenter(page,trigger)
+  const first=menu+' .tab-menu-row > button:last-child'
+  await waitFor(page,s=>document.querySelector(s),first)
+  const label=await page.eval(s=>document.querySelector(s).getAttribute('aria-label'),first)
+  await clickCenter(page,first)
+  await waitFor(page,(s,label)=>document.querySelector(s)&&document.querySelector(s).getAttribute('aria-label')!==label,first,label)
+  await waitPaneSelections(page,'Sessão 1','Sessão 11')
+  await page.key('Escape')
+  await newTab(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines'))
+  await clickCenter(page,'.file-view .view-lines')
+  await page.type('Edição pendente')
+  await waitFor(page,s=>document.querySelector(s+' .workspace-tab[data-dirty]'),pane)
+  await page.chord('Ctrl+1')
+  await waitPaneSelections(page,'Sessão 1','Sessão 11')
+  await clickCenter(page,trigger)
+  const dirty=menu+' button[aria-label^="Fechar aba não salva "]'
+  await waitFor(page,s=>document.querySelector(s),dirty)
+  await page.eval(s=>document.querySelector(s).scrollIntoView({block:'nearest'}),dirty)
+  await captureReview(page,'lista-de-abas.png',[1200,760])
+  await clickCenter(page,dirty)
+  await waitFor(page,()=>document.querySelector('dialog[open] .dialog-actions .danger'))
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog[open]'))
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' .workspace-tab[data-dirty]'),pane))
+  await waitPaneSelections(page,'Sessão 1','Sessão 11')
+})
+
 test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
   const {page}=await keyboardPanes(t,[1,2],[3])
   await openShortcutSettings(page)

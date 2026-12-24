@@ -80,6 +80,11 @@ export function Conversa(){
 }
 
 const files=['README.md','index.ts'].map(path=>({kind:'file',path,target:{environmentId:'demo'}} as const))
+const manyFiles=['src/App.tsx','src/index.ts','ui/Icon.tsx','ui/Popover.tsx','ui/Button.tsx','ui/Dialog.tsx',
+  'ui/Menu.tsx','ui/Textarea.tsx','ui/Input.tsx','tabs/WorkspaceTabs.tsx','tabs/TabOverflowMenu.tsx',
+  'tabs/WorkspacePane.tsx','tabs/useTabDrag.ts','tabs/useTabStrips.ts','styles/shell.css',
+  'styles/base.css','styles/tokens.css','scripts/test-ui.mjs','package.json','tsconfig.json']
+  .map(path=>({...files[0],path}))
 
 export function Trabalho(){
   const en=locale()==='en'
@@ -88,7 +93,7 @@ export function Trabalho(){
   const [selected,select]=useState<string|null>(tabKey(files[0]))
   const [panel,toggle]=useState(true)
   const [pending,load]=useState(false)
-  const current=files.find(file=>tabKey(file)===selected)
+  const current=tabs.find(file=>tabKey(file)===selected&&file.kind==='file')
   function open(file:WorkspaceTab){
     const key=tabKey(file)
     if(!tabs.some(tab=>tabKey(tab)===key))setTabs([...tabs,file])
@@ -105,12 +110,15 @@ export function Trabalho(){
   <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
     <nav id="workspace-navigation" hidden={!navigation} className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>
       {files.map(file=><Button key={file.path} variant="ghost" aria-pressed={file===current} onClick={()=>open(file)}>{file.path}</Button>)}
+      <Button data-open-many onClick={()=>{setTabs(manyFiles);select(tabKey(manyFiles[9]))}}>
+        {en?'Open 20 tabs':'Abrir 20 abas'}
+      </Button>
     </nav>
     <div className="workspace-panes" style={{flex:'1 1 260px'}}>
       <WorkspaceTabs group={{id:'primary',keys:tabs.map(tabKey),selected}} tabs={tabs}
         area="auto" label={en?'Open files':'Arquivos abertos'} focused focus={()=>{}} sessions={[]}
         editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}/>
-      {current?<section className="workspace-pane-content" role="tabpanel" id={tabPanelId(tabKey(current))} aria-labelledby={tabButtonId(tabKey(current))}>
+      {current?.kind==='file'?<section className="workspace-pane-content" role="tabpanel" id={tabPanelId(tabKey(current))} aria-labelledby={tabButtonId(tabKey(current))}>
         <pre style={{whiteSpace:'pre-wrap',padding:'var(--space-4)'}}>{current.path==='README.md'?'# Mirai':'export const version = 1'}</pre>
       </section>:<div className="workspace-pane-content"><EmptyState title={en?'No open files':'Nenhum arquivo aberto'}>{en?'Select a file.':'Selecione um arquivo.'}</EmptyState></div>}
     </div>

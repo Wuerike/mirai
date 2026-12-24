@@ -6,6 +6,8 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } 
 import { command,tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
 import { InlineName } from '../ActivityItemRow'
 import { Icon } from '../Icon'
+import { TabOverflowMenu } from './TabOverflowMenu'
+import { revealTab, useTabOverflow } from './useTabOverflow'
 import { sessionKey,type Session } from '../navigation'
 import { loadEditor, unsavedKey, untitledTitle, useUnsaved, type DocumentTab } from '../files/editorDrafts'
 import type { OpenFile } from '../files/FileView'
@@ -30,31 +32,13 @@ type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focuse
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
 export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,saved,children,drag,preview,drop}:Props) {
-  const list=useRef<HTMLDivElement>(null),strip=useRef<HTMLDivElement>(null)
+  const strip=useRef<HTMLDivElement>(null)
   const [editing,setEditing]=useState<string>(),restore=useRef<string|undefined>(undefined)
   useLayoutEffect(()=>{
     if(!editing&&restore.current){document.getElementById(tabButtonId(restore.current))?.focus({preventScroll:true});restore.current=undefined}
   },[editing])
   function finish(id:string){restore.current=id;setEditing(undefined)}
-  // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
-  useLayoutEffect(()=>{
-    const tabs=list.current
-    const selected=tabs?.querySelector<HTMLElement>('[aria-selected=true]')
-    if(!tabs || !selected)return
-    const reveal=()=>{
-      const view=tabs.getBoundingClientRect()
-      const bounds=selected.parentElement!.getBoundingClientRect()
-      const inset=parseFloat(getComputedStyle(tabs).paddingInlineStart)
-      if(bounds.left<view.left+inset)tabs.scrollLeft+=bounds.left-view.left-inset
-      else if(bounds.right>view.right-inset)tabs.scrollLeft+=bounds.right-view.right+inset
-    }
-    reveal()
-    const observer=new ResizeObserver(reveal)
-    observer.observe(tabs)
-    for(const item of tabs.children)observer.observe(item)
-    return ()=>observer.disconnect()
-  },[group.selected,tabs,editing])
+  const {list,hidden}=useTabOverflow(tabs,group.selected,editing)
   const unsaved=useUnsaved()
   const [asking,setAsking]=useState<DocumentTab>()
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
@@ -85,42 +69,56 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
     }else if(tab?.kind==='file'&&dirty(tab))setAsking(tab)
     else remove(id)
   }
+  const items=tabs.map(tab=>{
+    const id=tabKey(tab),title=tabTitle(tab,sessions)
+    const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined
+    const session=tab.kind==='session'?sessions.find(s=>s.key===sessionKey(tab.target)):undefined
+    const renameable=editable&&(tab.kind==='terminal'||!!session&&!session.ended)
+    const modified=dirty(tab)
+    const closeLabel=(modified?t('closeUnsavedTabPrefix'):t('closeTabPrefix'))+title
+    const closeTitle=terminal?t('keepShellRunning',title):closeLabel
+    const detail=tab.kind==='file'||tab.kind==='terminal'?tab.path:tab.kind==='diff'?tab.file:undefined
+    return {tab,id,title,terminal,renameable,closeLabel,closeTitle,detail,modified,icon:tabIcons[tab.kind]}
+  })
   // Close buttons and the inline editor share the scrolling surface but are not tabs.
-  const ownedTabs=tabs.map(tabKey).filter(key=>key!==editing).map(tabButtonId).join(' ')
-  // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
+  const ownedTabs=items.map(item=>item.id).filter(key=>key!==editing).map(tabButtonId).join(' ')
   return <div ref={strip} className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
     onPointerDownCapture={focus} onFocusCapture={focus}>
     {ownedTabs&&<div className="sr-only" role="tablist" aria-label={label} aria-owns={ownedTabs}/>}
-    <div className="tab-strip" ref={list}>
-    {tabs.map((tab,i)=>{
-      const id=tabKey(tab),title=tabTitle(tab,sessions)
-      const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined
-      const session=tab.kind==='session'?sessions.find(s=>s.key===sessionKey(tab.target)):undefined
-      const renameable=editable&&(tab.kind==='terminal'||!!session&&!session.ended)
-      return <div key={id} className="workspace-tab panel-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
-        data-dragging={preview?.key===id || undefined}
-        onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
-        {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<InlineName name={tab.kind==='session'?title:tab.name}
-          label={tab.kind==='session'?t('sessionName'):t('terminalName')} disabled={!renameable} errorHost={strip.current} finish={()=>finish(id)}
-          rename={name=>window.mirai!.command(tab.kind==='session'?command('session.rename',tab.target,{title:name}):command('terminal.rename',tab.target,{id:tab.terminalId,name}))}/>:<>
-        <button id={tabButtonId(id)} role="tab" type="button" aria-label={terminal} aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
-          onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
-            if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)return
-            if(event.key==='F2'&&renameable){event.preventDefault();setEditing(id);return}
-            const n=tabs.length
-            const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
-            if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
-            if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='untitled'?t('untitledFileName',tab.number)+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
-        <button type="button" className="icon-button tab-close" data-size="sm" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={terminal?t('keepShellRunning',title):t('closeTabPrefix')+title}
-          onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button></>}
-        {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
-          style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>
-          <Icon name={tabIcons[tab.kind]}/><span>{title}</span>
-          {dirty(tab) && <span className="tab-dirty"/>}
-        </div>,document.body)}
-        {drop?.key===id && <span className="tab-drop-marker" data-edge={drop.edge} aria-hidden="true"/>}
-      </div>})}
+    <div className="tab-viewport">
+      <div className="tab-strip" ref={list} data-left={hidden.left||undefined} data-right={hidden.right||undefined}>
+      {items.map(({tab,id,title,terminal,renameable,closeLabel,closeTitle,modified,icon},i)=>{
+        return <div key={id} className="workspace-tab panel-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={modified || undefined}
+          data-dragging={preview?.key===id || undefined}
+          onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
+          {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<InlineName name={tab.kind==='session'?title:tab.name}
+            label={tab.kind==='session'?t('sessionName'):t('terminalName')} disabled={!renameable} errorHost={strip.current} finish={()=>finish(id)}
+            rename={name=>window.mirai!.command(tab.kind==='session'?command('session.rename',tab.target,{title:name}):command('terminal.rename',tab.target,{id:tab.terminalId,name}))}/>:<>
+          <button id={tabButtonId(id)} role="tab" type="button" aria-label={terminal} aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
+            onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
+              if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)return
+              if(event.key==='F2'&&renameable){event.preventDefault();setEditing(id);return}
+              const n=tabs.length
+              const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
+              if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
+              if(event.key==='Delete'){event.preventDefault();close(id)}
+            }} title={tab.kind==='file'?tab.path+(modified?t('unsavedTabSuffix'):''):tab.kind==='untitled'?t('untitledFileName',tab.number)+(modified?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={icon}/><span>{title}</span></button>
+          <button type="button" className="icon-button tab-close" data-size="sm" aria-label={closeLabel} title={closeTitle}
+            onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button></>}
+          {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
+            style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>
+            <Icon name={icon}/><span>{title}</span>
+            {modified && <span className="tab-dirty"/>}
+          </div>,document.body)}
+          {drop?.key===id && <span className="tab-drop-marker" data-edge={drop.edge} aria-hidden="true"/>}
+        </div>})}
+      </div>
+      <TabOverflowMenu items={items} hidden={hidden} close={close} list={list} open={item=>{
+        const button=document.getElementById(tabButtonId(item.id))
+        if(list.current&&button?.parentElement)revealTab(list.current,button.parentElement)
+        open(item.tab)
+        button?.focus({preventScroll:true})
+      }}/>
     </div>{children}
     {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}} onSaved={file=>{setAsking(undefined);saved(file)}}/>}
   </div>

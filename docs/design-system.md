@@ -109,6 +109,13 @@ Tab disponível dentro do formulário.
 - Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
   abas por aria-owns. Fechar e renomear têm controles próprios na mesma
   faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
+  Use **Abrir 20 abas** para conferir a prioridade de largura da ativa.
+  As demais encolhem antes de a faixa rolar. A roda percorre a faixa sem
+  trocar a seleção. Cada painel lista as abas ocultas ou cortadas, agrupadas
+  por lado. O título abre a aba e o X fecha sem ativá-la, com a mesma
+  confirmação de alterações pendentes da faixa. Na lista, ↑ e ↓ percorrem
+  as linhas, ← e → alternam entre título e X e Escape volta ao acionador.
+  Quando todas as abas cabem, o acionador desaparece.
 - As [abas do explorador](../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
   o contorno das centrais. A aba ativa se une ao fundo do explorador.
   As três abas são fixas. O botão na barra de título recolhe a lateral inteira e
