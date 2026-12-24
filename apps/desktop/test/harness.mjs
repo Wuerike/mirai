@@ -1,5 +1,5 @@
 import { fork, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { once } from 'node:events'
@@ -50,7 +50,8 @@ async function quitChild(child){
 }
 
 export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,detectionPending,catalogPending,catalogClock,freshProfile=false,startHome=false,environmentUnavailable=false}={}) {
-  const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
+  const temp = process.platform === 'win32' ? await realpath(tmpdir()) : tmpdir()
+  const dir = await mkdtemp(join(temp, 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
     const failures=[]

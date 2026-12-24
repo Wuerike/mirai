@@ -41,6 +41,8 @@ async function start() {
   const window = new BrowserWindow({ ...options, show: visible, ...(visible && {x:0,y:0,frame:nativeFrame}),
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: !visible } })
   window.setMenuBarVisibility(false)
+  // Windows can clamp the initial bounds to the runner's display.
+  if(!visible)window.setContentSize(options.width,options.height)
   if(process.platform!=='darwin')ipcMain.handle('mirai:titleBarColors',(event,color,symbolColor)=>{
     BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({color,symbolColor})
   })

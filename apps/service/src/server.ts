@@ -20,7 +20,7 @@ import { closeWatchers } from './files/watch'
 import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
 import { recoverPreparations } from './worktrees/prepare'
-import { closeTerminals, releaseTerminalReaders } from './environment/terminal'
+import { endTerminals, releaseTerminalReaders } from './environment/terminal'
 import { prepareWorkspaceRoot, workspaceRoot } from './workspaces/folder'
 import { recoverWorkspaces } from './workspaces/create'
 import { updateBlockers } from './updates'
@@ -180,10 +180,12 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
         await Promise.all(requests)
       }finally{
         closeWatchers(store)
-        closeTerminals(store)
-        store.close()
-        process.off('SIGINT',onSignal)
-        process.off('SIGTERM',onSignal)
+        // Drain native PTY exit callbacks before the service process exits.
+        try{await endTerminals(store)}finally{
+          store.close()
+          process.off('SIGINT',onSignal)
+          process.off('SIGTERM',onSignal)
+        }
       }
     }
     function close(){stopping??=shutdown();return stopping}

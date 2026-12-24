@@ -264,15 +264,21 @@ export function hasWorkspaceProcess(store:Store,id:string){
   return [...(sessions.get(store)?.values() ?? [])].some(session=>session.target.workspaceId===id && session.exitCode===undefined)
 }
 
-export async function endWorkspaceTerminals(store:Store,id:string) {
+export function endWorkspaceTerminals(store:Store,id:string) {
+  return endTerminals(store,id)
+}
+
+export async function endTerminals(store:Store,id?:string) {
   const pool=sessions.get(store)
   if(!pool)return
-  const live=[...pool.values()].filter(s=>s.target.workspaceId===id && s.exitCode===undefined)
+  const live=[...pool.values()].filter(s=>(id===undefined || s.target.workspaceId===id) && s.exitCode===undefined)
   await Promise.all(live.map(session=>
     new Promise<void>((resolve,reject)=>{
       const timer=setTimeout(()=>{listener.dispose();reject(appError('theTerminalIsStillRunning'))},10000)
       const listener=session.pty.onExit(()=>{clearTimeout(timer);listener.dispose();pool.delete(session.id);resolve()})
-      session.closing=true
-      session.pty.kill()
+      if(!session.closing){
+        session.closing=true
+        session.pty.kill()
+      }
     })))
 }

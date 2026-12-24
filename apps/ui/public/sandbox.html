@@ -11,6 +11,11 @@ addEventListener('message', e => {
   if (state.scroll) {
     const report = () => parent.postMessage({ position: [scrollX, scrollY] }, '*')
     const restore = () => {
+      // A restored tab can finish loading while its frame still has a zero-sized viewport.
+      if (!innerWidth || !innerHeight) {
+        addEventListener('resize', restore, { once: true })
+        return
+      }
       if (state.position) scrollTo({ left: state.position[0], top: state.position[1], behavior: 'instant' })
       addEventListener('scroll', report, { passive: true })
       report()

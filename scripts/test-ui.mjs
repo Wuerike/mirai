@@ -158,12 +158,15 @@ try {
       await find('[data-open-many]').click()
       const active=find('[role=tab][aria-selected=true]')
       assert.equal(await active.textContent(),'WorkspaceTabs.tsx')
-      assert.ok(await active.evaluate(button=>{
+      await trigger.waitFor()
+      await page.waitForFunction(()=>{
+        const button=document.querySelector('#storybook-root [role=tab][aria-selected=true]')
+        if(!button?.parentElement.nextElementSibling)return false
         const tab=button.parentElement.getBoundingClientRect()
         const strip=button.closest('.tab-strip').getBoundingClientRect()
         return tab.left>=strip.left-1 && tab.right<=strip.right+1 &&
           tab.width>button.parentElement.nextElementSibling.getBoundingClientRect().width
-      }))
+      })
       await trigger.press('Enter')
       const menu=find('.hidden-tabs:popover-open')
       const rows=menu.locator('.tab-menu-row')

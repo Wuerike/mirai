@@ -492,25 +492,32 @@ test('SET contextual dispatch and diagnostic',async t=>{
  assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
  await page.chord('Ctrl+B')
  await waitFor(page,()=>!document.querySelector('.md-document strong'))
- await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').focus())
+ await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>{
+   document.querySelector('[role=tab][title="Arquivos"]').focus()
+   resolve()
+ })))
+ await waitFor(page,()=>document.activeElement.matches('[role=tab][title="Arquivos"]'))
  await page.chord('Ctrl+B')
  await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)
  await page.chord('Ctrl+B')
  await waitFor(page,()=>!document.querySelector('.sidebar-panel').hidden)
  const path=join(page.dir,'electron','keybindings.json')
- await writeFile(path,JSON.stringify([
+ const applyRules=async rules=>{
+   await page.eval(()=>{window.__keysObserved=false;window.addEventListener('mirai-keys',()=>{window.__keysObserved=true},{once:true})})
+   await writeFile(path,JSON.stringify(rules))
+   await waitFor(page,()=>window.__keysObserved)
+ }
+ await applyRules([
    {key:'ctrl+b',command:'workbench.action.toggleSidebarVisibility'},
    {key:'ctrl+b',command:'mirai.markdown.bold',when:'mirai.markdownFocus && !editorReadonly'}
- ]))
+ ])
  await page.eval(()=>document.querySelector('.md-document').focus())
  await page.selectAll()
  await page.chord('Ctrl+B')
  await waitFor(page,()=>document.querySelector('.md-document strong')?.textContent==='abcdef')
  assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
  const rules=JSON.parse(await readFile(path,'utf8')).reverse()
- await page.eval(()=>{window.__keysObserved=false;window.addEventListener('mirai-keys',()=>{window.__keysObserved=true},{once:true})})
- await writeFile(path,JSON.stringify(rules))
- await waitFor(page,()=>window.__keysObserved)
+ await applyRules(rules)
  await page.eval(()=>document.querySelector('.md-document').focus())
  await page.chord('Ctrl+B')
  await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)

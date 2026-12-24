@@ -1144,6 +1144,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
     ['antigravity','Google Antigravity · Autenticação pendente'],['copilot','GitHub Copilot · Autenticação pendente']]
   await waitSettingsAgent(page,'opencode','ready')
   assert.deepEqual(await agentOptions(page),[ready])
+  for(const [id] of signedOut)await waitSettingsAgent(page,id,'login')
   for(const [id,name] of signedOut)assert.ok(await page.eval((s,id,label)=>{
     const row=document.querySelector(s+` [data-agent-provider="${id}"]`)
     return row.querySelector('input').disabled&&[...row.querySelectorAll('button')].some(button=>button.textContent===label&&!button.disabled)
@@ -1707,6 +1708,23 @@ test('PACK-078 Execução expandida cabe na coluna',async t=>{
     history.scrollTop=0
     return false
   })
+  const point=await reference.eval(()=>{
+    const box=document.querySelector('.history-scroll').getBoundingClientRect()
+    return [box.left+12,box.top+80]
+  })
+  await reference.wheel(...point,0,150)
+  await waitFor(reference,()=>{
+    const scroll=document.querySelector('.history-scroll'),history=scroll.getBoundingClientRect()
+    const output=[...scroll.querySelectorAll('.work-group-rows .tool-pre')]
+    return scroll.scrollTop>0 && output.length===2 && output.every(block=>{
+      const box=block.getBoundingClientRect()
+      return box.top>=history.top && box.bottom<=history.bottom
+    })
+  })
+  // Include the introduction and both outputs in the same reference image.
+  const captureSize=[1459,840]
+  await resizeView(reference,...captureSize)
+  await reference.eval(()=>{document.querySelector('.history-scroll').scrollTop=0})
   const referenceFrame=([width,height,start])=>{
     const scroll=document.querySelector('.history-scroll'),history=scroll.getBoundingClientRect()
     const intro=[...scroll.querySelectorAll('p')].find(p=>p.textContent===start)
@@ -1715,8 +1733,8 @@ test('PACK-078 Execução expandida cabe na coluna',async t=>{
       output.length===2 && output.every(block=>block.getBoundingClientRect().bottom<=history.bottom) &&
       scroll.querySelector('.work-group button[aria-expanded=false]')?.textContent==='Usou 1 ferramenta'
   }
-  const frame=[...size,referenceStart]
-  await packCapture(reference,'execucao',size)
+  const frame=[...captureSize,referenceStart]
+  await packCapture(reference,'execucao',captureSize)
   assert.equal(await reference.eval(referenceFrame,frame),true)
 })
 
@@ -3525,9 +3543,28 @@ test('PACK-051 Mudança notificada chega dentro de dois segundos',async t=>{
   t.diagnostic('Arquivo e árvore atualizados em '+Math.round(elapsed)+' ms por notificação')
 })
 
+test('Encerrar o serviço finaliza os terminais de todas as atividades',async t=>{
+  const page=await desktop(t)
+  const other=(await packCommand(page,'workspace.create',projectEnvironment(page),{title:'Outra',selection:[]})).target
+  const pids=[]
+  for(const scope of [page.scope,other]){
+    await packCommand(page,'terminal.create',scope)
+    // ConPTY can assign the shell PID after terminal.create returns.
+    await t.waitFor(async()=>{
+      const {terminals:[{pid}]}=await packCommand(page,'terminal.list',scope)
+      assert.ok(pid>0)
+      process.kill(pid,0)
+      pids.push(pid)
+    })
+  }
+  await page.stopService()
+  for(const pid of pids)assert.throws(()=>process.kill(pid,0),{code:'ESRCH'})
+})
+
 test('PACK-054 Dois arquivos visíveis atualizam sem troca de foco',async t=>{
   const left='esquerda.txt',right='direita.txt'
   const {page,root}=await draftTestPage(t,{[left]:'Esquerda antes',[right]:'Direita antes'})
+  await resizeView(page,1680,900)
   await clickDraftEntry(page,left)
   await waitFileText(page,'Esquerda antes')
   await clickDraftEntry(page,right)
@@ -3823,6 +3860,15 @@ test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',asyn
 test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do primeiro envio',async t=>{
   const page=await pickerConversation(t)
   assert.match(await triggerText(page),/Claude Code/)
+  for(const width of [1680,1280]){
+    await resizeView(page,width,840)
+    await waitFor(page,(sel,wide)=>{
+      const button=document.querySelector(sel)
+      return button.querySelector('.picker-agent-mark')?.getBoundingClientRect().width>0 &&
+        button.querySelector('b')?.getBoundingClientRect().width>0 &&
+        button.innerText.includes('Claude Code')===wide && button.getAttribute('aria-label').includes('Claude Code')
+    },realPickerTrigger,width===1680)
+  }
   for(const [index,[name,model]] of [['codex','gpt'],['opencode','modelo-opencode'],['copilot','modelo-copilot'],['claude','opus']].entries()){
     if(index>0){
       await newTab(page,'Nova sessão')
@@ -5120,7 +5166,7 @@ test('o ensaio de autorização detecta campos ou prompts mesmo quando desaparec
   await page.eval(watchAuthorization)
   const status=()=>page.eval(()=>localStorage.getItem('smoke-authorization'))
   await clickUpdate(page,'download')
-  await waitFor(page,()=>document.querySelector('.update-panel progress'))
+  await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
   await page.updates({finish:true})
   await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
   assert.equal(await status(),'watching')
@@ -6043,7 +6089,7 @@ async function confirmRealReview(page,mode){
   await waitFor(page,()=>document.querySelector('.picker-review .primary')?.disabled===false)
   await pick(page,'.picker-review .primary')
 }
-const triggerText=page=>page.eval(selector=>document.querySelector(selector).innerText.replace(/\s+/g,' ').trim(),realPickerTrigger)
+const triggerText=page=>page.eval(selector=>document.querySelector(selector).getAttribute('aria-label'),realPickerTrigger)
 const selectedConversation=page=>withStore(page,store=>store.events(0).findLast(event=>event.kind==='session.opened').target)
 
 async function catalogActions(page,provider,action){
@@ -10437,7 +10483,7 @@ async function focusedRename(page,selector,key='F2'){
 }
 const editingSelection=page=>page.eval(()=>[document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd])
 async function assertSelectedName(page,name){assert.deepEqual(await editingSelection(page),[name,0,name.length])}
-async function sidebarTerminal(page){await newTab(page,'Novo terminal');await waitFor(page,selector=>document.querySelector(selector),terminalLink);return (await packCommand(page,'terminal.list',page.scope)).terminals[0]}
+async function sidebarTerminal(page){await newTab(page,'Novo terminal');await waitFor(page,selector=>document.querySelector(selector)&&document.querySelector('.xterm-helper-textarea'),terminalLink);return (await packCommand(page,'terminal.list',page.scope)).terminals[0]}
 
 test('NAME-03 AC-01 F2 edita item focado na sidebar com seleção do nome atual e remapeamento',async t=>{
  const page=await creationPage(t),activity=await activityName(page)
