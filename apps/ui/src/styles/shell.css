@@ -177,8 +177,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .workspace-panes { flex: 1 1 0; min-width: 0; min-height: 0; display: grid; grid-template: calc(var(--bar-h) + 1px) minmax(0,1fr) / minmax(0,1fr); }
 .workspace-panes[data-columns=true] {
   --pane-divider-size: var(--panel-gap);
-  --pane-min: min(180px, calc((100% - var(--pane-divider-size)) / 2));
-  grid-template-columns: minmax(var(--pane-min),var(--pane-left)) var(--pane-divider-size) minmax(var(--pane-min),var(--pane-right));
+  grid-template-columns: var(--pane-left) var(--pane-divider-size) minmax(0,1fr);
 }
 .workspace-panes[data-rows=true] {
   --pane-divider-size: var(--panel-gap);
@@ -333,9 +332,19 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .shell[data-explorer-collapsed] { grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width) + var(--rail-w)) minmax(0, 1fr); }
 .shell[data-explorer-collapsed] .explorer { position: absolute; z-index: 4; inset: var(--panel-gap) var(--panel-gap) var(--panel-gap) auto; width: min(var(--explorer-width), 88vw); box-shadow: var(--shadow-pop); }
 .drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: 0; border: 0; border-radius: 0; background: var(--scrim); }
-.shell[data-nav-collapsed] { grid-template: "main" minmax(0, 1fr) / minmax(0, 1fr); }
-.shell[data-nav-collapsed] :is(.sidebar, .sidebar-resizer) { display: none; }
-.shell[data-nav-collapsed].nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: var(--panel-gap) auto var(--panel-gap) var(--panel-gap); width: min(calc(var(--side-width) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
+.shell[data-nav-collapsed] { grid-template: "side main" minmax(0, 1fr) / var(--rail-w) minmax(0, 1fr); }
+.shell.with-explorer[data-nav-collapsed]:not([data-explorer-collapsed]) {
+  grid-template: "side main explorer" minmax(0, 1fr) / var(--rail-w) minmax(0, 1fr) var(--explorer-width, 300px);
+}
+.shell[data-nav-collapsed] .sidebar-resizer { display: none; }
+.shell[data-nav-collapsed] .sidebar { position: relative; z-index: 4; overflow: visible; }
+.shell[data-nav-collapsed] .activity-rail { border: 0; border-radius: inherit; overflow: clip; }
+.shell[data-nav-collapsed] .sidebar-panel {
+  position: absolute; inset: -1px auto -1px calc(100% + var(--panel-gap) + 1px);
+  width: min(var(--side-width), calc(92vw - var(--rail-w) - 2 * var(--panel-gap)));
+  background: var(--side); border: 1px solid var(--line); border-radius: var(--r-md);
+  overflow: clip; box-shadow: var(--shadow-pop);
+}
 
 .workspace-frame { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; }
 .workspace-frame > .shell { height: 100%; }

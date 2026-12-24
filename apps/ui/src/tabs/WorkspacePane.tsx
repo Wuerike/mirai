@@ -6,6 +6,7 @@ import type { Session } from '../navigation'
 import { eventKey, registerTabNavigation, shortcut } from '../settings/keyboard'
 import type { TabNavigation } from '../settings/keymap'
 import { t } from '../settings/text'
+import { panelGap } from '../SidebarResizer'
 import { PaneDivider } from './PaneDivider'
 import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
 import { TabViewContext } from './tabViewState'
@@ -13,6 +14,7 @@ import { useTabDrag } from './useTabDrag'
 import type { TabEdit } from './useTabStrips'
 
 type Props = {
+  frameWidth:number; minimum:number; allowSplit:boolean
   activity:Target; strip:TabStrip; sessions:Session[]; editable:boolean; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
   save:()=>boolean; saved:(file:OpenFile)=>void
   actions:(group:TabGroupId, selected:WorkspaceTab|undefined)=>ReactNode
@@ -48,11 +50,16 @@ function paneLabel({top,left,bottom,right}:GridBounds,columns:boolean,rows:boole
   return t(column==='left'?'leftActivityTabs':column==='right'?'rightActivityTabs':'activityTabs')
 }
 
-export function WorkspacePane({activity,strip,sessions,editable,edit,select,save,saved,actions,content}:Props) {
+export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sessions,editable,edit,select,save,saved,actions,content}:Props) {
   const [preview,setPreview]=useState<Partial<Record<TabAxis,number>>>({})
   const frame=useRef<HTMLDivElement>(null)
   const {layout,panes,columns,rows,dividers}=useMemo(()=>{
-    const layout=layoutFor(strip)
+    const saved=layoutFor(strip)
+    // Only project the visible tabs. Resizing must never write a flattened layout.
+    const layout=allowSplit || !saved.split ? saved : {
+      ...saved,split:undefined,
+      groups:[{id:saved.focus,keys:strip.tabs.map(tabKey),selected:strip.selected}],
+    }
     const tabs=new Map(strip.tabs.map(tab=>[tabKey(tab),tab]))
     const columns=hasTabAxis(layout.split,'columns'), rows=hasTabAxis(layout.split,'rows')
     const panels=new Map<TabGroupId,GridBounds>(), dividers:Divider[]=[]
@@ -63,10 +70,12 @@ export function WorkspacePane({activity,strip,sessions,editable,edit,select,save
       selected:group.selected ? tabs.get(group.selected) : undefined,
     }))
     return {layout,panes,columns,rows,dividers}
-  },[strip])
-  const dragging=useTabDrag(layout,edit)
+  },[strip,allowSplit])
+  const dragging=useTabDrag(layout,edit,allowSplit,strip.layout)
   const drop=dragging.feedback?.drop
-  const width=preview.columns ?? layout.ratio
+  const length=frameWidth-panelGap
+  const limit=columns ? minimum/length : 0
+  const width=Math.max(limit,Math.min(1-limit,preview.columns ?? layout.ratio))
   const height=preview.rows ?? layout.rowRatio ?? .5
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
   useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
@@ -111,10 +120,10 @@ export function WorkspacePane({activity,strip,sessions,editable,edit,select,save
     if(!event.defaultPrevented && event.target instanceof Element && !event.target.closest('dialog,[data-key-capture]') &&
       eventKey(event.nativeEvent)===shortcut('file.save','Mod+S') && save())event.preventDefault()
   }} style={{
-    '--pane-left':`${width}fr`,'--pane-right':`${1-width}fr`,
+    '--pane-left':`${width*length}px`,
     '--pane-top':`${height*100}%`,'--pane-row-fraction':height,
   } as CSSProperties}>
-    {dividers.map(({axis,bounds})=><PaneDivider key={area(bounds)} axis={axis} area={area(bounds)} ratio={axis==='columns'?width:height}
+    {dividers.map(({axis,bounds})=><PaneDivider key={area(bounds)} axis={axis} area={area(bounds)} columnLimit={limit} ratio={axis==='columns'?width:height}
       preview={value=>setPreview(current=>({...current,[axis]:value}))} resize={value=>edit({resize:value,axis})}/>)}
     {panes.map(({group,items,bounds,focused,selected})=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions} editable={editable}

@@ -1,3 +1,4 @@
+import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
 import type { EffortLevel } from '@mirai/contracts'
 import { EffortOptions, ModelCatalogPanel, type PickerSelection } from '../chat/ModelCatalogPanel'
 import { ToolToggle } from '../chat/rows/ToolToggle'
@@ -175,16 +176,20 @@ export function NavegacaoEPainel(){
   const panel={id:'example-navigation',expanded,toggle:()=>setExpanded(value=>!value)}
   function navigate(toSettings:boolean){setSettings(toSettings);setExpanded(true)}
   function close(){setOpen(false);trigger.current?.focus()}
-  return <div style={{display:'grid',gridTemplateColumns:'auto minmax(0,1fr)',gridTemplateRows:'minmax(180px,1fr) auto'}}>
-    <nav className="activity-rail" aria-label={t('sections')}>
-      <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} panel={panel} badge onClick={()=>navigate(false)}/>
-      <RailAction icon="project" label={t('projects')} current={false} panel={panel} disabled onClick={()=>{}}/>
-      <RailAction icon="settings" label={t('settings')} current={settings} panel={panel} onClick={()=>navigate(true)}/>
-    </nav>
-    <div id={panel.id} hidden={!expanded} className="sidebar-panel" style={{display:'flex',flexDirection:'column',justifyContent:'space-between',background:'var(--side)'}} data-density="header">
-      <div className="nav-heading" style={{margin:0}}><h2>{settings?t('settings'):t('activities')}</h2></div>
+  return <div>
+    <div className="shell" data-nav-collapsed="true" style={{height:280,'--side-width':'200px','--panel-gap':'4px'} as React.CSSProperties}>
+      <aside className="sidebar">
+        <nav className="activity-rail" aria-label={t('sections')}>
+          <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} panel={panel} badge onClick={()=>navigate(false)}/>
+          <RailAction icon="project" label={t('projects')} current={false} panel={panel} disabled onClick={()=>{}}/>
+          <RailAction icon="settings" label={t('settings')} current={settings} panel={panel} onClick={()=>navigate(true)}/>
+        </nav>
+        <div id={panel.id} hidden={!expanded} className="sidebar-panel" data-density="header">
+          <div className="nav-heading" style={{margin:0}}><h2>{settings?t('settings'):t('activities')}</h2></div>
+        </div>
+      </aside>
     </div>
-    <footer className="subscription-footer" style={{gridColumn:'1 / -1'}}>
+    <footer className="subscription-footer">
       <Button ref={trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?'example-panel':undefined}
         onClick={()=>setOpen(!open)}>{t('subscriptionUsage')} <span className="usage-chip">Codex <strong>42%</strong></span></Button>
       {open&&<AnchoredPanel id="example-panel" className="subscription-detail" trigger={trigger}
@@ -192,5 +197,21 @@ export function NavegacaoEPainel(){
         <header><h2>{t('subscriptionUsage')}</h2><IconButton data-panel-focus icon="close" label={t('close')} onClick={close}/></header>
       </AnchoredPanel>}
     </footer>
+  </div>
+}
+
+export function Redimensionamento(){
+  const [left,setLeft]=useState(400)
+  const [right,setRight]=useState(300)
+  const spare=732-left-right
+  const en=locale()==='en'
+  return <div style={{overflowX:'auto'}}>
+    <div className="shell with-explorer" style={{width:1236,height:180,'--side-width':left+'px','--explorer-width':right+'px','--panel-gap':'4px'} as React.CSSProperties}>
+      <aside className="sidebar"><div className="activity-rail"/><div className="sidebar-panel">{t('activities')} · {left} px</div></aside>
+      <SidebarResizer width={left} available={left+spare} resize={setLeft}/>
+      <main>{en?'Chat':'Conversa'} · {438+spare} px</main>
+      <ExplorerResizer width={right} available={right+spare} resize={setRight}/>
+      <aside className="explorer">{en?'Explorer':'Explorador'} · {right} px</aside>
+    </div>
   </div>
 }

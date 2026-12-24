@@ -36,9 +36,13 @@ function useResizeDrag(width:number, resize:(value:number)=>void, direction:1|-1
   }
 }
 
-export function SidebarResizer({width,resize}:{width:number;resize:(value:number)=>void}) {
+type ResizerProps={width:number;available:number;resize:(value:number)=>void}
+
+export function SidebarResizer({width,available,resize:commit}:ResizerProps) {
+  const limit=Math.min(max,available)
+  const resize=(value:number)=>commit(Math.max(min,Math.min(limit,value)))
   return <hr className="sidebar-resizer" aria-orientation="vertical" aria-label={t('sidebarWidth')} tabIndex={0}
-    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} title={t('resizeSidebarHint')}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={limit} title={t('resizeSidebarHint')}
     {...useResizeDrag(width,resize,1)}
     onDoubleClick={()=>resize(initial)}
     onKeyDown={e=>{
@@ -56,9 +60,11 @@ export function useExplorerWidth() {
 }
 
 /** The right edge's handle: the explorer's width is measured from the window's right side. */
-export function ExplorerResizer({width,resize}:{width:number;resize:(value:number)=>void}) {
+export function ExplorerResizer({width,available,resize:commit}:ResizerProps) {
+  const limit=Math.min(explorerWidth.max,available)
+  const resize=(value:number)=>commit(Math.max(explorerWidth.min,Math.min(limit,value)))
   return <hr className="explorer-resizer" aria-orientation="vertical" aria-label={t('explorerWidth')} tabIndex={0}
-    aria-valuenow={width} aria-valuemin={explorerWidth.min} aria-valuemax={explorerWidth.max} title={t('resizeSidebarHint')}
+    aria-valuenow={width} aria-valuemin={explorerWidth.min} aria-valuemax={limit} title={t('resizeSidebarHint')}
     {...useResizeDrag(width,resize,-1)}
     onDoubleClick={()=>resize(explorerWidth.initial)}
     onKeyDown={e=>{

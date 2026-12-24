@@ -44,7 +44,7 @@ function destination(frame:HTMLElement,layout:TabLayout,key:string,x:number,y:nu
   }
 }
 
-export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
+export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void,allowSplit:boolean,saved?:TabLayout) {
   const gesture=useRef<Gesture>(undefined)
   const suppressClick=useRef(false)
   const [feedback,setFeedback]=useState<{preview:TabPreview;drop?:Drop}>()
@@ -60,12 +60,20 @@ export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
     gesture.current=undefined
     setFeedback(undefined)
   }
+  function target(event:PointerEvent<HTMLDivElement>,key:string,scroll=false){
+    const drop=destination(event.currentTarget,layout,key,event.clientX,event.clientY,scroll)
+    if(allowSplit || !drop)return drop
+    if('side' in drop)return
+    // Reordering in the combined strip still targets the anchor's original group.
+    const group=saved?.groups.find(item=>item.keys.includes(drop.anchor.key))
+    return group ? {...drop,group:group.id} : drop
+  }
   function move(event:PointerEvent<HTMLDivElement>){
     const active=gesture.current
     if(active?.pointer!==event.pointerId)return
     if(!active.moved && Math.hypot(event.clientX-active.x,event.clientY-active.y)<5)return
     active.moved=true
-    const drop=destination(event.currentTarget,layout,active.key,event.clientX,event.clientY,true)
+    const drop=target(event,active.key,true)
     const {left,top,width,height}=active.bounds
     setFeedback({drop,preview:{key:active.key,width,height,x:left+event.clientX-active.x,y:top+event.clientY-active.y}})
   }
@@ -74,7 +82,7 @@ export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
     if(active?.pointer!==event.pointerId)return
     reset()
     if(!active.moved)return
-    const drop=destination(event.currentTarget,layout,active.key,event.clientX,event.clientY)
+    const drop=target(event,active.key)
     if(!drop)return
     if('side' in drop)edit({split:active.key,side:drop.side,group:drop.group})
     else edit({move:active.key,group:drop.group,anchor:drop.anchor})

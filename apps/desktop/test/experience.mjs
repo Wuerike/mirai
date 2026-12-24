@@ -1965,7 +1965,7 @@ async function waitPaneSelections(page,...titles){
 
 test('Reabrir aba restaura a ordem, o painel e a proporção após fechamentos consecutivos',async t=>{
   const page=await activityWithSessions(t,4)
-  await resizeView(page,1600,900)
+  await resizeView(page,1330,900)
   await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 3','Sessão 4')
   await dragDivider(page,.62)
@@ -2212,7 +2212,7 @@ test('Reabrir aba preserva a conversa do subagente e descarta o histórico ao re
 
 test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
   const page=await activityWithSessions(t,4)
-  await resizeView(page,1600,900)
+  await resizeView(page,1330,900)
   await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 3','Sessão 4')
   const [one,two,three,four]=(await readTabs(page)).tabs.map(tabKey)
@@ -2228,7 +2228,7 @@ test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=
   },{timeout:8000})
   const saved=await readTabs(page)
   await page.restart()
-  await resizeView(page,1600,900)
+  await resizeView(page,1330,900)
   await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 1')
   await waitPaneSelections(page,'Sessão 1','Sessão 4')
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 3','Sessão 1','Sessão 2','Sessão 4'])
@@ -2353,7 +2353,7 @@ async function dragDivider(page,position){
 
 test('PACK-089 Divisor mantém as duas seleções',async t=>{
   const page=await activityWithSessions(t,3)
-  await resizeView(page,1440,900)
+  await resizeView(page,1330,900)
   await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
   const before=await paneWidths(page)
@@ -2366,38 +2366,141 @@ test('PACK-089 Divisor mantém as duas seleções',async t=>{
     assert.ok(Math.abs(layout.ratio-.62)<.01,JSON.stringify(layout))
   },{timeout:8000})
   await page.restart()
-  await resizeView(page,1440,900)
+  await resizeView(page,1330,900)
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
   const restored=await paneWidths(page)
   assert.equal(restored.length,2)
   assert.ok(restored.every((width,i)=>Math.abs(width-after[i])<=1),JSON.stringify({after,restored}))
 })
 
-test('PACK Divisor respeita os dois limites na janela mínima',async t=>{
+async function resizeHandle(page,selector,dx){
+  const point=await page.eval(s=>{
+    const rect=document.querySelector(s).getBoundingClientRect()
+    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2}
+  },selector)
+  if(dx===0)await page.clickAt(point.x,point.y,2)
+  else await page.drag(point,{...point,x:point.x+dx})
+}
+async function checkColumns(page,expected){
+  await waitFor(page,values=>{
+    const widths=[document.querySelector('.sidebar')?.offsetWidth,
+      ...Array.from(document.querySelectorAll('.conversation-body'),el=>el.offsetWidth),
+      document.querySelector('.explorer')?.offsetWidth||0]
+    return widths.join()===values.join()
+  },expected)
+}
+
+test('Divisores laterais limitam o explorador também com uma sessão',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1280,760)
+  await resizeHandle(page,'.explorer-resizer',-120)
+  await checkColumns(page,[448,438,376])
+  assert.equal(await page.eval(()=>localStorage.getItem('mirai.explorer.width')),'376')
+  await page.reload()
+  await checkColumns(page,[448,438,376])
+})
+
+test('Divisores laterais preservam os painéis, o foco e os limites anunciados',async t=>{
   const page=await activityWithSessions(t,2)
-  await resizeView(page,700,480)
+  await resizeView(page,1680,760)
   await splitByDrag(page)
-  await waitPaneSelections(page,'Sessão 1','Sessão 2')
-  assert.equal(await page.eval(()=>document.querySelector('.workspace-tabs').getBoundingClientRect().top-
-    document.querySelector('.window-titlebar').getBoundingClientRect().bottom),4)
-  for(const [position,narrow] of [[.02,0],[.98,1]]){
-    await dragDivider(page,position)
-    const dimensions=await page.eval(()=>{
-      const area=document.querySelector('.workspace-panes').getBoundingClientRect()
-      const panes=[...document.querySelectorAll('.workspace-pane-content')].map(pane=>{
-        const {left,right,top,bottom,width}=pane.getBoundingClientRect()
-        return {left,right,top,bottom,width}
-      })
-      return {panes,viewport:[innerWidth,innerHeight],documentWidth:document.documentElement.scrollWidth,left:area.left,right:area.right}
-    })
-    assert.deepEqual(dimensions.viewport,[700,480])
-    assert.equal(dimensions.documentWidth,700)
-    assert.equal(dimensions.panes.length,2)
-    assert.ok(Math.abs(dimensions.panes[narrow].width-180)<=1,JSON.stringify(dimensions))
-    assert.ok(dimensions.panes[1-narrow].width>400,JSON.stringify(dimensions))
-    assert.ok(dimensions.panes.every(pane=>pane.left>=dimensions.left && pane.right<=dimensions.right && pane.top>=0 && pane.bottom<=480),JSON.stringify(dimensions))
-    assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 2'])
+  await checkColumns(page,[448,454,454,300])
+  for(const [handle,delta,key,limit,widths] of [
+    ['.explorer-resizer',-120,'Home',332,[448,438,438,332]],
+    ['.sidebar-resizer',120,'End',432,[480,438,438,300]],
+  ]){
+    await resizeHandle(page,handle,delta)
+    await checkColumns(page,widths)
+    await page.eval(s=>document.querySelector(s).focus(),handle)
+    await page.chord(key)
+    assert.deepEqual(await page.eval(()=>[document.activeElement.ariaValueNow,document.activeElement.ariaValueMax]),[String(limit),String(limit)])
+    await resizeHandle(page,handle,0)
+    await checkColumns(page,[448,454,454,300])
   }
+  await resizeView(page,1400,760)
+  await resizeHandle(page,'.sidebar-resizer',120)
+  await checkColumns(page,[504,438,438,0])
+  await resizeHandle(page,'.sidebar-resizer',0)
+  await checkColumns(page,[448,466,466,0])
+  await resizeView(page,1600,760)
+  await resizeHandle(page,'.sidebar-resizer',-60)
+  await checkColumns(page,[388,596,596,0])
+  await resizeView(page,1598,760)
+  await checkColumns(page,[388,595,595,0])
+  await resizeView(page,1600,760)
+  await checkColumns(page,[388,444,444,300])
+  await resizeView(page,1586,760)
+  await resizeHandle(page,'.sidebar-resizer',-14)
+  await checkColumns(page,[374,596,596,0])
+  await page.eval(()=>document.querySelector('[data-explorer-toggle]').click())
+  await checkColumns(page,[374,444,444,300])
+  await resizeHandle(page,'.sidebar-resizer',0)
+  await checkColumns(page,[386,438,438,300])
+  await resizeView(page,1584,760)
+  await resizeHandle(page,'.sidebar-resizer',-20)
+  await resizeView(page,1250,760)
+  await page.eval(()=>document.querySelector('[data-explorer-toggle]').click())
+  await waitFor(page,()=>document.querySelector('.drawer-backdrop') && !document.querySelector('#workspace-explorer').hidden)
+  await page.key('Escape')
+  await checkColumns(page,[48,591,591,0])
+})
+
+test('Navegação fechada libera espaço para o explorador e a divisão',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,1680,760)
+  await splitByDrag(page)
+  await checkColumns(page,[448,454,454,300])
+  await page.eval(()=>document.querySelector('[data-nav-toggle]').click())
+  for(const [width,chat,right] of [[1300,464,300],[1248,438,300],[1247,590,0],[1248,438,300],[1680,654,300]]){
+    await resizeView(page,width,760)
+    await checkColumns(page,[48,chat,chat,right])
+  }
+})
+
+test('PACK Divisor respeita 438 px úteis e restaura os grupos após compactar',async t=>{
+  const page=await activityWithSessions(t,3)
+  const chats=()=>page.eval(()=>[...document.querySelectorAll('.conversation-body')].map(el=>el.getBoundingClientRect().width))
+  await resizeView(page,943,768)
+  for(const side of ['right','bottom']){
+    await splitByDrag(page,side)
+    assert.deepEqual(await paneSelections(page),['Sessão 3'])
+  }
+  await resizeView(page,944,768)
+  await splitByDrag(page)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  assert.deepEqual(await chats(),[438,438])
+  await resizeView(page,1200,768)
+  for(const [position,index] of [[.02,0],[.98,1]]){
+    await dragDivider(page,position)
+    await t.waitFor(async()=>assert.equal((await chats())[index],438))
+  }
+  await dragDivider(page,.56)
+  await t.waitFor(async()=>assert.ok(Math.abs((await readTabs(page)).layout.ratio-.56)<.01))
+  const saved=await readTabs(page),widths=await paneWidths(page)
+  await resizeView(page,944,768)
+  assert.deepEqual(await chats(),[438,438])
+  await resizeHandle(page,'.pane-divider',4)
+  await page.eval(()=>document.querySelector('.pane-divider').focus())
+  await page.chord('ArrowRight')
+  assert.deepEqual(await readTabs(page),saved)
+  for(const width of [943,500]){
+    await resizeView(page,width,768)
+    await waitPaneSelections(page,'Sessão 3')
+    assert.deepEqual(await chats(),[width-62])
+    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tab]')].map(tab=>tab.textContent)),['Sessão 1','Sessão 2','Sessão 3'])
+    assert.equal(await page.eval(()=>!!document.querySelector('.pane-divider')),false)
+    assert.deepEqual(await readTabs(page),saved)
+  }
+  await resizeView(page,1200,768)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  assert.deepEqual(await paneWidths(page),widths)
+  assert.deepEqual(await readTabs(page),saved)
+  await resizeView(page,500,768)
+  await clickTabLabel(page,'Sessão 1')
+  await waitPaneSelections(page,'Sessão 1')
+  await resizeView(page,1200,768)
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  assert.deepEqual(await paneWidths(page),widths)
 })
 
 async function dragTabToPane(page,title,pane,position){
@@ -2853,7 +2956,7 @@ test('PACK-096 Nove seleciona a última aba',async t=>{
 test('PACK-097 Barra revela a aba sem deslocar o chat',async t=>{
   const title=number=>`Sessão ${number} · Notas detalhadas da revisão do projeto`
   const {page,sessions:[session]}=await keyboardPanes(t,[1,2,3,4,5,6,7,8,9,10],[11],{title})
-  await resizeView(page,700,480)
+  await resizeView(page,944,480)
   await withStore(page,store=>{
     for(let index=1;index<=56;index++)store.append({target:session.target,operationId:crypto.randomUUID()},'chat.item',{
       kind:'text',itemId:crypto.randomUUID(),provider:'claude',text:`Nota ${index} da revisão. Compare as fontes e registre a decisão.`,streaming:false,at:Date.now(),
@@ -3994,19 +4097,48 @@ test('Ícone da seção ativa alterna a lateral sem sair da página',async t=>{
   await clickCenter(page,active)
   await waitFor(page,()=>!document.querySelector('.shell.nav-open')&&document.activeElement.matches('[data-nav-toggle]'))
 })
+test('Trilho permanece acessível com os painéis flutuantes na janela mínima',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await resizeView(page,500,480)
+  const widths=await page.eval(panelWidths)
+  assert.deepEqual(widths,[48,440,0])
+  assert.deepEqual(await page.eval(()=>['.conversation-body','.chat-composer'].map(s=>document.querySelector(s).offsetWidth)),[438,414])
+  const active='.activity-rail [aria-current=page]'
+  const panel='#navigation-panel'
+  await clickCenter(page,'[data-explorer-toggle]')
+  await waitFor(page,()=>document.querySelector('#workspace-explorer').offsetWidth>0)
+  for(const label of ['Atividades','Projetos','Arquivo','Configurações','Atividades']){
+    const icon=`.activity-rail [aria-label="${label}"]`
+    await clickCenter(page,icon)
+    await waitFor(page,s=>document.querySelector(s).ariaExpanded==='true' && document.querySelector('#navigation-panel').offsetWidth>0,icon)
+    assert.deepEqual(await page.eval(()=>['.sidebar','main','#navigation-panel'].map(s=>{
+      const rect=document.querySelector(s).getBoundingClientRect()
+      return [rect.left,rect.width]
+    })),[[4,48],[56,440],[56,400]])
+  }
+  await page.key('Escape')
+  await waitFor(page,s=>document.activeElement.matches(s),active)
+  await page.key('Enter')
+  await waitFor(page,s=>!document.querySelector(s).hidden,panel)
+  await page.clickAt(480,220)
+  await waitFor(page,s=>document.querySelector(s).hidden,panel)
+  assert.deepEqual(await page.eval(panelWidths),widths)
+})
 test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a conversa',async t=>{
   const page=await wideNavigation(t)
-  for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,0,0],[782,542,0,0],[768,768,0,0],[700,480,0,0]]){
+  for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,48,0],[782,542,48,0],[768,768,48,0],[700,480,48,0]]){
     await resizeView(page,width,height)
     const [nav,main,right]=await page.eval(panelWidths)
     assert.equal(nav,side);assert.equal(right,explorer);assert.ok(main>=480,`conversa de ${main}px em ${width}px`)
   }
-  await captureReview(page,'janela-minima.png',[700,480])
+  await resizeView(page,500,480)
+  await captureReview(page,'janela-minima.png',[500,480])
 })
 test('REV JAN-02 cada painel abre com uma ação e Escape devolve o foco ao acionador',async t=>{
   const page=await wideNavigation(t)
   await resizeView(page,700,480)
-  for(const [trigger,panel] of [['[data-nav-toggle]','#workspace-navigation'],['[data-explorer-toggle]','#workspace-explorer']]){
+  for(const [trigger,panel] of [['[data-nav-toggle]','#navigation-panel'],['[data-explorer-toggle]','#workspace-explorer']]){
     await page.eval(s=>document.querySelector(s).focus(),trigger)
     await page.key('Enter')
     await waitFor(page,s=>document.querySelector(s).contains(document.activeElement) && document.querySelector(s).getBoundingClientRect().width>0,panel)
@@ -9227,6 +9359,7 @@ test('NAME-06 AC-10 PT-BR e EN mantêm todos os controles navegáveis em janela 
   await verifyTitle(page,'Sessão 2')
   await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  await clickTabLabel(page,'Sessão 1')
   await nameCard(page)
   async function checkEditor({another,save,cancel,label}){
     await page.eval(another=>[...document.querySelectorAll('.title-suggestion button')].find(button=>button.textContent===another).focus(),another)
@@ -9273,7 +9406,7 @@ test('NAME-06 AC-10 PT-BR e EN mantêm todos os controles navegáveis em janela 
     }
     if(width===700)await checkEditor({another:'Definir outro nome',save:'Salvar',cancel:'Cancelar',label:'Nome da sessão'})
   }
-  await resizeView(page,1280,840)
+  await resizeView(page,1440,840)
   await languageSettings(page)
   await selectEnglish(page)
   await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())

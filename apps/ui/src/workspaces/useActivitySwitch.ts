@@ -11,8 +11,13 @@ export function useActivitySwitch(current:string|undefined,loaded:boolean){
   const cancel=useCallback(()=>{
     const previous=pending.current
     pending.current=undefined
-    previous?.ready?.()
-    previous?.transition.skipTransition()
+    if(!previous)return
+    previous.ready?.()
+    // Skipping before the first frame rejects ready even if the update succeeds.
+    void previous.transition.ready.catch(error=>{
+      if(error.name!=='AbortError')throw error
+    })
+    previous.transition.skipTransition()
   },[])
   useLayoutEffect(()=>cancel,[cancel])
   return (destination:string,select:()=>void)=>{

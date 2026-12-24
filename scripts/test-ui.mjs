@@ -271,13 +271,27 @@ try {
       await focused('.explorer-tab:first-child')
       assert.ok(await find('[role=status]').textContent())
     },
+    async redimensionamento(){
+      const right=find('.explorer-resizer')
+      const left=find('.sidebar-resizer')
+      await right.press('Home')
+      await focused('.explorer-resizer')
+      assert.equal(await right.getAttribute('aria-valuenow'),'332')
+      assert.equal(await left.getAttribute('aria-valuemax'),'400')
+      await left.press('ArrowRight')
+      assert.equal(await left.getAttribute('aria-valuenow'),'400')
+    },
     async 'navegacao-e-painel'(){
       const current=find('.activity-rail [aria-current=page]')
       const panel=find('#'+await current.getAttribute('aria-controls'))
+      const rail=find('.activity-rail')
+      const position=await rail.boundingBox()
+      assert.equal(await panel.evaluate(el=>getComputedStyle(el).position),'absolute')
       await current.press('Enter')
       await focused('.activity-rail [aria-current=page]')
       assert.equal(await current.getAttribute('aria-expanded'),'false')
       assert.equal(await panel.isVisible(),false)
+      assert.deepEqual(await rail.boundingBox(),position)
       assert.equal(await find('.subscription-footer .usage-chip').isVisible(),true)
       await current.press('Space')
       assert.equal(await panel.isVisible(),true)

@@ -9,6 +9,7 @@ import { useProfile } from './settings/profile'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
+import { usePaneSize } from './tabs/paneSize'
 import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { Fragment, type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -67,21 +68,22 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   useEffect(()=>{const refresh=()=>setDefaults(readSessionDefaults());window.addEventListener("mirai-defaults",refresh);return ()=>window.removeEventListener("mirai-defaults",refresh)},[])
   const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
   const [drawer, setDrawer] = useState<Sidebar>()
+  const railOpener=useRef(false)
   const [navPinned, setNavPinned] = useState(true)
   const [explorerPinned, setExplorerPinned] = useState(true)
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [explorerWidth, setExplorerWidth] = useExplorerWidth()
   const availableWidth=windowWidth-2*panelGap
-  const navCollapsed=availableWidth-railWidth-sideWidth-panelGap<480
-  const panelWidth=navPinned || navCollapsed ? sideWidth : 0
   useEffect(() => {
+    if (drawer!=='navigation')railOpener.current=false
     if (!drawer) return
-    const container = window.document.getElementById(drawer === 'navigation' ? 'workspace-navigation' : 'workspace-explorer')
+    const container = window.document.getElementById(drawer === 'navigation' ? 'navigation-panel' : 'workspace-explorer')
     container?.querySelector<HTMLButtonElement>(drawer === 'explorer' ? '.explorer-tab[aria-selected=true]' : 'button:not(:disabled)')?.focus()
     function dismiss(event: KeyboardEvent) {
       if (event.key === 'Escape' && !window.document.querySelector('dialog[open], :popover-open')) {
+        const trigger=drawer==='explorer' ? '[data-explorer-toggle]' : railOpener.current ? '.activity-rail [aria-current=page]' : '[data-nav-toggle]'
         setDrawer(undefined)
-        requestAnimationFrame(()=>document.querySelector<HTMLElement>(drawer==='navigation' ? '[data-nav-toggle]' : '[data-explorer-toggle]')?.focus())
+        requestAnimationFrame(()=>document.querySelector<HTMLElement>(trigger)?.focus())
       }
     }
     window.addEventListener('keydown', dismiss)
@@ -155,10 +157,35 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const strip=scopeId ? strips[scopeId] : undefined
   const switchActivity=useActivitySwitch(scopeId,!!strip)
   const layout=strip && layoutFor(strip)
-  const sideBySide=layout?.split?.axis==='columns'||(layout?.groups.length??0)>2
-  const explorerCollapsed=availableWidth-railWidth-panelWidth-explorerWidth-2*panelGap<(sideBySide?880:480)
+  const workspace=!!activity && !activityFormVisible && !managing && (view==='activities'||view==='archive')
+  const size=usePaneSize(workspace ? layout : undefined,windowWidth)
+  const required=workspace ? size.required : 480
+  const navCollapsed=availableWidth-railWidth-sideWidth-panelGap<required
+  const panelWidth=navPinned || navCollapsed ? sideWidth : 0
+  const center=availableWidth-railWidth-panelGap-(navCollapsed?0:panelWidth)
+  // Shrinking navigation must give space to the chats, even when the explorer
+  // would now fit. Reconsider docking on a new window/layout or explicit open.
+  const [heldMinimum,setHeldMinimum]=useState<number>()
+  const holdExplorer=heldMinimum===required && workspace && navPinned && explorerPinned
+  const explorerFits=(!navPinned || !navCollapsed) && center-explorerWidth-panelGap>=required
+  const explorerCollapsed=!explorerFits || holdExplorer
+  const dockedExplorer=workspace && explorerPinned && !explorerCollapsed
+  const frameWidth=center-(dockedExplorer ? explorerWidth+panelGap : 0)
+  const spare=Math.max(0,frameWidth-required)
+  function resizeNavigation(width:number){
+    if(width===sideWidth)return
+    if(workspace && explorerPinned && explorerCollapsed)setHeldMinimum(required)
+    setSideWidth(width)
+  }
   useEffect(()=>{
-    const resize=()=>setWindowWidth(window.innerWidth)
+    if(!holdExplorer)setHeldMinimum(undefined)
+  },[holdExplorer])
+  const onWindowResize=useEffectEvent(()=>{
+    if(window.innerWidth>windowWidth)setHeldMinimum(undefined)
+    setWindowWidth(window.innerWidth)
+  })
+  useEffect(()=>{
+    const resize=()=>onWindowResize()
     window.addEventListener('resize',resize)
     resize()
     return ()=>window.removeEventListener('resize',resize)
@@ -405,7 +432,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   ]
   const archiveEmpty = view==='archive' && !activity?.archived
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
-  const exploring = !!activity && !activityFormVisible && browsing
+  const exploring = workspace
   const explorerVisible = exploring && (explorerCollapsed ? drawer === 'explorer' : explorerPinned)
   const showChat = !activityFormVisible && browsing && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
@@ -431,10 +458,23 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       }
     }
   }
-  const navigationPanel={id:'navigation-panel',expanded:navCollapsed ? drawer==='navigation' : navPinned,toggle:toggleNavigation}
+  const navigationPanel={id:'navigation-panel',expanded:navCollapsed ? drawer==='navigation' : navPinned,toggle:()=>{
+    if(navCollapsed && drawer!=='navigation')railOpener.current=true
+    toggleNavigation()
+  }}
+  function openRailSection(open:()=>void) {
+    open()
+    if(navCollapsed){
+      railOpener.current=true
+      setDrawer('navigation')
+    }else setNavPinned(true)
+  }
   function toggleExplorer(moveFocus = true) {
     const hiding=explorerVisible
-    if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
+    if (holdExplorer && explorerFits){
+      setHeldMinimum(undefined)
+      setDrawer(undefined)
+    } else if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
     // Keep focus in the editor or composer when a shortcut changes the layout.
     if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '[data-explorer-toggle]' : '#workspace-explorer .explorer-tab[aria-selected=true]')?.focus())
@@ -529,12 +569,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     <WindowTitleBar navigationVisible={navigationPanel.expanded}
       toggleNavigation={toggleNavigation} explorerVisible={explorerVisible} toggleExplorer={exploring ? ()=>toggleExplorer() : undefined}/>
     <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
-    <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
+    <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'&&!navCollapsed} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
         {rail.map(item=><RailAction key={item.id} label={item.label} icon={item.icon} current={view===item.id}
-          panel={navigationPanel} disabled={item.disabled} badge={item.badge} onClick={()=>{setNavPinned(true);item.open()}}/>)}
+          panel={navigationPanel} disabled={item.disabled} badge={item.badge} onClick={()=>openRailSection(item.open)}/>)}
       </nav>
-      <div id={navigationPanel.id} className="sidebar-panel" hidden={!panelWidth}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
+      <div id={navigationPanel.id} className="sidebar-panel" hidden={!navigationPanel.expanded}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
@@ -553,7 +593,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         </section>}
       </div></nav></div>
     </aside>
-    {navPinned && <SidebarResizer width={sideWidth} resize={setSideWidth}/>}
+    {navPinned && <SidebarResizer width={sideWidth} available={sideWidth+spare} resize={resizeNavigation}/>}
     <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {(!settingsView||settingsPage==='sessions')&&environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
@@ -576,6 +616,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
       </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
+        frameWidth={frameWidth} minimum={size.minimum} allowSplit={size.allowSplit}
         sessions={visibleSessions} editable={!!scopeConnected&&!activity.archived} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
         saved={file=>void savedUntitled(file,true)}
         save={()=>{
@@ -599,7 +640,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
         observing={explorerVisible} revealedProject={revealedProject?.scope===scopeId?revealedProject:undefined} onProject={id=>{setProjectId(id);openProjects()}} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
-    {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
+    {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} available={explorerWidth+spare} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
   </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
     {guideOpen&&<FirstUseGuide defaults={defaults} agents={agents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}

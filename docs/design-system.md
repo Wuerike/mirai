@@ -22,7 +22,7 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 | [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
 | [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
 | [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
-| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
+| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. Em janelas estreitas, o trilho de 48 px permanece visível. Cada ícone abre a seção em um painel flutuante sobre o conteúdo, sem deslocar as abas. Escape fecha o painel e devolve o foco ao acionador. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
 | [Dialog e ConfirmDialog](../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
 | [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
 | [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
@@ -124,10 +124,108 @@ Tab disponível dentro do formulário.
 
 ## Histórico, respostas e abas
 
-No Electron, reduza a janela até 700 × 480 px e divida a área em duas
-colunas. A faixa de abas fica logo abaixo da barra de título, mesmo com a
-navegação recolhida. Arraste o divisor ou use Home, End e as setas. Cada
-painel pode encolher até 180 px quando há espaço para os dois.
+### Redimensionamento da área de trabalho
+
+**O gesto define o que pode mudar.** Arrastar um divisor redistribui a
+largura entre os componentes visíveis. Redimensionar a janela pode mudar
+quais componentes ficam visíveis. Fechar ou abrir um painel é uma escolha
+explícita. A barra de ícones permanece acessível nos três casos.
+
+#### Orçamento horizontal
+
+As medidas abaixo usam pixels CSS. As larguras salvas das laterais excluem
+a barra de ícones. O mínimo da conversa exclui as bordas.
+
+| Região | Medida |
+| --- | --- |
+| Margens externas | 4 px de cada lado |
+| Barra de ícones | 48 px, sempre visível |
+| Navegação esquerda | 220 a 560 px, inicialmente 400 px |
+| Espaço entre navegação e área central | 4 px, inclusive com a navegação recolhida |
+| Uma coluna | 438 px úteis e duas bordas de 1 px, total de 440 px |
+| Duas colunas | 440 + 4 + 440 = 884 px |
+| Explorador direito | 240 a 560 px, inicialmente 300 px, mais 4 px de separação quando fixo |
+
+A janela mínima de 500 × 480 px deixa 440 px para uma coluna, 438 px
+úteis para a conversa e 414 px para o compositor. Duas colunas exigem
+944 px de janela com as duas laterais recolhidas. Em grupos empilhados,
+[usePaneSize](../apps/ui/src/tabs/paneSize.ts) também reserva em cada
+coluna a largura medida da barra externa de rolagem. Com uma barra de
+10 px, por exemplo, o limite passa a 964 px. Esses valores se aplicam à
+área de sessões. Outras telas, como Preferências, têm sua própria reserva.
+
+#### Quando o usuário move um divisor
+
+1. Reserve o trilho, as margens e os espaços entre os painéis visíveis.
+   Preserve a largura da lateral oposta e a quantidade de grupos.
+2. A lateral em uso pode crescer pela folga entre a largura central atual
+   e o mínimo central, até seu teto de 560 px. O divisor para no limite.
+   Mover o ponteiro de volta, ainda pressionado, permite reduzir a lateral.
+3. Ao estreitar uma lateral, entregue toda a folga ao centro. Se o
+   explorador estava recolhido por falta de espaço, ele permanece recolhido
+   ao soltar o mouse e ao estreitar mais a janela. O usuário pode reabri-lo
+   pelo comando do explorador. Ampliar a janela ou mudar o número de
+   colunas também reavalia o espaço disponível.
+4. Para ampliar uma lateral além desse limite, o usuário pode fechar a
+   outra lateral ou reunir grupos e voltar a arrastar. Ocultar um painel
+   libera o espaço sem aumentar sozinho o painel que estava em uso.
+
+Os [divisores laterais](../apps/ui/src/SidebarResizer.tsx) aceitam setas
+horizontais em passos de 16 px. Home move o divisor para a esquerda e End
+para a direita. Assim, Home amplia o explorador e reduz a navegação.
+Duplo clique solicita a largura inicial. Todos os caminhos respeitam o
+mesmo limite, inclusive quando o valor inicial já não cabe. O foco de
+teclado permanece no divisor. O máximo anunciado por `aria-valuemax`
+corresponde ao máximo que o usuário consegue atingir naquele momento.
+
+O [divisor central](../apps/ui/src/tabs/PaneDivider.tsx) redistribui
+somente a área dos grupos. Uma proporção de 60/40 pode aparecer como
+50/50 no mínimo. Arrastar ou pressionar uma seta sem deslocamento visível
+preserva a proporção anterior. Um movimento efetivo grava a nova escolha.
+Duplo clique no centro pede explicitamente uma divisão igual.
+
+#### Quando a largura da janela muda
+
+Com duas colunas simples, laterais nas larguras iniciais e ambas
+habilitadas, os pontos de transição são os seguintes.
+
+| Janela | Navegação | Área central | Explorador |
+| --- | --- | --- | --- |
+| A partir de 1.648 px | Fixa | Duas colunas | Fixo |
+| 1.344 a 1.647 px | Fixa | Duas colunas | Recolhido |
+| 944 a 1.343 px | Recolhida | Duas colunas | Recolhido |
+| 500 a 943 px | Recolhida | Faixa única de abas | Recolhido |
+
+Ao compactar, recolha primeiro o explorador, depois a navegação e por fim
+reúna as abas. Ao ampliar, restaure primeiro a divisão, depois a navegação
+e por fim o explorador. Calcule os limites a partir das larguras escolhidas.
+Um painel fechado manualmente fica fora dessa conta e continua fechado
+ao ampliar a janela. Por exemplo, sem a navegação, duas colunas e um
+explorador de 300 px cabem em 1.248 px. Um painel aberto temporariamente
+sobre o conteúdo não consome largura da conversa.
+
+A faixa única mantém em evidência a aba selecionada. Selecionar outra
+aba atualiza seu grupo de origem. Ao recuperar espaço, restaure os grupos,
+as abas e as proporções sem substituir as preferências pelos valores
+temporários da janela compacta.
+
+#### Como verificar o contrato
+
+- Em [Ações → Redimensionamento](../apps/ui/src/ui/Actions.stories.tsx),
+  pressione Home no divisor direito. O explorador para em 332 px. A
+  conversa fica com 438 px úteis. A seta para a direita no divisor
+  esquerdo mantém a navegação em 400 px.
+- No Electron, abra duas sessões lado a lado em 1.680 px. Amplie a direita
+  de 300 para 332 px e tente mais 1 px. Ambos os chats continuam com
+  438 px. Inverta o arraste e confirme que a lateral acompanha o ponteiro.
+- Com as larguras iniciais, reduza a janela para 1.600 px e estreite a
+  esquerda de 400 para 340 px. Cada chat passa de 566 para 596 px. Reabra
+  o explorador manualmente e confira os 444 px de cada chat.
+- Configure uma proporção desigual. Passe por 944, 943 e 500 px e volte
+  à largura original. Confira a seleção, a proporção e o foco. Repita com
+  uma lateral fechada manualmente e em alto contraste.
+
+### Conversa e histórico
 
 - Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), cada mensagem tem um balão ajustado ao texto. As enviadas ficam à direita sobre `--chat-user-bg`. As respostas e mensagens de outras sessões ficam à esquerda sobre `--raised`, com o autor dentro do balão. Código em bloco, tabelas, diagramas e fórmulas em destaque podem usar toda a largura da coluna. A rolagem horizontal fica no conteúdo largo. Ferramentas e avisos mantêm linhas próprias.
 - A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.

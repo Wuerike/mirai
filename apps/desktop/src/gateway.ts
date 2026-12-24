@@ -6,7 +6,7 @@ import type { LineClient } from '../../service/src/client'
 export interface Environment { id: string; connect: () => Promise<LineClient>; reveal?: (path:string) => Promise<void> }
 
 export function windowOptions(preload: string, locale:Locale='en', defaultLocale:Locale=locale) {
-  return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
+  return { width: 1280, height: 840, minWidth: 500, minHeight: 480,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' as const : 'hidden' as const,
     titleBarOverlay: { height: 32 },
     webPreferences: { preload, additionalArguments:['--mirai-locale='+locale,'--mirai-default-locale='+defaultLocale], sandbox: true, contextIsolation: true, nodeIntegration: false } }
