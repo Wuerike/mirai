@@ -92,15 +92,15 @@ function accept(doc:Doc,text:string,opening=false){
 let submitted:string|undefined
 let revision=0
 let refreshRevision=0
-// Rewrite only legacy string identifiers. Keep comments, unrelated settings and explicit null.
+// Seti is built in. Remove the old icon preference, including explicit null.
 async function migrateThemes(text:string){
  const values=readConfig(text,false) as Settings
- const color=values['workbench.colorTheme'],icons=values['workbench.iconTheme']
+ const color=values['workbench.colorTheme']
  let next=text
  if(typeof color==='string'&&!isOfficialTheme(color)){
   next=editConfig(next,['workbench.colorTheme'],previousPreset())
  }
- if(typeof icons==='string'&&icons!=='vs-seti')next=editConfig(next,['workbench.iconTheme'],'vs-seti')
+ if(Object.hasOwn(values,'workbench.iconTheme'))next=editConfig(next,['workbench.iconTheme'],undefined)
  if(next===text)return text
  const result=await window.mirai?.savePreferenceFile?.('settings',text,next)
  return result?.text??next

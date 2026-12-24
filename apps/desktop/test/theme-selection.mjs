@@ -6,11 +6,12 @@ import {buildFixtures,desktop,waitFor} from './harness.mjs'
 
 before(buildFixtures)
 
-for(const [name,settings,history,preset,icons] of [
- ['new',{},null,'dark','vs-seti'],
- ['official',{'workbench.colorTheme':'amora-light','workbench.iconTheme':null},'dark','amora-light','none'],
- ['external',{'workbench.colorTheme':'Ocean','workbench.iconTheme':'Ocean Icons'},'light','light','vs-seti'],
- ['unknown',{'workbench.colorTheme':'Ocean'},'unsupported','dark','vs-seti'],
+for(const [name,settings,history,preset] of [
+ ['new',{},null,'dark'],
+ ['official',{'workbench.colorTheme':'amora-light','workbench.iconTheme':null},'dark','amora-light'],
+ ['seti',{'workbench.colorTheme':'dark','workbench.iconTheme':'vs-seti'},null,'dark'],
+ ['external',{'workbench.colorTheme':'Ocean','workbench.iconTheme':'Ocean Icons'},'light','light'],
+ ['unknown',{'workbench.colorTheme':'Ocean'},'unsupported','dark'],
 ]){
  test('Theme migration '+name,async t=>{
   const page=await desktop(t)
@@ -28,11 +29,10 @@ for(const [name,settings,history,preset,icons] of [
    await waitFor(page,()=>document.querySelector('.rail-settings'))
    await page.eval(()=>document.querySelector('.rail-settings').click())
    await page.eval(()=>document.querySelector('[data-settings-page=appearance]').click())
-   await waitFor(page,()=>document.querySelector('[data-preference=iconTheme]'))
+   await waitFor(page,()=>document.querySelector('[data-preference=theme]'))
    assert.deepEqual(await page.eval(()=>[document.documentElement.dataset.theme,
-    document.querySelector('[data-preference=iconTheme]').value,
-    document.querySelectorAll('[data-choice=theme] [role=option]').length,
-    !!document.querySelector('[data-missing],[data-import-theme]')]),[preset,icons,9,false])
+    document.querySelectorAll('select[data-preference=theme] option').length,
+    !!document.querySelector('[data-preference=iconTheme],[data-missing],[data-import-theme]')]),[preset,9,false])
    if(name==='new')assert.ok(await page.eval(async()=>(await document.fonts.load('24px MiraiFileIcons')).some(face=>face.status==='loaded')))
    else{
     const disk=JSON.parse(await readFile(path,'utf8'))
@@ -42,7 +42,7 @@ for(const [name,settings,history,preset,icons] of [
     assert.equal(disk['extension.custom'],true)
     assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--accent')),'#112233')
     if(name==='external')assert.equal(await readFile(original,'utf8'),'legacy cache must remain untouched')
-    if(Object.hasOwn(settings,'workbench.iconTheme'))assert.equal(disk['workbench.iconTheme'],icons==='none'?null:icons)
+    assert.ok(!Object.hasOwn(disk,'workbench.iconTheme'))
    }
   }
  })

@@ -20,9 +20,9 @@ const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'terminal.integrated.fontFamily':'fontShell',
   'terminal.integrated.fontSize':'sizeShell',
 }
-export function Property({name,value}:{name:PreferenceKey,value:unknown}){
+function Property({name,value}:{name:PreferenceKey,value:unknown}){
  const autosave=useProfile().autosaves.preferences
- const formatted=typeof value==='object'?JSON.stringify(value):String(value)
+ const formatted=String(value)
  const [draft,setDraft]=useState(formatted)
  useEffect(()=>setDraft(formatted),[formatted])
  const locale=useLocale()
@@ -32,7 +32,7 @@ export function Property({name,value}:{name:PreferenceKey,value:unknown}){
  const [err,setErr]=useState('')
  function apply(){
   try{
-   const input=typeof value==='number'?Number(draft):name==='workbench.colorCustomizations'?JSON.parse(draft):draft
+   const input=typeof value==='number'?Number(draft):draft
    if(invalidSetting({[name]:input})){setErr(t('fontSizeInvalid',title));return}
    setErr('')
    void updateSettings({[name]:input})

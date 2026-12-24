@@ -1,7 +1,7 @@
 import {tabKey, type WorkspaceTab} from '@mirai/contracts'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
 import {useState} from 'react'
-import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, SearchChoice} from './index'
+import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
@@ -18,11 +18,14 @@ export function Preferencias(){
   const rows=[t('theme'),en?'Font size':'Tamanho da fonte']
   const [grouped,setGrouped]=useState('a1')
   const show=(i:number)=>rows[i].toLowerCase().includes(filter.toLowerCase())
-  return <Page className="settings-detail" title={en?'Preferences':'Preferências'}>
+  return <div style={{display:'flex',flexDirection:'column',maxHeight:'min(70vh, 440px)'}}>
+   <Page className="settings-detail" title={en?'Preferences':'Preferências'}>
     <Input type="search" value={filter} aria-label={en?'Filter preferences':'Filtrar preferências'} placeholder={en?'Filter preferences':'Filtrar preferências'} onChange={e=>search(e.target.value)}/>
     {show(0)||show(1)?<SettingsGroup title={en?'Appearance':'Aparência'}>
-      {show(0)&&<SettingsRow title={rows[0]} description={en?'Palette for the workspace and editor.':'Paleta da área de trabalho e do editor.'}>
-        <SearchChoice label={rows[0]} options={Object.entries(presets).map(([value,key])=>({value,label:t(key)}))} value={preset} change={select}/>
+      {show(0)&&<SettingsRow id="workbench.colorTheme" title={rows[0]} description={en?'Palette for the workspace and editor.':'Paleta da área de trabalho e do editor.'}>
+        <Select id="workbench.colorTheme" data-preference="theme" value={preset} onChange={event=>select(event.target.value)}>
+          {Object.entries(presets).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}
+        </Select>
       </SettingsRow>}
       {show(0)&&<SettingsRow title={en?'Grouped choices':'Escolhas agrupadas'}>
         <SearchChoice label={en?'Grouped choices':'Escolhas agrupadas'} value={grouped} options={[
@@ -34,7 +37,8 @@ export function Preferencias(){
         <Input id="font" type="number" aria-invalid={invalid} aria-describedby={invalid?'font-error':undefined} value={font} onChange={e=>setFont(e.target.value)}/>
       </SettingsRow>}
     </SettingsGroup>:<EmptyState level={2} title={en?'No results':'Nenhum resultado'}/>}
-  </Page>
+   </Page>
+  </div>
 }
 
 /** O histórico ocupa o espaço acima do compositor, sem uma faixa de custo da sessão. */

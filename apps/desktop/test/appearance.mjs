@@ -11,9 +11,6 @@ export async function appearance(page) {
   await page.eval(()=>document.querySelector('.rail-settings').click())
   await page.eval(()=>document.querySelector('[data-settings-page="appearance"]').click())
 }
-const choose=(page,value)=>page.eval(value=>{
-  document.querySelector('[data-choice=theme] [value="'+value+'"][role=option]').click()
-},value)
 const color=(page,key,value)=>page.eval((key,value)=>{
   const input=document.querySelector('[data-color="'+key+'"]')
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value)
@@ -24,15 +21,15 @@ const color=(page,key,value)=>page.eval((key,value)=>{
 const portugueseThemes=['Escuro','Claro','Alto contraste','Amora clara','Amora escura','Pétala clara','Pétala escura','Pitaya clara','Pitaya escura']
 const englishThemes=['Dark','Light','High contrast','Amora Light','Amora Dark','Pétala Light','Pétala Dark','Pitaya Light','Pitaya Dark']
 export const themeIds=['dark','light','contrast','amora-light','amora-dark','petala-light','petala-dark','pitaya-light','pitaya-dark']
-const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('[data-choice=theme] [role=option]')].map(o=>o.textContent))
+const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('select[data-preference=theme] option')].map(o=>o.textContent))
 
 export async function selectTheme(page,id){
-  await waitFor(page,()=>document.querySelector('[data-preference=theme]'))
-  await page.eval(()=>document.querySelector('[data-preference=theme]').click())
-  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
-  await page.chord('Home')
-  for(let index=0;index<themeIds.indexOf(id);index++)await page.chord('ArrowDown')
-  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('select[data-preference=theme]'))
+  await page.eval(id=>{
+    const select=document.querySelector('select[data-preference=theme]')
+    select.value=id
+    select.dispatchEvent(new Event('change',{bubbles:true}))
+  },id)
   await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
 }
 
@@ -376,6 +373,23 @@ test('PACK-077 Cópia de seleção com menção não duplica texto',async t=>{
   assert.equal(await page.clipboardText(),'Ler @relatorio.md ')
 })
 
+test('Aparência mantém Seti mesmo se o arquivo de preferências tentar ocultar os ícones',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await writeFile(join(page.dir,'electron','settings.json'),JSON.stringify({'workbench.iconTheme':null,'workbench.colorTheme':'light'}))
+  await waitFor(page,()=>document.documentElement.dataset.theme==='light')
+  await seedProjects(page,['Api'])
+  await waitFor(page,()=>document.querySelector('[data-explorer-toggle], .explorer:not([hidden])'))
+  await page.eval(()=>document.querySelector('[data-explorer-toggle]')?.click())
+  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
+  await expandProject(page,'Api')
+  await waitFor(page,()=>document.querySelector('.tree-row .tree-name'))
+  assert.ok(await page.eval(()=>{
+    const icon=document.querySelector('.tree-row .file-theme-icon')
+    return icon?.getClientRects().length&&getComputedStyle(icon).fontFamily==='MiraiFileIcons'
+  }))
+})
+
 test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
   const page=await desktop(t)
   await appearance(page)
@@ -394,7 +408,7 @@ test('PACK-085 Seis novas escolhas persistem no reinício',async t=>{
     await page.restart()
     await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
     await appearance(page)
-    assert.equal(await page.eval(()=>document.querySelector('[data-choice=theme] [aria-selected=true]').textContent),portugueseThemes[themeIds.indexOf(id)])
+    assert.equal(await page.eval(()=>document.querySelector('select[data-preference=theme] option:checked').textContent),portugueseThemes[themeIds.indexOf(id)])
     await page.eval(()=>document.querySelector('.rail-settings').click())
   }
 })
@@ -405,7 +419,7 @@ test('THEME-01 aparência oferece os nove temas especificados',async t=>{
   assert.deepEqual(await themeOptions(page),englishThemes)
   const backgrounds=[]
   for(const preset of ['dark','light','contrast']){
-    await choose(page,preset)
+    await selectTheme(page,preset)
     backgrounds.push(await page.eval(()=>getComputedStyle(document.documentElement).backgroundColor))
   }
   assert.equal(new Set(backgrounds).size,3)
@@ -419,7 +433,7 @@ test('THEME-02 tema e ajustes persistem na interface editor diff e terminal',asy
   git(path,'mv','velho.txt','renomeado.txt')
   writeFileSync(join(path,'novo.txt'),'novo\n')
   await appearance(page)
-  await choose(page,'light')
+  await selectTheme(page,'light')
   for(const [slot,value] of Object.entries({background:'#182c43',text:'#f1f4ff',accent:'#fedcba',modified:'#de43a9',added:'#23c456',deleted:'#dc2345',renamed:'#d3bdec',untracked:'#93dae2',conflict:'#efb474'}))
     await color(page,slot,value)
   await page.restart()

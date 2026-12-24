@@ -20,7 +20,7 @@ export function modifiedPreference(key:string,values=profile().values){
 }
 export function preferenceKeys(category?:string){
  return Object.entries(preferenceCatalog).flatMap(([key,definition])=>{
-  if(key===presentationKey||category&&definition.category!==category)return []
+  if(key===presentationKey||category&&(definition.category!==category||definition.group==='internal'))return []
   return key==='mirai.colors'?Object.keys(slots).map(slot=>prefix+slot):[key]
  })
 }

@@ -1,7 +1,7 @@
 import './socket.mjs'
 import {readShortcutSources,shortcuts as openShortcutSettings} from './shortcuts.mjs'
 import {expectedShortcuts,inventoryId} from './shortcut-inventory.mjs'
-import './appearance.mjs'
+import {selectTheme} from './appearance.mjs'
 import {expandProject,git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
@@ -4133,11 +4133,7 @@ async function settingsScreen(page,id) {
 }
 async function reviewTheme(page,theme) {
   await settingsScreen(page,'appearance')
-  await waitFor(page,theme=>document.querySelector('[data-choice=theme] [value="'+theme+'"][role=option]'),theme)
-  await page.eval(theme=>{
-    document.querySelector('[data-choice=theme] [value="'+theme+'"][role=option]').click()
-  },theme)
-  await waitFor(page,theme=>document.documentElement.dataset.theme===theme,theme)
+  await selectTheme(page,theme)
 }
 
 // Composite the computed colors over the real ancestor backgrounds before comparing sRGB luminances.
@@ -7427,6 +7423,7 @@ test('settings defaults are separate, complete and read-only',async t=>{
    assert.equal(values['editor.fontSize'],13)
    assert.equal(values['editor.wordWrap'],'on')
    assert.equal(values['workbench.colorTheme'],'dark')
+   assert.ok(!Object.hasOwn(values,'workbench.iconTheme'))
    assert.equal(values['mirai.sessions.archiveDays'],15)
   }else{
    for(const scope of ['app','markdown','monaco','native'])assert.ok(values.some(row=>row.scope===scope&&row.key&&row.command),scope)
@@ -7475,6 +7472,47 @@ test('Feedback de salvamento automático mostra espera, falha e nova tentativa',
  await evidence(page,'autosave-success')
 })
 
+test('SET layout mantém cabeçalho e conteúdo alinhados ao trocar de seção',async t=>{
+ const page=await desktop(t,'scripted',{updates:true})
+ await waitFor(page,()=>document.querySelector('.rail-settings'))
+ await themeClick(page,'.rail-settings')
+ await waitFor(page,()=>document.querySelector('[data-settings-page=preferences]'))
+ const sections=await page.eval(()=>[...document.querySelectorAll('[data-settings-page]')].map(el=>el.dataset.settingsPage))
+ for(const [width,height] of [[1600,760],[960,640],[700,480]]){
+  await page.resize([width,height])
+  await waitFor(page,width=>Math.abs(innerWidth-width)<5&&document.querySelector('.shell').hasAttribute('data-nav-collapsed')===(width===700),width)
+  let reference
+  for(const section of sections){
+   await settingsScreen(page,section)
+   await waitFor(page,id=>document.querySelector(`[data-settings-page="${id}"][aria-current=page]`),section)
+   if(section==='updates')await waitFor(page,()=>document.querySelector('[data-update-check]'))
+   const layout=await page.eval(async()=>{
+    await document.fonts.ready
+    const main=document.querySelector('main'),panel=main.getBoundingClientRect()
+    const detail=main.querySelector('.settings-detail')
+    const box=s=>detail.querySelector(s).getBoundingClientRect()
+    const header=box('.page-header'),title=box('.page-title h1')
+    const aligned=[...detail.querySelectorAll('.page-header + *, .settings-card')].every(el=>{
+     if(!el.getClientRects().length)return true
+     const rect=el.getBoundingClientRect()
+     return Math.abs(rect.left-header.left)<1&&Math.abs(rect.right-header.right)<1
+    })
+    return {
+     aligned,centered:Math.abs(header.left-panel.left-(panel.right-header.right))<1,
+     overflow:detail.scrollWidth>detail.clientWidth||main.scrollWidth>main.clientWidth,
+     geometry:{left:title.left,top:title.top-panel.top,width:header.width,height:title.height,row:box('.page-title').height},
+    }
+   })
+   const context=section+' · '+width
+   assert.ok(layout.centered&&layout.aligned&&!layout.overflow,context)
+   assert.ok(layout.geometry.width<=768&&layout.geometry.top>0,context)
+   reference??=layout.geometry
+   assert.deepEqual(layout.geometry,reference,context)
+   await page.eval(()=>{document.querySelector('.settings-detail').scrollTop=160})
+  }
+ }
+})
+
 test('SET layout cards focus and narrow window',async t=>{
  const page=await settingsPage(t)
  assert.equal(await page.eval(()=>document.querySelectorAll('.settings-group .settings-card').length),2)
@@ -7513,10 +7551,18 @@ test('SET layout cards focus and narrow window',async t=>{
 test('SET-APPEARANCE cards keep theme and color controls',async t=>{
  const page=await settingsPage(t)
  await themeClick(page,'[data-settings-page=appearance]')
- await waitFor(page,()=>document.querySelector('[data-choice=theme]'))
- assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="workbench.colorTheme"] .choice-trigger')))
+ await waitFor(page,()=>document.querySelector('select[data-preference=theme]'))
+ assert.ok(await page.eval(()=>document.querySelector('select[data-preference=theme]').labels[0]?.textContent==='Tema'))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="mirai.colors.accent"] input[type=color]')))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-settings-group=colors] .settings-card')))
+ assert.equal(await page.eval(()=>document.querySelectorAll('[data-setting-key="workbench.iconTheme"], [data-setting-key="workbench.colorCustomizations"]').length),0)
+ assert.equal(await page.eval(()=>document.querySelectorAll('[data-settings-group=theme] input').length),0)
+ await clickCenter(page,'select[data-preference=theme]')
+ await waitFor(page,()=>document.querySelector('select[data-preference=theme]:open'))
+ await page.chord('ArrowDown')
+ await page.key('Enter')
+ await waitFor(page,()=>document.documentElement.dataset.theme==='light')
+ assert.ok(await page.eval(()=>document.activeElement.matches('select[data-preference=theme]')))
 })
 test('SET-SESSION-ROWS render shared preference controls',async t=>{
  const page=await settingsPage(t)
@@ -7610,8 +7656,7 @@ test('SET scoped and global reset with rollback',async t=>{
  await setControl(page,'terminal.integrated.fontSize','19')
  await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='19')
  await themeClick(page,'[data-settings-page=appearance]')
- await themeClick(page,'[data-choice=theme] [value="light"]')
- await waitFor(page,()=>document.documentElement.dataset.theme==='light')
+ await selectTheme(page,'light')
  await themeClick(page,'[data-settings-page=advanced]')
  await themeClick(page,'[data-reset-scope=global]')
  await waitFor(page,()=>document.querySelector('dialog[open] [data-reset-count]'))
@@ -9875,25 +9920,20 @@ test('NATURAL-UI ferramentas de comunicação exibem nomes sem identificadores i
   assert.ok(!expanded.includes(id)&&!expanded.includes(operationId))
 })
 
-test('UI-REVIEW tema mantém navegação por teclado sob o ponteiro parado e Tab fecha menu bloqueado',async t=>{
+test('UI-REVIEW tema mantém seleção ao cancelar com Escape e Tab fecha menu bloqueado',async t=>{
   const page=await desktop(t)
   await page.resize([1200,800])
   await waitFor(page,()=>document.querySelector('.rail-settings'))
   await themeClick(page,'.rail-settings')
   await waitFor(page,()=>document.querySelector('[data-settings-page=appearance]'))
   await themeClick(page,'[data-settings-page=appearance]')
-  await waitFor(page,()=>document.querySelector('[data-choice=theme] .choice-trigger'))
-  await themeClick(page,'[data-choice=theme] .choice-trigger')
-  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
-  const point=await page.eval(()=>{
-    const r=document.querySelector('[data-choice=theme] [role=option][value=light]').getBoundingClientRect()
-    return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]
-  })
-  await page.moveAt(...point)
+  await waitFor(page,()=>document.querySelector('select[data-preference=theme]'))
+  await clickCenter(page,'select[data-preference=theme]')
+  await waitFor(page,()=>document.querySelector('select[data-preference=theme]:open'))
   await page.chord('End')
-  await page.chord('Home')
-  await waitFor(page,()=>document.querySelector('[data-choice=theme] [data-active]')?.value==='dark')
   await page.key('Escape')
+  await waitFor(page,()=>document.activeElement.matches('select[data-preference=theme]:not(:open)'))
+  assert.equal(await page.eval(()=>document.activeElement.value),'dark')
   await clickCenter(page,'.settings-page-menu button')
   await waitFor(page,()=>document.querySelector('.menu:popover-open button:disabled'))
   await page.chord('Tab')

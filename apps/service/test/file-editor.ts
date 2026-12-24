@@ -558,6 +558,8 @@ test('profile merges independent inserted rules and preserves comments',async t=
 import {findPreferences} from '../../../packages/contracts/src/catalog'
 test('preference search by key and localized title',()=>{
  assert.deepEqual(findPreferences('EDITOR.FONTSIZE'),['editor.fontSize'])
+ assert.deepEqual(findPreferences('workbench.iconTheme'),[])
+ assert.deepEqual(findPreferences('workbench.colorCustomizations'),[])
  assert.ok(findPreferences('tamanho da fonte').includes('terminal.integrated.fontSize'))
 })
 test('restore removes only selected override',()=>{

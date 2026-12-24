@@ -169,11 +169,19 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 .preference-transfer input[type=file] { width: 100%; }
 
-/* Settings use the panel width, independent of the two sidebars. */
+/* Each settings page owns its scroll position and centers the same column. */
 .page.settings-detail {
   width: 100%;
-  padding-inline: max(clamp(24px, 4vw, 48px), 50% - 400px);
-  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding-inline: clamp(16px, 3vw, 40px);
+  grid-template-columns: minmax(0, 768px);
+  justify-content: center;
+  gap: var(--space-7);
+}
+.settings-detail .page-title { width: 100%; min-height: var(--h-md); }
+@media (max-height: 540px) {
+  .page.settings-detail { padding-block: var(--space-6); gap: var(--space-6); }
 }
 .settings-detail > .field-group { gap: 16px; min-width: 0; }
 .settings-detail > .field-group > button { justify-self: start; }
@@ -292,7 +300,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 /* Shared Settings surfaces. The content width, rather than the window width,
    determines whether controls sit beside descriptions or below them. */
-.page.settings-detail { scrollbar-gutter:stable both-edges; padding-inline:max(clamp(16px,3vw,40px),50% - 384px); gap:24px; }
 .settings-section,.settings-group { display:grid; min-width:0; gap:12px; }
 .settings-section { gap:24px; }
 .settings-section > h2 { font-size:var(--fs-lg); }
@@ -397,7 +404,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .sidebar-panel nav .settings-filter-trigger.active { background:var(--accent-soft); color:var(--accent); }
 .sidebar-panel nav .settings-filter-trigger.active .icon { color:var(--accent); }
 .settings-page-menu { margin-inline-start:auto; }
-.settings-detail .page-title { width:100%; }
 .settings-result-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .settings-search-results { display:grid; gap:25px; min-width:0; }
 .settings-search-results > section { display:grid; gap:14px; min-width:0; }
@@ -406,10 +412,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-states [data-shortcut-state=conflict] { color:var(--removed); }
 .shortcut-states svg,.setting-state svg { width:13px;height:13px; }
 
-.choice-preview { border-top:1px solid var(--line); padding:8px; }
-.theme-color-preview { display:grid; gap:6px; padding:10px; border-radius:var(--r-md); }
-.theme-icon-preview { display:flex; flex-wrap:wrap; gap:10px; color:var(--text); }
-.theme-icon-preview > span { display:flex; align-items:center; gap:4px; }
 
 .first-use-guide { width:min(640px,calc(100vw - 32px)); max-height:min(88dvh,720px); }
 .first-use-guide .dialog-body { gap:18px; }

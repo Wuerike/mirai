@@ -13,10 +13,10 @@
 
 ## Aparência e atualização do perfil
 
-O Mirai oferece nove paletas próprias, ícones Mirai Seti e a opção de ocultar os ícones de arquivos. A descoberta de temas do VS Code e a importação de pastas e pacotes VSIX foram retiradas.
+O Mirai oferece nove paletas próprias e usa sempre os ícones Mirai Seti, inclusive nos perfis que antes ocultavam os ícones. A descoberta de temas do VS Code e a importação de pastas e pacotes VSIX foram retiradas.
 
-Na primeira abertura, uma escolha externa de cor é substituída pela última paleta oficial válida registrada no perfil. Para temas externos, o histórico pode guardar Claro ou Escuro conforme a luminosidade. Sem histórico válido, o Mirai usa Escuro. Uma escolha externa de ícones passa a Mirai Seti. Quem desativou os ícones continua com essa opção.
+Na primeira abertura, uma escolha externa de cor é substituída pela última paleta oficial válida registrada no perfil. Para temas externos, o histórico pode guardar Claro ou Escuro conforme a luminosidade. Sem histórico válido, o Mirai usa Escuro. A atualização remove a antiga preferência `workbench.iconTheme` de `settings.json`.
 
 As escolhas internas e as personalizações individuais de cor são preservadas na atualização. A conversão altera apenas as preferências de tema incompatíveis em `settings.json`. O aplicativo não apaga pacotes, arquivos originais ou cópias antigas. O esquema SQLite permanece na versão 3.
 
-Em **Configurações → Aparência e idioma**, confira a paleta, os ícones e as cores após a atualização.
+Em **Configurações → Aparência e idioma**, escolha a paleta e ajuste as cores individualmente. O Mirai continua aplicando as cores de `workbench.colorCustomizations` em `settings.json`, mas o campo de edição desse objeto saiu da seção **Cores**.

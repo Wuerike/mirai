@@ -1,12 +1,12 @@
-import {useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {useId,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
 
 export interface Choice {value:string;label:string;group?:string}
 
-export function SearchChoice({label,value,options,disabled,change,preference,placeholder,preview}:{
+export function SearchChoice({label,value,options,disabled,change,preference,placeholder}:{
   label:string;value:string;options:Choice[];disabled?:boolean;change:(value:string)=>void
-  preference?:string;placeholder?:string;preview?:(value:string)=>ReactNode
+  preference?:string;placeholder?:string
 }){
   const id=useId()
   const trigger=useRef<HTMLButtonElement>(null)
@@ -119,22 +119,20 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
         setQuery('')
         move(opening?value:undefined)
       }}>
-      <small>{label}{current&&' · '+current}</small>
       <input role="combobox" ref={field} autoComplete="off" spellCheck={false} aria-label={label}
         aria-autocomplete="list" aria-controls={id+'-options'} aria-expanded={open}
         aria-activedescendant={active>=0?optionId(active):undefined} placeholder={t('filterChoices')} value={query}
         onChange={event=>{setQuery(event.target.value);move(undefined)}} onKeyDown={navigate}/>
-      <small role="status">{matches.length?t('choiceCount',matches.length):t('noChoicesFound')}</small>
-      <div className="choice-options" id={id+'-options'} role="listbox" aria-label={label}>
+      {!matches.length&&<small role="status">{t('noChoicesFound')}</small>}
+      <div className="choice-options" hidden={!matches.length} id={id+'-options'} role="listbox" aria-label={label}>
         {[...groups].map(([group,items])=><fieldset key={group}>
           {group&&<legend>{group}</legend>}
           {items.map(item=><button type="button" key={item.value} id={optionId(index++)} role="option" tabIndex={-1}
             value={item.value} data-theme-id={preference?item.value:undefined}
             aria-selected={value===item.value} data-active={cursor===item.value||undefined}
-            onMouseMove={preview?()=>move(item.value):undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
+            onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
         </fieldset>)}
       </div>
-      {open&&cursor&&preview&&<div data-theme-preview className="choice-preview">{preview(cursor)}</div>}
     </div>
   </div>
 }
