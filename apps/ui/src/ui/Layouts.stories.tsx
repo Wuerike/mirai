@@ -1,4 +1,5 @@
-import {tabKey, type Event, type WorkspaceTab} from '@mirai/contracts'
+import {ComposerAccess} from '../chat/Composer'
+import {tabKey, type AccessMode, type Event, type WorkspaceTab} from '@mirai/contracts'
 import {Timeline} from '../chat/TimelineView'
 import {WindowTitleBar} from '../WindowTitleBar'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
@@ -48,6 +49,7 @@ export function Preferencias(){
 
 /** O histórico ocupa o espaço acima do compositor, sem uma faixa de custo da sessão. */
 export function Conversa(){
+  const [access,setAccess]=useState<AccessMode>('ask-for-approval')
   const en=locale()==='en'
   const [failed,setFailed]=useState(false)
   const [sending,setSending]=useState(false)
@@ -80,7 +82,7 @@ export function Conversa(){
       </Notice>:<EmptyState title={en?'Start a conversation':'Comece a conversa'}/>}/>
     <form className="chat-composer" onSubmit={e=>{e.preventDefault();submit()}}>
       <Textarea readOnly={sending} rows={3} aria-label={prompt} placeholder={prompt} value={draft} onChange={e=>setDraft(e.target.value)}/>
-      <div className="composer-bar"><span>Claude Code</span><Button type="submit" loading={sending} disabled={!draft.trim()} variant="primary">{t('send')}</Button></div>
+      <div className="composer-bar"><span>Claude Code</span><ComposerAccess current={access} disabled={sending} onChange={setAccess}/><Button type="submit" loading={sending} disabled={!draft.trim()} variant="primary">{t('send')}</Button></div>
     </form>
   </div>
 }

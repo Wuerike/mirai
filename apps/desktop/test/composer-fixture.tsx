@@ -154,7 +154,7 @@ function PickerDemo({options}:{options:PickerDemo}){
       <div className="composer-field"><textarea rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"/></div>
       <div className="composer-bar">
         <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
-          button={<><PickerAgentMark provider={displayed.model.provider}/><span>{delivered?'Codex':'Claude Code'}</span><span className="picker-dot">·</span><b>{displayed.model.displayName}</b><span className="picker-dot">·</span>
+          button={<><PickerAgentMark provider={displayed.model.provider}/><span className="picker-provider">{delivered?'Codex':'Claude Code'}</span><span className="picker-dot">·</span><b>{displayed.model.displayName}</b><span className="picker-dot">·</span>
             <span className="picker-trigger-effort">{displayed.effort&&effortLabel(displayed.effort)}</span><Icon name="chevron"/></>} className="composer-chip picker-trigger"
           popupRef={node=>{popup.current=node}} onOpen={()=>{
             const next=recovery.current
@@ -176,7 +176,7 @@ function PickerDemo({options}:{options:PickerDemo}){
           {review&&<PickerHandoffReview origin={confirmed} review={{id:'fixture',selection,resume:false}} mode={mode}
             onBack={back} onMode={setMode} onConfirm={close}/>}</>}
         </MenuButton>
-        <span className="composer-mode"><button type="button" className="composer-chip"><Icon name="shield"/>Padrão<Icon name="chevron"/></button></span>
+        <span className="composer-mode"><button type="button" className="composer-chip"><Icon name="shieldCheck"/><span>Padrão</span><Icon name="chevron"/></button></span>
         <button type="button" className="composer-send" disabled aria-label="Enviar"><Icon name="send"/></button>
       </div>
     </form>

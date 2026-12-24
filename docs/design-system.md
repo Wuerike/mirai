@@ -83,6 +83,14 @@ a busca, o filtro e a escolha continuam ativos. Limpe a busca e filtre por
 OpenCode. Escolha Plain e depois Fast para conferir os estados sem níveis
 e com níveis de esforço.
 
+A barra do [compositor](../apps/ui/src/chat/Composer.tsx) mantém uma linha.
+O modelo pode receber reticências. O nome acessível e o título preservam a seleção.
+À direita ficam acesso, contexto da sessão quando disponível e envio ou interrupção.
+Até 700 px de conversa, a marca substitui o nome do agente quando há modelo.
+Até 555 px o acesso mostra só o escudo com marca de aprovação ou alerta de acesso total.
+Até 415 px o esforço fica disponível no seletor. Confira em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx)
+a troca de acesso e o retorno do foco com Escape.
+
 O menu acompanha as bordas esquerda e direita do compositor, inclusive ao
 redimensionar a conversa. Em conversas com mais de 555 px, a coluna Esforço
 permanece visível e a lista de modelos mantém sua largura. Antes da seleção,

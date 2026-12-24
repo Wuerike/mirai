@@ -43,24 +43,20 @@ function ContextRing({ context }: { context: NonNullable<Session['context']> }) 
 }
 
 /** Selects a mode and shows the access confirmed for the next tool call. */
-function ModePicker({ session, disabled }: { session: Session; disabled: boolean }) {
-  const [error, setError] = useState('')
-  const current = session.nextAccessMode ?? session.accessMode
-  async function apply(accessMode: AccessMode) {
-    setError('')
-    try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
-    catch (err) { setError(errorText(err)) }
-  }
-  return <span className="model-picker composer-mode">
-    <MenuButton label={t('accessMode')} className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
-      buttonLabel={t('currentSessionAccessMode', modeLabels[current])} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
+export function ComposerAccess({ current, disabled, onChange, onOpen }: {
+  current: AccessMode; disabled: boolean; onChange: (mode: AccessMode) => void; onOpen?: () => void
+}) {
+  const label = t('currentSessionAccessMode', modeLabels[current])
+  const shield = (mode: AccessMode) => <Icon name={mode === 'full-access' ? 'shieldAlert' : 'shieldCheck'}/>
+  return <span className="model-picker composer-mode" data-access={current}>
+    <MenuButton label={t('accessMode')} className="composer-chip" placement="above" disabled={disabled} onOpen={onOpen}
+      buttonLabel={label} title={label} button={<>{shield(current)}<span>{modeLabels[current]}</span><Icon name="chevron"/></>}>
       {close => accessModes.map(mode => {
-        return <MenuOption key={mode} selected={mode === current} onClick={() => { close(); if(mode!==current)void apply(mode) }}>
-          <span><strong>{modeLabels[mode]}</strong><small>{t(mode==='full-access' ? 'fullAccessWarning' : 'askForApprovalHint')}</small></span>{mode === current && <Icon name="check"/>}
+        return <MenuOption key={mode} selected={mode === current} onClick={() => { close(); if(mode!==current)onChange(mode) }}>
+          {shield(mode)}<span><strong>{modeLabels[mode]}</strong><small>{t(mode==='full-access' ? 'fullAccessWarning' : 'askForApprovalHint')}</small></span>{mode === current && <Icon name="check"/>}
         </MenuOption>
       })}
     </MenuButton>
-    {error && <span className="composer-error" role="alert">{error}</span>}
   </span>
 }
 
@@ -121,6 +117,11 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     if(next!==draft)saveDraft(next,skills,bullets)
   },[directory,draft,explicitSkills,literalBullets,saveDraft])
   const [error, setError] = useState('')
+  const [accessError, setAccessError] = useState('')
+  async function changeAccess(accessMode: AccessMode) {
+    try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
+    catch (err) { setAccessError(errorText(err)) }
+  }
   const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
@@ -459,9 +460,11 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     {session.running&&stopRequested&&<span role="status" className="composer-status">{t('stopRequested')}</span>}
+    {accessError && <p className="composer-error" role="alert">{accessError}</p>}
     <div className="composer-bar">
       {picker}
-      <ModePicker session={session} disabled={!connected || failed || transferBlocked}/>
+      <ComposerAccess current={session.nextAccessMode ?? session.accessMode}
+        onChange={changeAccess} onOpen={() => setAccessError('')} disabled={!connected || failed || transferBlocked}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}

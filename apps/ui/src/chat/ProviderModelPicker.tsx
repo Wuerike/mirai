@@ -352,16 +352,19 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     element.current?.showPopover()
   }
 
-  const picker=<MenuButton label={t('pickerTitle')} placement="above" role="dialog"
+  const showModel=!codexDefault||actual.model!=='default'
+  const summary=[providerNames[actual.provider],showModel&&confirmed.model.displayName,
+    actual.effort&&effortLabel(actual.effort)].filter(Boolean).join(' · ')
+  const picker=<MenuButton buttonLabel={summary} label={t('pickerTitle')} placement="above" role="dialog"
     menuClassName="model-catalog-menu" className={`composer-chip picker-trigger${initialIssue?' picker-unavailable':''}`} disabled={!canOpen}
-    descriptionId={initialError?issueId:undefined} title={initialError??(transferBlocked?blocked:undefined)}
+    descriptionId={initialError?issueId:undefined} title={initialError??(transferBlocked?blocked:summary)}
     popupRef={popup=>{element.current=popup}} onOpen={openPicker} onClose={closePicker} onEscape={()=>{
       if(!review&&!preparing)return false
       leaveReview()
       focusSearch()
       return true
-    }} button={<>{initialIssue&&<span className="picker-issue-icon"><Icon name="alert"/></span>}<PickerAgentMark provider={actual.provider}/><span>{providerNames[actual.provider]}</span>
-      {(!codexDefault||actual.model!=='default')&&<><span className="picker-dot">·</span><b>{confirmed.model.displayName}</b></>}
+    }} button={<>{initialIssue&&<span className="picker-issue-icon"><Icon name="alert"/></span>}<PickerAgentMark provider={actual.provider}/><span className="picker-provider">{providerNames[actual.provider]}</span>
+      {showModel&&<><span className="picker-dot">·</span><b>{confirmed.model.displayName}</b></>}
       {actual.effort&&<><span className="picker-dot">·</span>
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
     {()=> <>
