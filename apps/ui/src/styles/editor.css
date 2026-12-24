@@ -39,7 +39,7 @@
 .md-document h2 { padding-bottom: .25em; border-bottom: 1px solid var(--line); font-size: 1.5em; }
 .md-document h3 { font-size: 1.25em; }
 .md-document :is(h4, h5, h6) { font-size: 1em; }
-.md-document a { color: var(--accent); text-underline-offset: 2px; cursor: text; }
+.md-document a { color: var(--accent-ink); text-underline-offset: 2px; cursor: text; }
 .md-document strong { color: var(--text); }
 .md-document :is(ul, ol) { padding-inline-start: 1.6em; }
 .md-document li > p { margin: .2em 0; }
@@ -56,7 +56,7 @@
 .md-document .hljs-string, .md-document .hljs-attr { color: var(--syntax-string); }
 .md-document .hljs-number, .md-document .hljs-literal { color: var(--syntax-number); }
 .md-document .hljs-comment { color: var(--syntax-comment); font-style: italic; }
-.md-document .hljs-title, .md-document .hljs-function { color: var(--accent); }
+.md-document .hljs-title, .md-document .hljs-function { color: var(--accent-ink); }
 .md-document img { max-width: 100%; border-radius: var(--r-sm); }
 .md-document img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
 .md-document .tableWrapper { margin: .8em 0; overflow-x: auto; }

@@ -37,8 +37,15 @@ const agentPreferences=Object.fromEntries((Object.keys(providerNames) as Provide
   description:localized(`Nível de raciocínio nas novas sessões de ${providerNames[provider]}.`,`Reasoning level in new ${providerNames[provider]} sessions.`),defaultValue:'default',options:effortLevels}]
 ])) as Record<AgentPreferenceKey,PreferenceDefinition>
 
-export const officialThemes=['dark','light','contrast','amora-light','amora-dark','petala-light','petala-dark','pitaya-light','pitaya-dark'] as const
+export const themeLabels={
+ light:'midoriLight',dark:'midoriDark',
+ 'sumire-light':'sumireLight','sumire-dark':'sumireDark',
+ 'sakura-light':'sakuraLight','sakura-dark':'sakuraDark',
+} as const
+export const defaultTheme='dark' satisfies keyof typeof themeLabels
+export const officialThemes=Object.keys(themeLabels) as (keyof typeof themeLabels)[]
 export const isOfficialTheme=(id:unknown):id is typeof officialThemes[number]=>officialThemes.some(theme=>theme===id)
+export const resolveTheme=(id:unknown)=>isOfficialTheme(id)?id:defaultTheme
 export const preferenceCatalog = {
  ...agentPreferences,
  'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
@@ -48,7 +55,7 @@ export const preferenceCatalog = {
  'editor.minimap.enabled':{category:'preferences',group:'editor',title:localized('Minimapa','Minimap'),description:localized('Exibir visão geral do documento.','Show an overview of the document.'),defaultValue:true},
  'terminal.integrated.fontFamily':{category:'preferences',group:'terminal',title:localized('Fonte do terminal','Terminal font'),description:localized('Família tipográfica usada no terminal.','Font family used by the terminal.'),defaultValue:'monospace'},
  'terminal.integrated.fontSize':{category:'preferences',group:'terminal',title:localized('Tamanho da fonte do terminal','Terminal font size'),description:localized('Tamanho dos caracteres no terminal em pixels.','Terminal character size in pixels.'),defaultValue:13,validate:fontSize},
- 'workbench.colorTheme':{category:'appearance',group:'theme',title:localized('Tema','Color theme'),description:localized('Paleta de cores da interface e do editor.','Color palette for the interface and editor.'),defaultValue:'dark',validate:isOfficialTheme},
+ 'workbench.colorTheme':{category:'appearance',group:'theme',title:localized('Tema','Color theme'),description:localized('Paleta de cores da interface e do editor.','Color palette for the interface and editor.'),defaultValue:defaultTheme},
  'workbench.colorCustomizations':{category:'appearance',group:'internal',title:localized('Personalizações de cores','Color customizations'),description:localized('Sobrescritas das cores compatíveis com VS Code.','Overrides of VS Code compatible colors.'),defaultValue:{}},
  'mirai.colors':{category:'appearance',group:'colors',title:localized('Cores','Colors'),description:localized('Cores personalizadas do Mirai.','Mirai custom colors.'),defaultValue:{},validate:(value:unknown)=>object(value)&&Object.values(value).every(color=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))},
  'mirai.keybindingsPresentation':{category:'preferences',group:'internal',title:localized('Apresentação de atalhos','Shortcut presentation'),description:localized('Ordem, atalho principal e atribuições desativadas.','Order, primary shortcut and disabled assignments.'),defaultValue:{},validate:presentation},

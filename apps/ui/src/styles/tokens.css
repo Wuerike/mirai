@@ -1,7 +1,6 @@
 /*
  * Design tokens. Every color, size and radius in the other style sheets comes from here.
- * The original neutrals lean toward green. The rose presets tint the shell and
- * canvas according to their color studies.
+ * The default pair takes its petrol and pale green from the Mirai mark.
  */
 :root {
   color-scheme: dark;
@@ -20,62 +19,76 @@
   --control-gap: var(--space-4);
   --group-padding: var(--space-5);
 
+  /* Navigation recedes behind the workspace and its controls. */
+  --rail: #0c191e;
+  --side: #111f25;
+  --code: #101e24;
+  --canvas: #1b252a;
+  --field: #1e2e35;
+  --raised: #26353b;
+  --hover: #2b383f;
+  --line: #35474e;
+  --field-line: #788f96;
+  --line-strong: #5f767e;
 
-  /* Surfaces, darkest to lightest */
-  --rail: oklch(0.175 0.006 165);
-  --side: oklch(0.195 0.006 165);
-  --code: oklch(0.2 0.006 165);
+  /* Derived surfaces follow theme and individual color changes. */
+  --panel-header: color-mix(in srgb, var(--navigation) 12%, var(--rail));
+  --explorer-bg: color-mix(in srgb, var(--canvas) 40%, var(--side));
+  --composer-bg: color-mix(in srgb, var(--accent) 3%, var(--raised));
+
+  /* Text */
+  --text: #eef5f5;
+  --text-soft: #d8e5e7;
+  --muted: #b5c8cc;
+  --faint: #9cb2b9;
   --provider-claude: #e9a480;
   --provider-opencode: #9fc7f8;
   --provider-copilot: #c1b2e7;
-  --canvas: oklch(0.215 0.006 165);
-  --field: oklch(0.235 0.007 165);
-  --raised: oklch(0.255 0.008 165);
-  --hover: oklch(0.29 0.009 165);
-  --line: oklch(0.33 0.009 165);
-  --field-line: oklch(0.61 0.01 165);
-  --line-strong: oklch(0.44 0.01 165);
 
-  /* Text */
-  --text: oklch(0.94 0.006 165);
-  --text-soft: oklch(0.86 0.008 165);
-  --muted: oklch(0.76 0.01 165);
-  --faint: oklch(0.66 0.01 165);
-
-  /* Accent */
-  --accent: oklch(0.84 0.065 160);
-  --accent-hover: oklch(0.9 0.05 160);
-  --on-accent: oklch(0.26 0.035 160);
+  /* Actions and keyboard focus */
+  --accent: #b5e7bb;
+  --accent-hover: #d6f0c8;
+  --on-accent: #103d41;
+  --accent-ink: var(--accent);
   --accent-soft: color-mix(in oklch, var(--accent) 12%, transparent);
   --accent-line: color-mix(in oklch, var(--accent) 38%, transparent);
-  --selected: oklch(0.31 0.035 160);
-  --selection: oklch(0.42 0.06 160);
+  --chat-user-bg: color-mix(in srgb, var(--accent) 15%, var(--canvas));
 
-  /* States */
-  --warn: oklch(0.83 0.11 85);
+  /* Current destinations, selected items and text selections */
+  --navigation: #80d6f2;
+  --navigation-line: color-mix(in oklch, var(--navigation) 38%, transparent);
+  --selected: color-mix(in srgb, var(--navigation) 18%, var(--side));
+  --current-activity: color-mix(in srgb, var(--selected) 30%, var(--side));
+  --selection: color-mix(in srgb, var(--navigation) 36%, var(--canvas));
+
+  /* States and Git decorations */
+  --warn: #f2cc7e;
   --warn-soft: color-mix(in oklch, var(--warn) 11%, transparent);
   --warn-line: color-mix(in oklch, var(--warn) 38%, transparent);
-  --danger: oklch(0.74 0.14 25);
+  --danger: #ff9ca3;
   --danger-soft: color-mix(in oklch, var(--danger) 13%, transparent);
   --danger-line: color-mix(in oklch, var(--danger) 45%, transparent);
-  --added: oklch(0.76 0.11 145);
+  --added: #82d9a3;
   --removed: var(--danger);
+  --git-modified: var(--warn);
+  --git-renamed: #cbb2fa;
+  --git-untracked: #8dcfff;
+  --git-conflict: #ffaf80;
 
   /* Syntax highlighting */
-  --syntax-keyword: oklch(0.79 0.11 310);
-  --syntax-string: oklch(0.83 0.09 145);
-  --syntax-number: oklch(0.82 0.09 65);
-  --syntax-comment: oklch(0.7 0.012 180);
+  --syntax-keyword: #d6b4ff;
+  --syntax-string: #a3dfae;
+  --syntax-number: #ffbc89;
+  --syntax-comment: #98b2b8;
 
   /* Layers */
-  --scrim: oklch(0.1 0.005 165 / 0.62);
-  --shadow-pop: 0 12px 32px oklch(0.08 0.005 165 / 0.55);
+  --scrim: rgb(4 15 20 / 62%);
+  --shadow-pop: 0 12px 32px rgb(4 15 20 / 48%);
 
-  /* Terminal surfaces, text, cursor and selection */
-  --terminal-bg: #141715;
-  --terminal-fg: #e8ecea;
-  --terminal-cursor: #a6d8bc;
-  --terminal-selection: #2d5742;
+  --terminal-bg: var(--code);
+  --terminal-fg: var(--text);
+  --terminal-cursor: var(--accent);
+  --terminal-selection: var(--selection);
 
   /* Type */
   --sans: "Instrument Sans Variable", system-ui, sans-serif;
@@ -108,82 +121,58 @@
   --ease-out: cubic-bezier(.22, 1, .36, 1);
 }
 
-:root {
-  --git-modified: var(--warn); --git-renamed: var(--accent); --git-conflict: var(--danger); --git-untracked: var(--added);
-}
 :root:is([data-theme=light], [data-theme$="-light"]) {
   color-scheme: light;
   --provider-claude: #84370e;
   --provider-opencode: #14558d;
   --provider-copilot: #593b90;
-  --canvas:#fafcfb; --rail:#dee7e2; --side:#edf2ef; --code:#f5f8f6; --field:#fff;
-  --raised:#f0f5f2; --hover:#dce8e1; --line:#bacbc1; --field-line:#697d70; --line-strong:#667b6e;
-  --text:#17281e; --text-soft:#243b2c; --muted:#435b4b; --faint:#52645a;
-  --accent:#13623b; --accent-hover:#0c502f; --on-accent:#fff; --selected:#d3eadc; --selection:#b9dbc6;
-  --warn:#79500b; --danger:#ab2b39; --added:#246a3c;
-  --syntax-keyword:#772b88; --syntax-string:#246a3c; --syntax-number:#874423; --syntax-comment:#50645b;
-  --terminal-bg:#f5f8f6; --terminal-fg:#17281e; --terminal-cursor:#13623b; --terminal-selection:#b9dbc6;
+  --canvas:#fbfcfd; --rail:#d7e4e7; --side:#ebf1f3; --code:#f1f6f7; --field:#fff;
+  --raised:#f5f8fa; --hover:#e1eaee; --line:#c2d1d6; --field-line:#72868d; --line-strong:#71878e;
+  --text:#162a31; --text-soft:#263f48; --muted:#405962; --faint:#4d626b;
+  --accent:#095b5e; --accent-hover:#103d41; --on-accent:#fff; --navigation:#145b92;
+  --panel-header:color-mix(in srgb, var(--navigation) 8%, var(--side));
+  --composer-bg:var(--field);
+  --selected:color-mix(in srgb, var(--navigation) 13%, var(--side));
+  --chat-user-bg:color-mix(in srgb, #67c595 20%, var(--canvas));
+  --warn:#754d05; --danger:#aa273e; --added:#186237;
+  --git-renamed:#664194; --git-untracked:#16568c; --git-conflict:#943b09;
+  --syntax-keyword:#753881; --syntax-string:#186237; --syntax-number:#8a421e; --syntax-comment:#50656e;
 }
-:root[data-theme=contrast] {
-  color-scheme: dark;
-  --canvas:#000; --rail:#000; --side:#080808; --code:#000; --field:#111;
-  --raised:#161616; --hover:#282828; --line:#888; --field-line:#aaa; --line-strong:#ddd;
-  --text:#fff; --text-soft:#fff; --muted:#eee; --faint:#ccc;
-  --accent:#ffed59; --accent-hover:#fff094; --on-accent:#000; --selected:#263e59; --selection:#375984;
-  --warn:#ffe068; --danger:#ff8f99; --added:#80ff9e;
-  --syntax-keyword:#fda5ff; --syntax-string:#80ff9e; --syntax-number:#ffc580; --syntax-comment:#ccc;
-  --terminal-bg:#000; --terminal-fg:#fff; --terminal-cursor:#ffed59; --terminal-selection:#375984;
-}
-:root[data-theme="amora-light"] {
+:root[data-theme="sumire-light"] {
   --canvas:#f7f4fb; --rail:#e2d8ea; --side:#ede6f3; --code:#f0ebf5; --field:#fdfbff;
   --raised:#f1ebf7; --hover:#e8deef; --line:#d7cadf; --field-line:#86758d; --line-strong:#a693b0;
   --text:#261c30; --text-soft:#392a43; --muted:#55445f; --faint:#66536e;
-  --accent:#ab1761; --on-accent:#fff; --selected:#edd0e4; --selection:#dfacd1;
+  --accent:#ab1761; --on-accent:#fff; --navigation:#603996;
 }
-:root[data-theme="amora-dark"] {
-  --canvas:#241c2b; --rail:#291a30; --side:#201526; --code:#1c1423; --field:#291f31;
-  --raised:#302338; --hover:#3c2b47; --line:#4c3956; --field-line:#9b7b9b; --line-strong:#795b7e;
-  --text:#f8eaf8; --text-soft:#eddbed; --muted:#c9afca; --faint:#b29ab7;
-  --accent:#ff86c8; --on-accent:#32132a; --selected:#633254; --selection:#714365;
+:root[data-theme="sumire-dark"] {
+  --canvas:#241c2b; --rail:#190f20; --side:#201526; --code:#1c1423; --field:#291f31;
+  --raised:#302338; --hover:#392a41; --line:#4c3956; --field-line:#9b7b9b; --line-strong:#795b7e;
+  --text:#f8eaf8; --text-soft:#eddbed; --muted:#d7bfd9; --faint:#bfa9c5;
+  --accent:#ff86c8; --on-accent:#32132a; --navigation:#c4b6ff;
 }
-:root[data-theme="petala-light"] {
+:root[data-theme="sakura-light"] {
   --canvas:#fcf7f5; --rail:#f3e4e4; --side:#f8eeee; --code:#f6ece9; --field:#fffafa;
   --raised:#f8efee; --hover:#f1dfe2; --line:#e2cfd2; --field-line:#8d737a; --line-strong:#ab8e96;
   --text:#341d25; --text-soft:#49303a; --muted:#644a54; --faint:#735660;
-  --accent:#b54c70; --on-accent:#fff; --selected:#f5d7df; --selection:#e9bdcb;
+  --accent:#b54c70; --on-accent:#fff; --navigation:#81451c;
 }
-:root[data-theme="petala-dark"] {
-  --canvas:#1c191b; --rail:#211d20; --side:#201b1e; --code:#191618; --field:#262123;
-  --raised:#2a2427; --hover:#372d32; --line:#4b3e44; --field-line:#988184; --line-strong:#6f5961;
-  --text:#f9edef; --text-soft:#eddee2; --muted:#ccbac0; --faint:#ad99a1;
-  --accent:#f39eba; --on-accent:#321724; --selected:#53404a; --selection:#684450;
-}
-:root[data-theme="pitaya-light"] {
-  --canvas:#fcfcfd; --rail:#e7eaee; --side:#eef0f3; --code:#f1f3f5; --field:#fff;
-  --raised:#f2f3f6; --hover:#e5e8ed; --line:#d5d9e0; --field-line:#717984; --line-strong:#87919d;
-  --text:#191921; --text-soft:#2e3139; --muted:#4d5360; --faint:#5c6371;
-  --accent:#d80066; --on-accent:#fff; --selected:#f9d7e7; --selection:#efb8d2;
-}
-:root[data-theme="pitaya-dark"] {
-  --canvas:#181b20; --rail:#0e1014; --side:#12151a; --code:#101318; --field:#1e222a;
-  --raised:#242831; --hover:#2d333e; --line:#383e49; --field-line:#818894; --line-strong:#626d7d;
-  --text:#f3f5f8; --text-soft:#e0e5ec; --muted:#bac3d1; --faint:#9da8bb;
-  --accent:#ff4f99; --on-accent:#210d18; --selected:#4f273c; --selection:#783654;
+:root[data-theme="sakura-dark"] {
+  --canvas:#241e21; --rail:#151115; --side:#1c171a; --code:#191618; --field:#2a2327;
+  --raised:#30282d; --hover:#372d32; --line:#4b3e44; --field-line:#988184; --line-strong:#6f5961;
+  --text:#f9edef; --text-soft:#eddee2; --muted:#d9c5cd; --faint:#c5aeb7;
+  --accent:#f39eba; --on-accent:#321724; --navigation:#f7c79d;
 }
 
-:root:is([data-theme^="amora-"], [data-theme^="petala-"], [data-theme^="pitaya-"]) {
+:root:is([data-theme^="sumire-"], [data-theme^="sakura-"]) {
   --accent-hover:color-mix(in oklch, var(--accent) 82%, var(--text));
-  --terminal-bg:var(--code); --terminal-fg:var(--text); --terminal-cursor:var(--accent); --terminal-selection:var(--selection);
-  --chat-user-bg:color-mix(in srgb, var(--accent) 21%, var(--canvas));
+  --accent-ink:color-mix(in oklch, var(--accent) 64%, var(--text));
+  --chat-user-bg:color-mix(in srgb, var(--accent) 18%, var(--canvas));
 }
 
 .appearance-colors { display:grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap:12px; padding:12px; border:1px solid var(--line); }
 :root {
-  --ansi-0:#2e3238; --ansi-1:#e06c75; --ansi-2:#81b88b; --ansi-3:#d7ba7d; --ansi-4:#6cb6ff; --ansi-5:#c678dd; --ansi-6:#56b6c2; --ansi-7:#c8ccd2; --ansi-8:#6b717a; --ansi-9:#f28b82; --ansi-10:#a9d9bf; --ansi-11:#e5c07b; --ansi-12:#8cc8ff; --ansi-13:#d7a3e8; --ansi-14:#7fd3dc; --ansi-15:#ecedef;
+  --ansi-0:#2e3238; --ansi-1:#ef808b; --ansi-2:#81b88b; --ansi-3:#d7ba7d; --ansi-4:#6cb6ff; --ansi-5:#c678dd; --ansi-6:#56b6c2; --ansi-7:#c8ccd2; --ansi-8:#89979e; --ansi-9:#f28b82; --ansi-10:#a9d9bf; --ansi-11:#e5c07b; --ansi-12:#8cc8ff; --ansi-13:#d7a3e8; --ansi-14:#7fd3dc; --ansi-15:#ecedef;
 }
 :root:is([data-theme=light], [data-theme$="-light"]) {
   --ansi-0:#252a28; --ansi-1:#aa2333; --ansi-2:#286139; --ansi-3:#775600; --ansi-4:#155797; --ansi-5:#763483; --ansi-6:#196771; --ansi-7:#45584c; --ansi-8:#58605b; --ansi-9:#b52231; --ansi-10:#276c3e; --ansi-11:#775600; --ansi-12:#1f5b9e; --ansi-13:#89309d; --ansi-14:#12646e; --ansi-15:#3d4840;
-}
-:root[data-theme=contrast] {
-  --ansi-0:#777777; --ansi-1:#ff8793; --ansi-2:#79efa0; --ansi-3:#ffe57b; --ansi-4:#8cc9ff; --ansi-5:#eaa8ff; --ansi-6:#7befe9; --ansi-7:#ffffff; --ansi-8:#aaaaaa; --ansi-9:#ffa5ae; --ansi-10:#9bffba; --ansi-11:#fff29a; --ansi-12:#aedbff; --ansi-13:#f5c9ff; --ansi-14:#a1fff6; --ansi-15:#ffffff;
 }

@@ -6,18 +6,18 @@ import {buildFixtures,desktop,waitFor} from './harness.mjs'
 
 before(buildFixtures)
 
-for(const [name,settings,history,preset] of [
- ['new',{},null,'dark'],
- ['official',{'workbench.colorTheme':'amora-light','workbench.iconTheme':null},'dark','amora-light'],
- ['seti',{'workbench.colorTheme':'dark','workbench.iconTheme':'vs-seti'},null,'dark'],
- ['external',{'workbench.colorTheme':'Ocean','workbench.iconTheme':'Ocean Icons'},'light','light'],
- ['unknown',{'workbench.colorTheme':'Ocean'},'unsupported','dark'],
+for(const [name,settings,preset] of [
+ ['new',{},'dark'],
+ ['official',{'workbench.colorTheme':'sumire-light','workbench.iconTheme':null},'sumire-light'],
+ ['seti',{'workbench.colorTheme':'dark','workbench.iconTheme':'vs-seti'},'dark'],
+ ['external',{'workbench.colorTheme':'Ocean','workbench.iconTheme':'Ocean Icons'},'dark'],
+ ['unknown',{'workbench.colorTheme':'retired-light'},'dark'],
+ ['missing',{},'dark'],
 ]){
  test('Theme migration '+name,async t=>{
   const page=await desktop(t)
   const path=join(page.dir,'electron','settings.json')
   await waitFor(page,()=>document.querySelector('.rail-settings'))
-  if(history)await page.eval(preset=>localStorage.setItem('mirai.lastValidThemes',JSON.stringify({preset})),history)
   if(name!=='new')await writeFile(path,JSON.stringify({...settings,
    'mirai.colors':{accent:'#112233'},'workbench.colorCustomizations':{'editor.background':'#324354'},
    'extension.custom':true}))
@@ -31,12 +31,13 @@ for(const [name,settings,history,preset] of [
    await page.eval(()=>document.querySelector('[data-settings-page=appearance]').click())
    await waitFor(page,()=>document.querySelector('[data-preference=theme]'))
    assert.deepEqual(await page.eval(()=>[document.documentElement.dataset.theme,
+    document.querySelector('select[data-preference=theme]').value,
     document.querySelectorAll('select[data-preference=theme] option').length,
-    !!document.querySelector('[data-preference=iconTheme],[data-missing],[data-import-theme]')]),[preset,9,false])
+    !!document.querySelector('[data-preference=iconTheme],[data-missing],[data-import-theme]')]),[preset,preset,6,false])
    if(name==='new')assert.ok(await page.eval(async()=>(await document.fonts.load('24px MiraiFileIcons')).some(face=>face.status==='loaded')))
    else{
     const disk=JSON.parse(await readFile(path,'utf8'))
-    assert.equal(disk['workbench.colorTheme'],preset)
+    assert.equal(disk['workbench.colorTheme'],settings['workbench.colorTheme'])
     assert.equal(disk['mirai.colors'].accent,'#112233')
     assert.equal(disk['workbench.colorCustomizations']['editor.background'],'#324354')
     assert.equal(disk['extension.custom'],true)
@@ -47,3 +48,23 @@ for(const [name,settings,history,preset] of [
   }
  })
 }
+
+test('Theme migration uses the default on live reload and keeps the file editable',async t=>{
+ const page=await desktop(t)
+ const path=join(page.dir,'electron','settings.json')
+ await waitFor(page,()=>document.querySelector('.rail-settings'))
+ await writeFile(path,JSON.stringify({'workbench.colorTheme':'sakura-light'}))
+ await waitFor(page,()=>document.documentElement.dataset.theme==='sakura-light')
+ const text='// Preserve this comment\n{"workbench.colorTheme":"retired-light","mirai.colors":{"navigation":"#aabbcc"}}'
+ await writeFile(path,text)
+ await waitFor(page,()=>document.documentElement.dataset.theme==='dark'&&document.documentElement.style.getPropertyValue('--navigation')==='#aabbcc')
+ await page.eval(()=>document.querySelector('.rail-settings').click())
+ await page.eval(()=>document.querySelector('[data-settings-page=appearance]').click())
+ await waitFor(page,()=>document.querySelector('[data-restore="mirai.colors.navigation"]'))
+ assert.equal(await readFile(path,'utf8'),text)
+ await page.eval(()=>document.querySelector('[data-restore="mirai.colors.navigation"]').click())
+ await waitFor(page,()=>!document.documentElement.style.getPropertyValue('--navigation'))
+ const saved=await readFile(path,'utf8')
+ assert.match(saved,/Preserve this comment/)
+ assert.match(saved,/retired-light/)
+})

@@ -675,6 +675,9 @@ import {exportSettings} from '../../../packages/contracts/src/exportSettings'
 test('VSC-01 AC-01 Import preview',()=>{
  const items=planImport('settings','{"editor.fontSize":15}','{"editor.fontSize":18,"unknown":true,"editor.wordWrap":"on"}',[])
  assert.deepEqual(items.map(i=>i.status),['conflict','unsupported','ready'])
+ const [theme]=planImport('settings','{}','{"workbench.colorTheme":"retired-light"}',[])
+ assert.equal(theme.status,'unsupported')
+ assert.equal(theme.selected,false)
  const unknown=planImport('keys','[{"key":"f7","command":"a"}]','[{"key":"f7","command":"b","when":"extensionMissing"}]',['a','b'])
  assert.equal(unknown[0].status,'unsupported')
  assert.equal(unknown[0].selected,false)

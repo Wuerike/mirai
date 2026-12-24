@@ -1,15 +1,11 @@
-import type { officialThemes } from '../../../../packages/contracts/src/catalog'
+import { themeLabels as presets, defaultTheme, resolveTheme } from '../../../../packages/contracts/src/catalog'
 import {updateSettings} from "./profile"
 import { useSyncExternalStore } from 'react'
 
-export const presets={
-  dark:'dark',light:'light',contrast:'highContrast',
-  'amora-light':'amoraLight','amora-dark':'amoraDark',
-  'petala-light':'petalaLight','petala-dark':'petalaDark',
-  'pitaya-light':'pitayaLight','pitaya-dark':'pitayaDark',
-} as const satisfies Record<typeof officialThemes[number],string>
+export {presets,defaultTheme}
 export const slots={
   background:['background','--canvas'],text:['text','--text'],accent:['accent','--accent'],
+  navigation:['navigationAccent','--navigation'],
   modified:['modified','--git-modified'],added:['added','--added'],deleted:['deleted','--removed'],
   renamed:['renamed','--git-renamed'],untracked:['untracked','--git-untracked'],conflict:['conflict','--git-conflict'],
 } as const
@@ -17,7 +13,7 @@ export type Preset=keyof typeof presets
 export type Slot=keyof typeof slots
 type Appearance={preset:Preset;colors:Partial<Record<Slot,string>>}
 const storage='mirai.appearance'
-let current:Appearance={preset:'dark',colors:{}}
+let current:Appearance={preset:defaultTheme,colors:{}}
 const listeners=new Set<()=>void>()
 export function onAppearance(listener:()=>void){listeners.add(listener);return ()=>{listeners.delete(listener)}}
 export function appearance(){return current}
@@ -64,12 +60,10 @@ export function saveAppearance(value:Appearance){localStorage.setItem(storage,JS
 function read(){
   try{
     const value=JSON.parse(localStorage.getItem(storage)??'null')
-    if(value && Object.hasOwn(presets,value.preset)){
-      const colors=Object.fromEntries(Object.entries(value.colors??{}).filter(([id,v])=>Object.hasOwn(slots,id)&&typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)))
-      return apply({preset:value.preset,colors})
-    }
+    const colors=Object.fromEntries(Object.entries(value?.colors??{}).filter(([id,v])=>Object.hasOwn(slots,id)&&typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)))
+    return apply({preset:resolveTheme(value?.preset),colors})
   }catch{/* An old or invalid value falls back to the original palette. */}
-  apply({preset:'dark',colors:{}})
+  apply({preset:defaultTheme,colors:{}})
 }
 export function bootAppearance(){read();window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)read()})}
 

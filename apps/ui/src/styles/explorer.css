@@ -5,12 +5,12 @@
 .right-sidebar > * { flex: none; }
 
 /* Heading: the three tabs and the close button, on the shared 48px line. Labels show when they fit; the chosen tab keeps its label. */
-.explorer-heading { display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 8px; border-bottom: 1px solid var(--line); }
+.explorer-heading { background: var(--panel-header); display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 8px; border-bottom: 1px solid var(--line); }
 .explorer-heading > .icon-button { margin-left: auto; }
 .explorer-tabs { display: flex; gap: 2px; min-width: 0; }
 .explorer-tab { gap: 6px; min-width: 34px; min-height: 32px; padding: 0 9px; border-color: transparent; background: transparent; color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
 .explorer-tab:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.explorer-tab[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.explorer-tab[aria-selected=true] { background: var(--explorer-bg); color: var(--navigation); box-shadow: inset 0 -2px 0 var(--navigation); }
 .explorer-tab-icon { position: relative; display: inline-grid; place-items: center; }
 .explorer-tab .icon { width: 17px; height: 17px; }
 @container explorer (max-width: 379px) { .explorer-tab:not([aria-selected=true]) .explorer-tab-label { display: none; } }
@@ -19,7 +19,7 @@
   min-width: 16px; height: 16px; margin-left: -2px; padding: 0 4px; border-radius: var(--r-pill);
   background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums;
 }
-.explorer-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--side); }
+.explorer-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel-header); }
 .explorer-dot.failed { background: var(--danger); }
 .explorer-dot.pending { background: var(--warn); }
 
@@ -51,9 +51,9 @@
 .tree-root + .tree-root, [data-root] + [data-root] .tree-root, [data-root] + .tree-root { border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
 .tree-head {
   position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 0;
-  background: var(--side);
+  background: var(--explorer-bg);
 }
-.tree-head.drop { background: color-mix(in oklch, var(--accent) 12%, var(--side)); box-shadow: inset 0 0 0 1px var(--accent); }
+.tree-head.drop { background: color-mix(in oklch, var(--accent) 12%, var(--explorer-bg)); box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-head-title { flex: 1; min-width: 0; margin: 0; font-size: inherit; }
 .tree-head-toggle {
   justify-content: flex-start; gap: 5px; width: 100%; min-height: 32px; padding: 0 4px 0 6px; border: 0; border-radius: 0; background: none;
@@ -64,7 +64,7 @@
 .tree-head-toggle > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
 .tree-head-toggle .tree-twisty .icon { transition: transform .12s var(--ease-out); }
 .tree-head-toggle[aria-expanded=true] .tree-twisty .icon { transform: rotate(90deg); }
-.tree-root.current .tree-head-toggle > .icon { color: var(--accent); }
+.tree-root.current .tree-head-toggle > .icon { color: var(--navigation); }
 .tree-head-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-head-detail { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; color: var(--faint); font-size: var(--fs-2xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 code.tree-head-detail { font-family: var(--mono); }
@@ -106,7 +106,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-rows:focus-within .tree-row.focused { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .tree-row.active { color: var(--text); }
 .tree-row.active .tree-name { font-weight: 600; }
-.tree-row.active > .icon { color: var(--accent); }
+.tree-row.active > .icon { color: var(--navigation); }
 .tree-row.drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-row.cut { opacity: .5; }
 .tree-row > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
@@ -157,7 +157,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .changes-upstream { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .changes-counts { flex: none; font-variant-numeric: tabular-nums; }
 .changes-sync-actions { display: flex; align-items: center; margin-left: auto; gap: 2px; }
-.changes-sync-actions .icon-button[aria-current] { background: var(--selected); color: var(--accent); }
+.changes-sync-actions .icon-button[aria-current] { background: var(--selected); color: var(--navigation); }
 .changes-commit { display: grid; gap: 5px; margin: 0 10px 8px; }
 .changes-commit textarea {
   field-sizing: content; min-height: 30px; max-height: 10em; padding: 5px 8px; font-size: var(--fs-sm); line-height: 18px;
@@ -203,15 +203,15 @@ code.tree-head-detail { font-family: var(--mono); }
 .checks > * { flex: none; }
 .pr-head { display: flex; align-items: center; gap: 8px; }
 .pr-number { color: var(--text); font: 600 var(--fs-sm) var(--mono); text-decoration: none; }
-.pr-number:hover { color: var(--accent); }
+.pr-number:hover { color: var(--accent-ink); }
 .pr-head .icon-button { margin-left: auto; }
 .pr-head .icon { width: 14px; height: 14px; }
-.pr-state { padding: 1px 8px; border: 1px solid var(--accent-line); border-radius: var(--r-pill); color: var(--accent); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.pr-state { padding: 1px 8px; border: 1px solid var(--accent-line); border-radius: var(--r-pill); color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .pr-state.draft, .pr-state.closed { border-color: var(--line); color: var(--muted); }
 .pr-state.merged { border-color: color-mix(in oklch, var(--syntax-keyword) 45%, transparent); color: var(--syntax-keyword); }
 .pr-title { font-weight: 600; text-wrap: pretty; }
 .checks-line { color: var(--muted); font-size: var(--fs-xs); }
-.check-success { color: var(--accent); }
+.check-success { color: var(--accent-ink); }
 .check-failed { color: var(--danger); }
 .check-pending { color: var(--warn); }
 .checks-list ul { margin: 6px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }

@@ -3,7 +3,7 @@ import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
 import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
-import {defaults,isOfficialTheme,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
+import {defaults,resolveTheme,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 
@@ -41,15 +41,11 @@ export function observeProfile(fn:()=>void){subscribers.add(fn);return ()=>{subs
 function legacy(name:string){
  try{return JSON.parse(localStorage.getItem(name)??'{}')??{}}catch{return {}}
 }
-function previousPreset(){
- const {preset}=legacy('mirai.lastValidThemes')
- return isOfficialTheme(preset)?preset:defaults['workbench.colorTheme']
-}
 function seed(){
  const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1'),session=readSessionDefaults()
  const legacyLanguage=localStorage.getItem('mirai.locale.v1')
  const colors=a.colors&&typeof a.colors==='object'?Object.fromEntries(Object.entries(a.colors).filter(([,value])=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))):undefined
- const prefs={'workbench.colorTheme':isOfficialTheme(a.preset)?a.preset:typeof a.preset==='string'?previousPreset():undefined,'mirai.colors':colors,'mirai.locale':legacyLanguage?resolveLocale(legacyLanguage):undefined,
+ const prefs={'workbench.colorTheme':typeof a.preset==='string'?resolveTheme(a.preset):undefined,'mirai.colors':colors,'mirai.locale':legacyLanguage?resolveLocale(legacyLanguage):undefined,
  'mirai.sessions.defaultAgent':s.provider===undefined?undefined:session.provider,'mirai.sessions.archiveDays':s.archiveDays===undefined?undefined:session.archiveDays,'mirai.sessions.accessMode':s.accessMode===undefined?undefined:session.accessMode,'mirai.sessions.toolCalls':s.toolCalls===undefined?undefined:session.toolCalls}
  const rows=appBindings()
  const keys=Object.entries(legacy('mirai.shortcuts.v1')).flatMap(([id,key])=>{
@@ -75,6 +71,8 @@ function accept(doc:Doc,text:string,opening=false){
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
  const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.defaultLocale),...obj}
+ // Resolve unavailable themes without rewriting the user's settings document.
+ values['workbench.colorTheme']=resolveTheme(values['workbench.colorTheme'])
  publish({settings:text,values,diagnostics:state.diagnostics.filter(item=>item.doc!=='settings')})
  storeSessionDefaults(sessionDefaultsFromSettings(values))
  localStorage.setItem('mirai.appearance',JSON.stringify({preset:values['workbench.colorTheme'],colors:values['mirai.colors']??{}}))
@@ -93,15 +91,9 @@ let submitted:string|undefined
 let revision=0
 let refreshRevision=0
 // Seti is built in. Remove the old icon preference, including explicit null.
-async function migrateThemes(text:string){
- const values=readConfig(text,false) as Settings
- const color=values['workbench.colorTheme']
- let next=text
- if(typeof color==='string'&&!isOfficialTheme(color)){
-  next=editConfig(next,['workbench.colorTheme'],previousPreset())
- }
- if(Object.hasOwn(values,'workbench.iconTheme'))next=editConfig(next,['workbench.iconTheme'],undefined)
- if(next===text)return text
+async function removeLegacyIconTheme(text:string){
+ if(!Object.hasOwn(readConfig(text,false),'workbench.iconTheme'))return text
+ const next=editConfig(text,['workbench.iconTheme'],undefined)
  const result=await window.mirai?.savePreferenceFile?.('settings',text,next)
  return result?.text??next
 }
@@ -117,15 +109,12 @@ export async function bootProfile(){
    const errors:Diagnostic[]=[]
    let text=files.settings
    if(initial){
-    try{text=await migrateThemes(text)}
+    try{text=await removeLegacyIconTheme(text)}
     catch(error){errors.push(diagnostic('settings',error))}
    }
    if(refreshId!==refreshRevision)return
    if(!errors.length&&started===revision&&submitted===undefined){
-    try{
-     accept('settings',text,initial)
-     if(initial)localStorage.removeItem('mirai.lastValidThemes')
-    }catch(error){errors.push(diagnostic('settings',error))}
+    try{accept('settings',text,initial)}catch(error){errors.push(diagnostic('settings',error))}
    }
    try{accept('keys',files.keys,initial)}catch(error){errors.push(diagnostic('keys',error))}
    publish({diagnostics:errors})

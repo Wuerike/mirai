@@ -22,7 +22,7 @@ pertinentes ao risco.
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
   100%, 125%, 150% ou 200% pelo risco.
 - Para temas, percorra chat, área densa, formulário, Git, editor, diff e
-  terminal. Em `full`, cubra as nove paletas de [Aparência](../../../apps/ui/src/settings/appearance.ts).
+  terminal. Em `full`, cubra todas as paletas de [Aparência](../../../apps/ui/src/settings/appearance.ts).
 - No desktop, considere cliques central e direito, IME, arraste, atalhos,
   janela inativa e transições de foco entre editor, terminal e painéis.
   Para desempenho, inclua árvores, editores e conversas longas.

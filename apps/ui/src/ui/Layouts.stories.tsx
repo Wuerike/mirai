@@ -5,7 +5,7 @@ import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, 
 import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
-import {presets} from '../settings/appearance'
+import {defaultTheme,presets} from '../settings/appearance'
 
 export default {title:'Composições'}
 
@@ -13,7 +13,7 @@ export function Preferencias(){
   const [filter,search]=useState('')
   const [font,setFont]=useState('-1')
   const invalid=!Number.isSafeInteger(Number(font))||Number(font)<1
-  const [preset,select]=useState('dark')
+  const [preset,select]=useState<string>(defaultTheme)
   const en=locale()==='en'
   const rows=[t('theme'),en?'Font size':'Tamanho da fonte']
   const [grouped,setGrouped]=useState('a1')
@@ -109,7 +109,7 @@ export function Trabalho(){
         <pre style={{whiteSpace:'pre-wrap',padding:'var(--space-4)'}}>{current.path==='README.md'?'# Mirai':'export const version = 1'}</pre>
       </section>:<div className="workspace-pane-content"><EmptyState title={en?'No open files':'Nenhum arquivo aberto'}>{en?'Select a file.':'Selecione um arquivo.'}</EmptyState></div>}
     </div>
-    {panel&&<aside style={{resize:'horizontal',overflow:'auto',width:260,maxWidth:'100%',background:'var(--side)',padding:'var(--space-4)'}}>
+    {panel&&<aside style={{resize:'horizontal',overflow:'auto',width:260,maxWidth:'100%',background:'var(--explorer-bg)',padding:'var(--space-4)'}}>
       <div className="actions"><strong>Git</strong><IconButton size="xs" icon="refresh" label={t('refresh')} loading={pending}
         onClick={()=>{load(true);setTimeout(()=>load(false),900)}}/></div>
       {pending?<p role="status">{en?'Checking changes…':'Verificando alterações…'}</p>:

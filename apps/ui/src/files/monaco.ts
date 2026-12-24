@@ -53,11 +53,11 @@ function readableSyntax(color:string,backgrounds:number[]) {
 
 function highlighter() {
   void import('../settings/monacoBindings').then(m=>m.installMonacoBindings())
-  ready??=createHighlighterCore({themes:[import('@shikijs/themes/dark-plus'),import('@shikijs/themes/light-plus'),import('@shikijs/themes/github-dark-high-contrast')],langs:[],engine:createJavaScriptRegexEngine({forgiving:true})}).then(core=>{
+  ready??=createHighlighterCore({themes:[import('@shikijs/themes/dark-plus'),import('@shikijs/themes/light-plus')],langs:[],engine:createJavaScriptRegexEngine({forgiving:true})}).then(core=>{
     const refresh=()=>{
     const {preset}=appearance()
     const light=preset==='light'||preset.endsWith('-light')
-    const themeName=light?'light-plus':preset==='contrast'?'github-dark-high-contrast':'dark-plus'
+    const themeName=light?'light-plus':'dark-plus'
     const {colorMap}=core.setTheme(themeName)
     const theme=core.getTheme(themeName)
     const token=colorOf
@@ -73,7 +73,7 @@ function highlighter() {
       for(let style=1;style<16;style++)
         rules.push({token:`t${index}.f${style}`,fontStyle:fontStyles.filter((_,bit)=>style & (1<<bit)).join(' ')})
     })
-    monaco.editor.defineTheme('mirai',{base:light?'vs':preset==='contrast'?'hc-black':'vs-dark',inherit:true,rules,colors:{
+    monaco.editor.defineTheme('mirai',{base:light?'vs':'vs-dark',inherit:true,rules,colors:{
       ...colors,
       'diffEditor.insertedLineBackground':token('--added')+'18','diffEditor.removedLineBackground':token('--removed')+'18',
       'diffEditor.insertedTextBackground':token('--added')+'30','diffEditor.removedTextBackground':token('--removed')+'30',

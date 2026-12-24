@@ -1,7 +1,7 @@
 import './socket.mjs'
 import {readShortcutSources,shortcuts as openShortcutSettings} from './shortcuts.mjs'
 import {expectedShortcuts,inventoryId} from './shortcut-inventory.mjs'
-import {selectTheme} from './appearance.mjs'
+import {selectTheme,themeIds} from './appearance.mjs'
 import {expandProject,git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
@@ -4165,9 +4165,9 @@ async function fieldContrast(page,selector,focused=false) {
   },selector,focused)
 }
 
-test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície nos três temas',async t=>{
+test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície nos seis temas',async t=>{
   const page=await shortcutPage(t)
-  for(const theme of ['dark','light','contrast']){
+  for(const theme of themeIds){
     await reviewTheme(page,theme)
     for(const [screen,selector] of [['appearance','[data-preference=theme]'],['appearance','[data-color=background]'],
       ['archive','.settings-detail input[type=number]'],['shortcuts','.settings-detail input[type=search]']]){
@@ -4194,9 +4194,9 @@ test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície n
   }
 })
 
-test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alto contraste',async t=>{
+test('REV VIS-02 indicador de foco por teclado é visível nos seis temas',async t=>{
   const page=await shortcutPage(t)
-  for(const theme of ['dark','light','contrast']){
+  for(const theme of themeIds){
     await reviewTheme(page,theme)
     await page.chord('Tab')
     for(const selector of ['[data-color=background]','[data-preference=theme]']){
@@ -4893,17 +4893,18 @@ async function keyboardInstall(t,locale,theme,size) {
   await t.waitFor(async()=>assert.deepEqual((await page.updates()).installs,['0.3.0']))
 }
 
-test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis em 700x480 e 1280x840', async t => {
+test('NOTICE-09 teclado, dois idiomas e seis temas mantêm ações acessíveis em 700x480 e 1280x840', async t => {
+  const sizes=[[1280,840],[700,480]]
   for (const locale of ['pt-BR','en']) {
     const page = await desktop(t,'scripted',{updates:true,locale})
     await updateSettings(page)
     await page.updates({offer:true})
     const pt=locale==='pt-BR'
-    for (const theme of ['dark','light','contrast']) {
+    for (const theme of themeIds) {
       await page.resize([1280,840])
       await reviewTheme(page,theme)
       await settingsScreen(page,'updates')
-      for (const size of [[1280,840],[700,480]]) {
+      for (const size of sizes) {
         await page.resize(size)
         await waitFor(page,([w,h])=>innerWidth===w && innerHeight===h &&
           !!document.querySelector('.shell[data-nav-collapsed]')===(w===700) &&
@@ -4938,7 +4939,7 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         await t.test([locale,theme,...size].join(' '),child=>keyboardInstall(child,locale,theme,size))
       }
     }
-    assert.equal((await page.updates()).downloads,6)
+    assert.equal((await page.updates()).downloads,themeIds.length*sizes.length)
   }
 })
 
@@ -7559,7 +7560,7 @@ test('SET-APPEARANCE cards keep theme and color controls',async t=>{
  assert.equal(await page.eval(()=>document.querySelectorAll('[data-settings-group=theme] input').length),0)
  await clickCenter(page,'select[data-preference=theme]')
  await waitFor(page,()=>document.querySelector('select[data-preference=theme]:open'))
- await page.chord('ArrowDown')
+ await page.chord('ArrowUp')
  await page.key('Enter')
  await waitFor(page,()=>document.documentElement.dataset.theme==='light')
  assert.ok(await page.eval(()=>document.activeElement.matches('select[data-preference=theme]')))
@@ -9873,7 +9874,7 @@ test('CTXMENT-UI jornada de menções na mesma atividade',async t=>{
   })
   await packCommand(page,'terminal.close',foreign,{id:foreignTerminal.id})
   await t.test('CTXMENT-MEN-19',async()=>{
-    for(const theme of ['light','contrast','dark']){
+    for(const theme of themeIds.toReversed()){
       await page.eval(()=>document.querySelector('.rail-settings').click())
       await waitFor(page,()=>!!document.querySelector('[data-settings-page=appearance]'))
       await reviewTheme(page,theme)

@@ -40,7 +40,7 @@ export function Explorador(){
   const [query,setQuery]=useState('')
   const [open,setOpen]=useState(false)
   const [status,setStatus]=useState('')
-  return <div style={{width:300,maxWidth:'100%',resize:'horizontal',overflow:'auto',background:'var(--side)'}}>
+  return <div style={{width:300,maxWidth:'100%',resize:'horizontal',overflow:'auto',background:'var(--explorer-bg)'}}>
     <ExplorerToolbar title="mirai / desktop / components" refresh={()=>setStatus(t('refresh'))} search={{
       field,open,query,change:setQuery,
       start:()=>{setOpen(true);requestAnimationFrame(()=>field.current?.select())},

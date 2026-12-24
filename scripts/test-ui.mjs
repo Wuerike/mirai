@@ -106,9 +106,9 @@ try {
       await find('#font').fill('14')
       assert.equal(await find('#font').getAttribute('aria-invalid'),'false')
       const theme=find('select[data-preference=theme]')
-      assert.equal(await theme.locator('option').count(),9)
-      await theme.selectOption('amora-light')
-      assert.equal(await theme.inputValue(),'amora-light')
+      assert.equal(await theme.locator('option').count(),6)
+      await theme.selectOption('sumire-light')
+      assert.equal(await theme.inputValue(),'sumire-light')
       const grouped=find('.choice-trigger')
       await grouped.click()
       await focused('[role=combobox]')
@@ -156,7 +156,7 @@ try {
     }
   }
   const pending=new Set(Object.keys(interactions))
-  for(const [width,locale,theme] of [[320,'en','contrast'],[1200,'pt-BR','light']]){
+  for(const [width,locale,theme] of [[320,'en','dark'],[1200,'pt-BR','light']]){
     await page.setViewportSize({width,height:800})
     for(const {id} of stories){
       console.log(width,id)

@@ -13,12 +13,12 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 
 | Contrato e exemplo | Uso e verificação |
 |---|---|
-| [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as nove paletas em Aparência. |
+| [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
 | [Button e IconButton](../apps/ui/src/ui/Button.tsx) · [Variantes](../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
 | [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. A [barra do explorador](../apps/ui/src/explorer/ExplorerToolbar.tsx) deixa o título ceder espaço para ações e busca. Teste com busca aberta, Escape e atalhos. O estado `aria-pressed` do botão de busca acompanha a abertura do campo. Ele permanece ativo com a consulta vazia ou preenchida e volta a inativo ao fechar. |
 | [Input](../apps/ui/src/ui/Input.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../apps/ui/src/files/SaveUntitledDialog.tsx). |
 | [Textarea](../apps/ui/src/ui/Input.tsx) · [Conversa](../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../apps/ui/src/explorer/Changes.tsx). |
-| [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema abre as nove paletas sem campo de busca. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
+| [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
 | [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
 | [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
 | [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
@@ -127,10 +127,10 @@ Os comandos abaixo partem da raiz após npm ci.
    permitidos. Para a busca no conteúdo, importe useContentFind de ui.
 2. Execute `npm run build:storybook` e `npm run test:ui` com Google Chrome
    instalado. O teste abre o catálogo local em porta temporária, verifica
-   as histórias com axe-core e exercita interações em inglês a 320 px em
-   alto contraste e em português a 1200 px no tema claro.
+   as histórias com axe-core e exercita interações em inglês a 320 px no
+   tema escuro e em português a 1200 px no tema claro.
 3. Após o build do aplicativo, execute `npm run test:ui:desktop` em sessão
-   gráfica. Os testes usam perfis temporários. Para a validação dos nove
+   gráfica. Os testes usam perfis temporários. Para a validação dos seis
    temas, execute `npm run test:ui:themes`.
 4. O agendamento semanal, a execução manual e o workflow de release também
    executam a suíte `npm run test:desktop` com os benchmarks. A publicação
@@ -162,6 +162,28 @@ aplicam a densidade e controlam a geometria interna dos componentes.
 - Aplique paletas por [Aparência](../apps/ui/src/settings/appearance.ts) e pelos papéis
   de cor compartilhados. Preserve cores individuais, seleção e persistência.
   Ao mudar opções salvas, confira perfil novo e anterior após reabrir.
+- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a faixa de abas, os
+  cabeçalhos da navegação e do explorador e a barra da janela estreita
+  compartilham `--panel-header`. A aba ativa acompanha `--canvas`. A lista
+  de sessões usa `--side` e o explorador usa `--explorer-bg`, inclusive no
+  cabeçalho fixo de cada repositório. O compositor usa `--composer-bg`.
+- A atividade aberta usa `--current-activity` com uma marca lateral. O fundo
+  `--selected` dá mais destaque à sessão atual. A sessão e a aba ativa
+  usam `--navigation` no título e no ícone.
+- Use `--accent` em ações e foco, `--on-accent` sobre o botão preenchido e
+  `--accent-ink` para texto em destaque, como menções. A mensagem enviada
+  usa `--chat-user-bg`.
+- Use `--navigation` para identificar a seção, a aba ou a opção atual.
+  A cor escolhida em **Navegação e seleção** (`mirai.colors.navigation`)
+  define também a borda suave (`--navigation-line`), o fundo do item
+  selecionado (`--selected`) e a seleção de texto (`--selection`) na
+  conversa, no editor e no terminal. Em uma lista, o foco pode estar em
+  outra opção e continua usando **Ações e foco** (`mirai.colors.accent`).
+- Em [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx), compare as cores
+  de Git, `--faint`, `--accent-ink` e `--navigation` sobre `--side`,
+  `--explorer-bg`, `--hover` e `--selected`.
+  Nas seis paletas de fábrica, mantenha contraste mínimo de 4,5:1 nessas
+  combinações. Cada estado do Git tem sua cor e uma letra que o identifica.
 
 ## Evolução e custo das verificações
 

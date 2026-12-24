@@ -28,7 +28,7 @@ p.chat-start { text-align: center; }
 .timeline-row { position: absolute; top: 0; left: 0; width: 100%; padding: 0 12px 16px; }
 .timeline-row:is(.text, .tool, .thinking, .orphan, .receipt) { padding-bottom: 8px; }
 .timeline-row .ghost-button, .mermaid-block > .ghost-button { min-height: var(--h-xs); padding: 2px 8px; color: var(--faint); font-size: var(--fs-xs); justify-self: start; }
-.new-divider { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--accent); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.new-divider { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .new-divider::after { content: ""; flex: 1; border-top: 1px solid var(--accent-line); }
 [data-jump-end] {
   flex: none; align-self: center; margin-block: 4px 8px;
@@ -58,7 +58,7 @@ p.chat-start { text-align: center; }
 .chat-markdown :is(h3, h4) { font-size: 1.071em; }
 .chat-markdown :first-child { margin-top: 0; }
 .chat-markdown :last-child { margin-bottom: 0; }
-.chat-markdown a { color: var(--accent); text-underline-offset: 2px; }
+.chat-markdown a { color: var(--accent-ink); text-underline-offset: 2px; }
 .md-block + .md-block > :first-child { margin-top: .55em; }
 .md-block + .md-block > :is(h1, h2, h3, h4):first-child { margin-top: .9em; }
 .md-block.fresh { animation: md-fade .3s ease-out; }
@@ -100,7 +100,7 @@ p.chat-start { text-align: center; }
 .tool-toggle .icon { width: 14px; height: 14px; }
 .tool-verb { flex: none; white-space: nowrap; }
 .tool-row:not(.failed) .tool-line:hover .tool-verb:not(.shimmer) { color: var(--text); }
-.subagent-row.running > .tool-line .tool-verb { color: var(--accent); }
+.subagent-row.running > .tool-line .tool-verb { color: var(--accent-ink); }
 .tool-target { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .tool-line .tool-path { display: block; color: var(--text); }
 .tool-line .tool-path:not(:disabled):hover { text-decoration: underline; }
@@ -192,7 +192,7 @@ p.chat-start { text-align: center; }
 .request-card.approval.pending { border-color: var(--warn-line); }
 .request-card.approval.pending .request-header { background: var(--warn-soft); color: var(--warn); }
 .request-card.question.pending { border-color: var(--accent-line); }
-.request-card.question.pending .request-header { background: var(--accent-soft); color: var(--accent); }
+.request-card.question.pending .request-header { background: var(--accent-soft); color: var(--accent-ink); }
 .request-card:not(.pending) .request-header { color: var(--faint); }
 .request-title { font-size: var(--fs-md); font-weight: 600; }
 .request-title strong { font-family: var(--mono); font-size: .93em; }
@@ -201,7 +201,7 @@ p.chat-start { text-align: center; }
 .request-deny input { flex: 1; width: auto; min-width: 12rem; min-height: var(--h-md); font-size: var(--fs-sm); }
 .request-actions .icon { width: 15px; height: 15px; }
 .request-scope, .request-state, .request-answer { color: var(--faint); font-size: var(--fs-sm); }
-.request-state:is(.allowed, .allowedSession), .request-answer.answered { color: var(--accent); }
+.request-state:is(.allowed, .allowedSession), .request-answer.answered { color: var(--accent-ink); }
 .request-state.denied { color: var(--danger); }
 .request-question { display: grid; gap: 10px; }
 .request-question > :not(.request-header) { margin-inline: 12px; }
@@ -255,7 +255,7 @@ p.chat-start { text-align: center; }
 .subagent-head h2 .icon { flex: none; width: 16px; height: 16px; color: var(--accent); }
 .subagent-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .subagent-state { color: var(--muted); font-weight: 600; }
-.subagent-state.running, .subagent-state.completed { color: var(--accent); }
+.subagent-state.running, .subagent-state.completed { color: var(--accent-ink); }
 .subagent-state.failed { color: var(--danger); }
 .subagent-summary { margin-top: 4px; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .subagent-empty { margin: auto; color: var(--faint); font-size: var(--fs-sm); }
@@ -270,7 +270,7 @@ p.chat-start { text-align: center; }
 .queue-toggle[aria-expanded=true] .icon { transform: rotate(180deg); }
 .queue-paused { display: flex; align-items: center; gap: 2px; color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
 .queue .ghost-button { min-height: var(--h-xs); padding: 1px 6px; color: var(--faint); font-size: var(--fs-xs); }
-.queue-paused .ghost-button { color: var(--accent); }
+.queue-paused .ghost-button { color: var(--accent-ink); }
 /* Three 32 px rows; the rest scrolls inside the list. An open editor takes the three rows and its text scrolls inside. */
 .queue-list { max-height: calc(3 * 32px + 1px); overflow: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .queue-row { display: flex; align-items: center; gap: 6px; height: 32px; padding: 6px 10px; }
@@ -291,7 +291,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .chat-composer {
   grid-template-columns: minmax(0, 1fr);
   position: relative; flex: 0 0 auto; display: grid; gap: 6px; width: var(--chat-panel-width); margin: 8px auto 16px; padding: 10px 10px 8px 14px;
-  border: 1px solid var(--field-line); border-radius: var(--r-xl); background: var(--raised);
+  border: 1px solid var(--field-line); border-radius: var(--r-xl); background: var(--composer-bg);
 }
 .chat-composer:focus-within, .chat-composer.dropping { border-color: var(--accent); outline: 2px solid var(--accent); }
 /* The composer's ring above replaces the field's own outline. */
@@ -304,7 +304,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-field textarea::selection { background: var(--selection); color: var(--text); }
 .composer-marks { max-height: calc(8 * 1.55em); padding: 2px 0; overflow: hidden; color: var(--text); font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
 .composer-bullet { color: transparent; background: radial-gradient(circle at 55% 50%, var(--text) 0 .13em, transparent .16em); }
-.composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent); }
+.composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent-ink); }
 .composer-status { color: var(--faint); font-size: var(--fs-xs); }
 .composer-marks mark[data-resource=terminal], .user-bubble .mention[data-resource=terminal] { box-shadow: inset 0 -2px var(--accent); }
 .composer-marks mark[data-resource=session], .user-bubble .mention[data-resource=session] { box-shadow: inset 0 -2px var(--line); }
@@ -384,11 +384,11 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-columns h3 { margin: 0 0 7px; font-size: var(--fs-xs); color: var(--text-soft); }
 .picker-model-list h3 { padding: 0 6px; }
 .picker-model-row { display: flex; align-items: center; min-width: 0; margin-bottom: 2px; border: 1px solid transparent; border-radius: var(--r-md); }
-.picker-model-row[data-selected=true] { background: var(--accent-soft); border-color: var(--accent-line); }
+.picker-model-row[data-selected=true] { background: var(--selected); border-color: var(--navigation-line); }
 .picker-model-row:hover { background: var(--hover); }
 .picker-model-select { flex: 1; min-width: 0; min-height: 44px; padding: 4px 2px 4px 7px; border: 0; gap: 8px; background: transparent; text-align: left; justify-content: flex-start; }
 .picker-model-select:not(:disabled):hover { background: transparent; }
-.picker-model-select > .icon { width: 14px; color: var(--accent); flex: none; }
+.picker-model-select > .icon { width: 14px; color: var(--navigation); flex: none; }
 .picker-model-icon { width: 27px; height: 27px; display: grid; place-items: center; flex: none; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); }
 .picker-agent-mark { display: inline-flex; align-items: center; color: var(--text-soft); white-space: nowrap; }
 .picker-agent-mark .icon { width: var(--control-icon); height: var(--control-icon); }
@@ -409,8 +409,8 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-effort-error p, .picker-effort [data-effort-stale] { white-space: normal; overflow-wrap: anywhere; }
 .picker-effort-options { display: grid; gap: 1px; }
 .picker-effort-options > button::before { content: ''; width: 9px; height: 9px; border: 1px solid var(--faint); border-radius: 50%; }
-.picker-effort-options > button[aria-checked=true] { color: var(--text); background: var(--accent-soft); font-weight: 600; }
-.picker-effort-options > button[aria-checked=true]::before { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--raised); }
+.picker-effort-options > button[aria-checked=true] { color: var(--text); background: var(--selected); font-weight: 600; }
+.picker-effort-options > button[aria-checked=true]::before { border-color: var(--navigation); background: var(--navigation); box-shadow: inset 0 0 0 2px var(--raised); }
 .picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; padding: 7px 9px; background: var(--side); }
 .picker-footer > div { display: flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--fs-xs); }
 .picker-footer > div .icon { flex: none; width: 14px; height: 14px; }
@@ -464,17 +464,17 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-review-agent { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .picker-review-agent div { display: grid; min-width: 0; }
 .picker-review-agent strong { color: var(--text); font-size: var(--fs-sm); }
-.picker-review-agent:last-child strong { color: var(--accent); }
+.picker-review-agent:last-child strong { color: var(--accent-ink); }
 .picker-review-agent small, .picker-review-mode small { display: block; color: var(--text-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .picker-review fieldset { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .picker-review legend { padding: 0 0 5px; font-size: var(--fs-xs); font-weight: 600; }
 .picker-review-mode { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px; min-height: 47px; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--r-md); cursor: pointer; }
 .picker-review-mode:hover { background: var(--hover); }
-.picker-review-mode:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.picker-review-mode:has(input:checked) { border-color: var(--navigation-line); background: var(--selected); }
 .picker-review-mode strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
 .picker-review-mode input { appearance: none; width: 14px; height: 14px; margin: 0 3px 0 0; border: 1px solid var(--faint); border-radius: 50%; background: transparent; }
-.picker-review-mode input:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px); }
-.picker-review-mode:has(input:checked) .picker-model-icon { border-color: var(--accent-line); color: var(--accent); }
+.picker-review-mode input:checked { border-color: var(--navigation); background: radial-gradient(circle, var(--navigation) 0 3px, transparent 3.5px); }
+.picker-review-mode:has(input:checked) .picker-model-icon { border-color: var(--navigation-line); color: var(--navigation); }
 .picker-review-mode .icon { width: 15px; }
 .picker-review .picker-footer { border-top: 1px solid var(--line); }
 @container conversation (max-width: 555px) {
@@ -580,7 +580,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 }
 
 .write-preview { overflow-wrap: anywhere; }
-.write-preview summary { color: var(--accent); margin-block: 4px; }
+.write-preview summary { color: var(--accent-ink); margin-block: 4px; }
 
 .picker-agent-label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 

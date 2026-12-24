@@ -1,4 +1,4 @@
-import {defaults,invalidSetting,type Settings} from './catalog'
+import {defaults,invalidSetting,isOfficialTheme,type Settings} from './catalog'
 import {type Rule,validRule,normalizeKey,resolveKeys} from './bindings'
 import {conditionKeys,type Context} from './when'
 import {readConfig,editConfig} from './jsonc'
@@ -40,7 +40,8 @@ export function planImport(doc:'settings'|'keys',base:string,input:string,comman
  return Object.entries(incoming).map(([key,value])=>{
   const rule=keys&&validRule(value)?value:undefined
   const name=rule?rule.command+' · '+rule.key:key
-  const supported=keys?supportedRule(value,commands,known):Object.hasOwn(defaults,key)&&!invalidSetting({[key]:value})
+  const supported=keys?supportedRule(value,commands,known):
+   key==='workbench.colorTheme'?isOfficialTheme(value):Object.hasOwn(defaults,key)&&!invalidSetting({[key]:value})
   let old:unknown=keys?undefined:current[key]
   if(rule&&supported){
    const target=rule.command.replace(/^-/,'')

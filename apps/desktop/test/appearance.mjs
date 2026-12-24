@@ -18,9 +18,9 @@ const color=(page,key,value)=>page.eval((key,value)=>{
   input.dispatchEvent(new Event('change',{bubbles:true}))
 },key,value)
 
-const portugueseThemes=['Escuro','Claro','Alto contraste','Amora clara','Amora escura','Pétala clara','Pétala escura','Pitaya clara','Pitaya escura']
-const englishThemes=['Dark','Light','High contrast','Amora Light','Amora Dark','Pétala Light','Pétala Dark','Pitaya Light','Pitaya Dark']
-export const themeIds=['dark','light','contrast','amora-light','amora-dark','petala-light','petala-dark','pitaya-light','pitaya-dark']
+const portugueseThemes=['Midori clara','Midori escura','Sumire clara','Sumire escura','Sakura clara','Sakura escura']
+const englishThemes=['Midori Light','Midori Dark','Sumire Light','Sumire Dark','Sakura Light','Sakura Dark']
+export const themeIds=['light','dark','sumire-light','sumire-dark','sakura-light','sakura-dark']
 const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('select[data-preference=theme] option')].map(o=>o.textContent))
 
 export async function selectTheme(page,id){
@@ -40,14 +40,8 @@ export async function switchTheme(page,id){
 }
 
 const roseAccents={
-  'amora-light':'ab1761','amora-dark':'ff86c8',
-  'petala-light':'b54c70','petala-dark':'f39eba',
-  'pitaya-light':'d80066','pitaya-dark':'ff4f99',
-}
-const roseSelections={
-  'amora-light':'edd0e4','amora-dark':'633254',
-  'petala-light':'f5d7df','petala-dark':'53404a',
-  'pitaya-light':'f9d7e7','pitaya-dark':'4f273c',
+  'sumire-light':'ab1761','sumire-dark':'ff86c8',
+  'sakura-light':'b54c70','sakura-dark':'f39eba',
 }
 const rgb=hex=>hex.match(/../g).map(x=>parseInt(x,16))
 const luminance=ink=>{
@@ -73,17 +67,23 @@ async function sampleColors(page,properties){
   },properties)
 }
 
-test('PACK-101 As seis paletas diferem em luminosidade e acentos',async t=>{
+test('PACK-101 As seis paletas distinguem cabeçalhos, atividade, sessão e compositor',async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('Confira as notas da revisão.')
   const surfaces=new Set()
-  for(const [id,hex] of Object.entries(roseAccents)){
+  for(const id of themeIds){
     await switchTheme(page,id)
     await waitFor(page,()=>document.querySelector('.composer-send:not(:disabled)'))
     const colors=await sampleColors(page,{
       canvas:['html','background-color'],ink:['html','color'],
+      accent:['html','--accent'],navigation:['html','--navigation'],selectedToken:['html','--selected'],
+      heading:['.nav-heading','background-color'],tabs:['.workspace-tabs','background-color'],
+      explorerHeading:['.explorer-heading','background-color'],explorer:['.explorer','background-color'],
+      activity:['.nav-activity-row:has([aria-current=page])','background-color'],
+      tab:['.workspace-tab [aria-selected=true]','color'],
+      composer:['.chat-composer','background-color'],composerHint:['html','--faint'],
       active:['.session-row:has([aria-current=page]) .nav-session .icon','color'],
       selected:['.session-row:has([aria-current=page])','background-color'],
       selectedInk:['.session-row [aria-current=page]','color'],
@@ -91,23 +91,36 @@ test('PACK-101 As seis paletas diferem em luminosidade e acentos',async t=>{
       button:['.composer-send','background-color'],buttonInk:['.composer-send','color'],
     })
     const indicator=await page.eval(()=>getComputedStyle(document.querySelector('.activity-rail button[aria-current=page]')).boxShadow)
-    assert.ok(indicator.includes('rgb('+rgb(hex).join(', ')+')'),id+' active indicator')
-    assert.deepEqual(colors.active,rgb(hex),id+' sidebar icon')
-    assert.deepEqual(colors.button,rgb(hex),id+' send button')
-    assert.ok(colors.selected[0]>colors.selected[1],id+' rose selection')
-    assert.deepEqual(colors.selected,rgb(roseSelections[id]),id+' rendered sidebar selection')
+    assert.ok(indicator.includes('rgb('+colors.navigation.join(', ')+')'),id+' active indicator')
+    assert.deepEqual(colors.active,colors.navigation,id+' sidebar icon')
+    assert.deepEqual(colors.tab,colors.navigation,id+' selected tab')
+    assert.deepEqual(colors.selectedInk,colors.navigation,id+' selected session')
+    assert.deepEqual(colors.heading,colors.tabs,id+' shared header')
+    assert.deepEqual(colors.heading,colors.explorerHeading,id+' explorer header')
+    assert.notDeepEqual(colors.heading,colors.side,id+' distinct header')
+    assert.notDeepEqual(colors.explorer,colors.side,id+' explorer surface')
+    assert.ok(contrastRatio(colors.activity,colors.side)<contrastRatio(colors.selected,colors.side),id+' session emphasis')
+    assert.notDeepEqual(colors.composer,colors.canvas,id+' composer surface')
+    assert.ok(contrastRatio(colors.composerHint,colors.composer)>=4.5,id+' composer hint')
+    assert.ok(contrastRatio(colors.tab,colors.canvas)>=4.5,id+' tab title')
+    assert.notDeepEqual(colors.active,colors.button,id+' navigation and actions')
+    assert.deepEqual(colors.button,colors.accent,id+' send button')
+    if(id in roseAccents)assert.deepEqual(colors.button,rgb(roseAccents[id]),id+' rose accent')
+    // CSS and canvas can round a color-mix channel to adjacent bytes.
+    assert.ok(colors.selected.every((v,i)=>Math.abs(v-colors.selectedToken[i])<=1),id+' rendered sidebar selection')
     assert.notDeepEqual(colors.selected,colors.side,id+' selected row')
-    assert.equal(luminance(colors.canvas)>.5,id.endsWith('-light'),id+' surface')
-    assert.equal(await page.eval(()=>getComputedStyle(document.documentElement).colorScheme),id.endsWith('-light')?'light':'dark')
+    const light=id==='light'||id.endsWith('-light')
+    assert.equal(luminance(colors.canvas)>.5,light,id+' surface')
+    assert.equal(await page.eval(()=>getComputedStyle(document.documentElement).colorScheme),light?'light':'dark')
     assert.ok(contrastRatio(colors.ink,colors.canvas)>=4.5,id+' text')
     assert.ok(contrastRatio(colors.selectedInk,colors.selected)>=4.5,id+' selected row text')
     assert.ok(contrastRatio(colors.buttonInk,colors.button)>=4.5,id+' send arrow')
     surfaces.add(colors.canvas.join(','))
   }
-  assert.equal(surfaces.size,6)
+  assert.equal(surfaces.size,themeIds.length)
 })
 
-test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos nove temas',async t=>{
+test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos seis temas',async t=>{
   const page=await desktop(t)
   const [{path}]=await seedProjects(page,['Api'],{'nota.js':'export const valor = 1;\n'})
   writeFileSync(join(path,'nota.js'),'export const valor = 2;\n')
@@ -137,7 +150,7 @@ test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos nove
     assert.notEqual(diff[0],diff[1],id+' diff marks')
     assert.ok(diff.every(ink=>ink!=='rgba(0, 0, 0, 0)'),id+' visible diff marks')
     const title='Terminal · 1'
-    if(id==='dark')await newTab(page,'Novo terminal')
+    if(id===themeIds[0])await newTab(page,'Novo terminal')
     else await page.eval(title=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.textContent===title).click(),title)
     await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.trim())
     const terminal=await sampleColors(page,{
@@ -174,7 +187,7 @@ async function prepareThemePreviews(page,directory){
   await page.reload()
 }
 
-test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
+test('PACK-086 Os seis temas mantêm a aba ativa integrada ao painel',async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   for(const n of [2,3]){
@@ -208,22 +221,22 @@ test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
         attached:tab.getBoundingClientRect().bottom===strip.getBoundingClientRect().bottom,
         fill:skin.backgroundColor,canvas:getComputedStyle(document.documentElement).backgroundColor,
         stripe:skin.boxShadow,border:paint(skin.borderTopColor),
-        icon:icon&&paint(getComputedStyle(icon).color),accent:paint(getComputedStyle(document.documentElement).getPropertyValue('--accent')),
+        icon:icon&&paint(getComputedStyle(icon).color),navigation:paint(getComputedStyle(document.documentElement).getPropertyValue('--navigation')),
         shoulders:['::before','::after'].map(side=>getComputedStyle(tab,side).backgroundImage),
         separator:[separator.content,separator.width,paint(separator.backgroundColor)],
       }
     })
     assert.ok(state.attached,id)
     assert.equal(state.fill,state.canvas,id)
-    assert.equal(state.icon,state.accent,id)
+    assert.equal(state.icon,state.navigation,id)
     assert.equal(state.stripe,'none',id)
-    assert.notEqual(state.border,state.accent,id+' neutral top border')
+    assert.notEqual(state.border,state.navigation,id+' neutral top border')
     assert.ok(state.shoulders.every(shoulder=>shoulder.startsWith('radial-gradient(')),id)
     assert.equal(state.separator[0],'""',id)
     assert.equal(state.separator[1],'1px',id)
     assert.notEqual(state.separator[2],'0,0,0,0',id)
-    assert.notEqual(state.separator[2],state.accent,id+' subtle separator')
-    if(previews&&id in roseAccents){
+    assert.notEqual(state.separator[2],state.navigation,id+' subtle separator')
+    if(previews){
       await waitFor(page,()=>document.querySelector('.assistant-author')&&document.querySelector('.chat-composer textarea'))
       await page.eval(()=>document.querySelector('.chat-composer textarea').focus())
       await page.type('Confira o resumo em Rascunhos.')
@@ -327,7 +340,7 @@ async function assertPaintedSelection(page,rect,colors,label){
   assert.ok(contrastRatio(colors.ink,colors.highlight)>=4.5,label+' text contrast')
 }
 
-test('PACK-076 Seleção legível por mouse e teclado nos nove temas',async t=>{
+test('PACK-076 Seleção legível por mouse e teclado nos seis temas',async t=>{
   const page=await composerWithMention(t)
   for(const id of themeIds){
     await switchTheme(page,id)
@@ -390,7 +403,7 @@ test('Aparência mantém Seti mesmo se o arquivo de preferências tentar ocultar
   }))
 })
 
-test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
+test('PACK-084 Aparência agrupa os temas por família, com a versão clara antes da escura',async t=>{
   const page=await desktop(t)
   await appearance(page)
   assert.deepEqual(await themeOptions(page),portugueseThemes)
@@ -400,9 +413,9 @@ test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
   assert.deepEqual(await themeOptions(page),englishThemes)
 })
 
-test('PACK-085 Seis novas escolhas persistem no reinício',async t=>{
+test('PACK-085 As seis escolhas persistem no reinício',async t=>{
   const page=await desktop(t)
-  for(const id of themeIds.slice(3)){
+  for(const id of themeIds){
     await appearance(page)
     await selectTheme(page,id)
     await page.restart()
@@ -413,16 +426,16 @@ test('PACK-085 Seis novas escolhas persistem no reinício',async t=>{
   }
 })
 
-test('THEME-01 aparência oferece os nove temas especificados',async t=>{
+test('THEME-01 aparência oferece os seis temas especificados',async t=>{
   const page=await desktop(t,'scripted',{locale:null})
   await appearance(page)
   assert.deepEqual(await themeOptions(page),englishThemes)
   const backgrounds=[]
-  for(const preset of ['dark','light','contrast']){
+  for(const preset of themeIds){
     await selectTheme(page,preset)
     backgrounds.push(await page.eval(()=>getComputedStyle(document.documentElement).backgroundColor))
   }
-  assert.equal(new Set(backgrounds).size,3)
+  assert.equal(new Set(backgrounds).size,themeIds.length)
 })
 
 test('THEME-02 tema e ajustes persistem na interface editor diff e terminal',async t=>{
@@ -473,4 +486,59 @@ test('THEME-02 tema e ajustes persistem na interface editor diff e terminal',asy
   await page.eval(()=>[...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el=>el.textContent==='Novo terminal').click())
   await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.trim())
   assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-scrollable-element')).backgroundColor),'rgb(24, 44, 67)')
+})
+
+test('THEME-03 estados do Git e textos secundários continuam legíveis nas seis paletas',async t=>{
+  const page=await desktop(t)
+  await appearance(page)
+  const gitColors=['git-modified','added','removed','git-renamed','git-untracked','git-conflict']
+  const inks=[...gitColors,'faint','accent-ink','navigation']
+  const surfaces=['side','explorer-bg','hover','selected']
+  const tokens=Object.fromEntries([...inks,...surfaces,'accent'].map(name=>[name,['html','--'+name]]))
+  for(const id of themeIds){
+    await selectTheme(page,id)
+    const colors=await sampleColors(page,tokens)
+    assert.notDeepEqual(colors.accent,colors.navigation,id+' actions and navigation')
+    assert.equal(new Set(gitColors.map(name=>colors[name].join(','))).size,gitColors.length,id+' Git')
+    for(const surface of surfaces){
+      for(const ink of inks){
+        const ratio=contrastRatio(colors[ink],colors[surface])
+        assert.ok(ratio>=4.5,`${id} ${ink} / ${surface}: ${ratio.toFixed(2)}`)
+      }
+    }
+  }
+})
+
+test('THEME-04 navegação e seleção podem ser alteradas e restauradas sem mudar ações e foco',async t=>{
+  const page=await desktop(t)
+  await appearance(page)
+  const properties={
+    accent:['html','--accent'],navigation:['html','--navigation'],
+    selected:['html','--selected'],selection:['html','--selection'],
+  }
+  const initial=await sampleColors(page,properties)
+  await color(page,'accent','#ffdb90')
+  await waitFor(page,()=>document.querySelector('[data-restore="mirai.colors.accent"]'))
+  assert.deepEqual(await sampleColors(page,properties),{...initial,accent:rgb('ffdb90')})
+  await color(page,'navigation','#dfaaff')
+  await waitFor(page,()=>document.querySelector('[data-restore="mirai.colors.navigation"]'))
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.type('Revisar')
+  const colors=await sampleColors(page,{
+    ...properties,focus:['.chat-composer','outline-color'],action:['.composer-send','background-color'],
+    tab:['.workspace-tab[data-selected=true] [role=tab] .icon','color'],
+    row:['.session-row:has([aria-current=page])','background-color'],
+  })
+  assert.deepEqual(colors.focus,rgb('ffdb90'))
+  assert.deepEqual(colors.action,colors.focus)
+  assert.deepEqual(colors.tab,rgb('dfaaff'))
+  assert.deepEqual(colors.row,colors.selected)
+  assert.notDeepEqual(colors.selected,initial.selected)
+  assert.notDeepEqual(colors.selection,initial.selection)
+  await appearance(page)
+  await page.eval(()=>document.querySelector('[data-restore="mirai.colors.navigation"]').click())
+  await waitFor(page,()=>!document.querySelector('[data-restore="mirai.colors.navigation"]'))
+  assert.deepEqual(await sampleColors(page,properties),{...initial,accent:rgb('ffdb90')})
 })
