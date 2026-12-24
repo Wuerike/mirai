@@ -461,7 +461,7 @@ test('THEME-02 tema e ajustes persistem na interface editor diff e terminal',asy
   await waitFor(page,()=>document.querySelector('.rail-settings'))
   assert.deepEqual(await page.eval(()=>[document.documentElement.dataset.theme,getComputedStyle(document.documentElement).backgroundColor,
     getComputedStyle(document.documentElement).color]),['light','rgb(24, 44, 67)','rgb(241, 244, 255)'])
-  await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
+  await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]')?.click())
   const decorations={
     'nota.txt':['M','rgb(222, 67, 169)'],'renomeado.txt':['R','rgb(211, 189, 236)'],
     'novo.txt':['U','rgb(147, 218, 226)'],'conflito.txt':['C','rgb(239, 180, 116)'],

@@ -73,6 +73,8 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
   },[strip,allowSplit])
   const dragging=useTabDrag(layout,edit,allowSplit,strip.layout)
   const drop=dragging.feedback?.drop
+  const reorient=drop && 'side' in drop && layout.groups.some(group=>
+    group.keys.length===1 && group.keys[0]===dragging.feedback?.preview.key)
   const length=frameWidth-panelGap
   const limit=columns ? minimum/length : 0
   const width=Math.max(limit,Math.min(1-limit,preview.columns ?? layout.ratio))
@@ -139,7 +141,7 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
       const key=tabKey(selected)
       return <section key={key} id={tabPanelId(key)} role="tabpanel" aria-labelledby={tabButtonId(key)}
         className={'workspace-pane-content'+(selected.kind==='session' || selected.kind==='subagent' ? ' chat-view' : '')}
-        data-pane={group.id} data-focused={focused} data-split-edge={drop?.group===group.id && 'side' in drop ? drop.side : undefined}
+        data-pane={group.id} data-focused={focused} data-split-edge={(reorient || drop?.group===group.id) && drop && 'side' in drop ? drop.side : undefined}
         style={{gridArea:area({...bounds,top:bounds.top+1})}}
         tabIndex={-1} onPointerDownCapture={event=>{
           focus(group.id)

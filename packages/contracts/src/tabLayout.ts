@@ -120,7 +120,8 @@ export function moveTab(state:TabStrip,key:string,destination:TabGroupId,anchor?
 
 export function canSplitTab(layout:TabLayout,key:string,side:TabSide,destination?:TabGroupId) {
   const source=layout.groups.find(group=>group.keys.includes(key))
-  if(!source || source.keys.length<2)return false
+  if(!source)return false
+  if(source.keys.length===1 && layout.groups.length!==2)return false
   const group=destination ?? source.id
   const root=layout.split
   return !root || tabAxis(side)!==root.axis && (root.first===group || root.second===group)
@@ -130,9 +131,16 @@ export function splitTab(state:TabStrip,key:string,side:TabSide,destination?:Tab
   const layout=layoutFor(state)
   if(!canSplitTab(layout,key,side,destination))return state
   const source=layout.groups.find(group=>group.keys.includes(key))!
+  const before=side==='top' || side==='left'
+  // Moving the only tab of a pair changes the axis instead of creating an empty group.
+  if(source.keys.length===1){
+    const other=layout.groups.find(group=>group!==source)!
+    const groups=before ? [source,other] : [other,source]
+    const split={axis:tabAxis(side),first:groups[0].id,second:groups[1].id}
+    return withTabLayout(state,{...layout,groups,focus:source.id,split})
+  }
   const target=destination ?? source.id
   const id=groupIds.find(id=>!layout.groups.some(group=>group.id===id))!
-  const before=side==='top' || side==='left'
   const division:TabSplit={axis:tabAxis(side),first:before ? id : target,second:before ? target : id}
   const split=layout.split ? replaceNode(layout.split,target,division) as TabSplit : division
   const groups=layout.groups.map(group=>withoutKey(group,key))

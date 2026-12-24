@@ -80,7 +80,7 @@ async function activity(page){
   await waitFor(page,()=>document.querySelector('[data-activity-manage]'))
 }
 async function openFile(page,name){
-  await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
+  await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]')?.click())
   await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
   await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
   await expandProject(page)

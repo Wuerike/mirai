@@ -22,15 +22,16 @@ export function WindowTitleBar({navigationVisible, toggleNavigation, explorerVis
     return onAppearance(sync)
   }, [])
 
-  const explorerLabel = t(explorerVisible ? 'collapseExplorer' : 'showExplorer')
+  const navigationLabel = t(navigationVisible ? 'collapseLeftSidebar' : 'showLeftSidebar')
+  const explorerLabel = t(explorerVisible ? 'collapseRightSidebar' : 'showRightSidebar')
   return <div className="window-titlebar" data-density="header">
     <div className="window-brand">
       <img src="./mirai.svg" width="22" height="22" alt="" draggable={false}/>
     </div>
     <span className="window-caption">Mirai</span>
     <div className="window-actions">
-      <IconButton data-nav-toggle icon={navigationVisible ? 'menuOpen' : 'menu'} label={t('toggleLeftSidebar')}
-        title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'}
+      <IconButton data-nav-toggle icon={navigationVisible ? 'menuOpen' : 'menu'} label={navigationLabel}
+        title={navigationLabel+' ('+shortcut('app.toggleNavigation','Mod+B')+')'}
         aria-controls="workspace-navigation" aria-expanded={navigationVisible} onClick={toggleNavigation}/>
       <IconButton data-explorer-toggle icon={explorerVisible ? 'panelOpen' : 'panel'} label={explorerLabel}
         title={explorerLabel+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}

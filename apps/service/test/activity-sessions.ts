@@ -125,6 +125,22 @@ test('PACK-080 Cinco tipos preservam identidade ao reordenar',()=>{
   assert.equal(moveTab(state,tabKey(tabs[0]),'primary',{key:'removed in another revision',edge:'before'}),state)
 })
 
+test('Mudar o eixo de dois grupos reaproveita a aba isolada e mantém as proporções',()=>{
+  const tabs:WorkspaceTab[]=['one','two','three'].map(path=>({kind:'file',target:env,path}))
+  const [one,two,three]=tabs.map(tabKey)
+  const initial=splitTab({tabs,selected:one,revision:0},three,'right')
+  const columns={...initial,layout:{...layoutFor(initial),ratio:.6}}
+  assert.equal(splitTab(columns,three,'right'),columns)
+  assert.equal(splitTab(columns,three,'top','tertiary'),columns)
+  const rows=splitTab(columns,three,'top','primary')
+  assert.equal(validTabLayout(rows.tabs,rows.layout),true)
+  assert.deepEqual(layoutFor(rows).groups.map(g=>g.keys),[[three],[one,two]])
+  assert.deepEqual(layoutFor(rows).split,{axis:'rows',first:'secondary',second:'primary'})
+  assert.equal(rows.selected,three)
+  const restored=splitTab(rows,three,'right','secondary')
+  assert.deepEqual(restored,columns)
+})
+
 test('PACK-082 Terceira coluna é inválida',()=>{
   const tabs:WorkspaceTab[]=['one','two','three'].map(path=>({kind:'file',target:env,path}))
   const [one,two,three]=tabs.map(tabKey)

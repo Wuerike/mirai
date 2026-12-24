@@ -132,14 +132,14 @@ rótulos que nomeiam coisas.
 
 | Região | Nome na interface | Nome no código |
 |---|---|---|
-| Coluna esquerda inteira | "Navegação" (aria), "barra lateral" (textos) | `aside.sidebar#workspace-navigation` |
+| Coluna esquerda inteira | "Navegação" (aria), "Mostrar barra lateral esquerda" ou "Recolher barra lateral esquerda" | `aside.sidebar#workspace-navigation` |
 | Trilho de ícones à esquerda | "Seções" (aria). Botões: "Mirai: início", "Atividades", "Projetos", "Arquivo", "Configurações" | `.activity-rail`, `rail` |
 | Lista ao lado do trilho | Título conforme a seção: "Atividades", "Projetos", "Arquivo", "Configurações" | `.sidebar-panel`, `.nav-group` |
 | Item de atividade na lista | Título da atividade; ao abrir, mostra sessões, subagentes, terminais e "Conferir entrega" | `.nav-activity`, `entry()` |
 | Faixa de abas | "Abas da atividade" (aria), "barra de abas" (Configurações), botão "Nova aba" | `WorkspaceTabs`, `NewTabMenu` |
 | Área principal | sem nome | `#workspace-main` |
 | Início | "Mirai", "Começar uma atividade", "Cadastrar projetos" | `Home` |
-| Painel direito | "Explorador da atividade" (aria), "Painel da atividade" (abas), "Mostrar/Recolher explorador" | `RightSidebar`, `#workspace-explorer`, `.explorer` |
+| Painel direito | "Explorador da atividade" (aria), "Painel da atividade" (abas), "Mostrar barra lateral direita" ou "Recolher barra lateral direita" | `RightSidebar`, `#workspace-explorer`, `.explorer` |
 | Abas do painel direito | "Arquivos", "Alterações", "Verificações" | `ExplorerTab`: `files`, `changes`, `checks` |
 | Raízes da árvore de Arquivos | "Rascunhos" e uma raiz por projeto | `draftsKey`, `projectId` |
 | Coluna do chat | "Conversa", "Mensagens", "Fila", "Pedido pendente", "Local da sessão" | `Conversation`, `Timeline`, `QueueCards`, `PendingDock` |

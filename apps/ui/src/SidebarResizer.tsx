@@ -16,34 +16,51 @@ export function useSidebarWidth() {
   return [width,resize] as const
 }
 
-// Measure from the grab point so the frame inset and the handle width never shift the panel.
-function useResizeDrag(width:number, resize:(value:number)=>void, direction:1|-1) {
+type ResizerProps={
+  width:number
+  available:number
+  resize:(value:number)=>void
+  preview?:(value:number|undefined)=>void
+}
+
+// A drawer previews the visible width until release. A docked panel resizes live.
+function useResizeDrag({width,available,resize:commit,preview}:ResizerProps, direction:1|-1) {
+  const minimum=direction===1?min:explorerWidth.min
+  const limit=Math.min(direction===1?max:explorerWidth.max,available)
+  const bound=(value:number)=>Math.round(Math.max(minimum,Math.min(limit,value)))
+  const resize=(value:number)=>commit(bound(value))
   const start=useRef({x:0,width})
-  function move(event:PointerEvent<HTMLHRElement>) {
-    if(event.currentTarget.hasPointerCapture(event.pointerId)) {
-      resize(start.current.width + direction*(event.clientX-start.current.x))
-    }
-  }
-  return {
+  const valueAt=(x:number)=>bound(start.current.width+direction*(x-start.current.x))
+  const drag={
     onPointerDown(event:PointerEvent<HTMLHRElement>) {
       if(event.button!==0 || !event.isPrimary)return
       event.preventDefault()
       start.current={x:event.clientX,width}
       event.currentTarget.setPointerCapture(event.pointerId)
     },
-    onPointerMove:move,
-    onPointerUp:move,
+    onPointerMove(event:PointerEvent<HTMLHRElement>) {
+      if(!event.currentTarget.hasPointerCapture(event.pointerId))return
+      const next=valueAt(event.clientX)
+      if(preview)preview(next)
+      else commit(next)
+    },
+    onPointerUp(event:PointerEvent<HTMLHRElement>) {
+      if(!event.currentTarget.hasPointerCapture(event.pointerId))return
+      const next=valueAt(event.clientX)
+      preview?.(undefined)
+      if(!preview || next!==start.current.width)commit(next)
+    },
+    onLostPointerCapture:()=>preview?.(undefined),
   }
+  return {drag,resize,limit}
 }
 
-type ResizerProps={width:number;available:number;resize:(value:number)=>void}
-
-export function SidebarResizer({width,available,resize:commit}:ResizerProps) {
-  const limit=Math.min(max,available)
-  const resize=(value:number)=>commit(Math.max(min,Math.min(limit,value)))
+export function SidebarResizer(props:ResizerProps) {
+  const {width}=props
+  const {drag,resize,limit}=useResizeDrag(props,1)
   return <hr className="sidebar-resizer" aria-orientation="vertical" aria-label={t('sidebarWidth')} tabIndex={0}
     aria-valuenow={width} aria-valuemin={min} aria-valuemax={limit} title={t('resizeSidebarHint')}
-    {...useResizeDrag(width,resize,1)}
+    {...drag}
     onDoubleClick={()=>resize(initial)}
     onKeyDown={e=>{
       if(e.key==='ArrowLeft'){e.preventDefault();resize(width-16)}
@@ -60,12 +77,12 @@ export function useExplorerWidth() {
 }
 
 /** The right edge's handle: the explorer's width is measured from the window's right side. */
-export function ExplorerResizer({width,available,resize:commit}:ResizerProps) {
-  const limit=Math.min(explorerWidth.max,available)
-  const resize=(value:number)=>commit(Math.max(explorerWidth.min,Math.min(limit,value)))
+export function ExplorerResizer(props:ResizerProps) {
+  const {width}=props
+  const {drag,resize,limit}=useResizeDrag(props,-1)
   return <hr className="explorer-resizer" aria-orientation="vertical" aria-label={t('explorerWidth')} tabIndex={0}
     aria-valuenow={width} aria-valuemin={explorerWidth.min} aria-valuemax={limit} title={t('resizeSidebarHint')}
-    {...useResizeDrag(width,resize,-1)}
+    {...drag}
     onDoubleClick={()=>resize(explorerWidth.initial)}
     onKeyDown={e=>{
       if(e.key==='ArrowLeft'){e.preventDefault();resize(width+16)}

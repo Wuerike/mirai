@@ -40,7 +40,7 @@ export async function seedProjects(page, names, files={'README.md':'projeto\n'})
 const tab = (page,title)=>click(page,`[role="tab"][title="${title}"]`)
 async function showExplorer(page) {
   await waitFor(page,()=>document.querySelector('[data-activity-manage]'))
-  if(await page.eval(()=>!!document.querySelector('[aria-label="Mostrar explorador"]')))await click(page,'[aria-label="Mostrar explorador"]')
+  if(await page.eval(()=>!!document.querySelector('[data-explorer-toggle][aria-expanded=false]')))await click(page,'[data-explorer-toggle][aria-expanded=false]')
 }
 test('GIT painel recolhido pausa consultas e atualiza o status e o PR ao reabrir',async t=>{
   const page=await desktop(t)
@@ -48,7 +48,7 @@ test('GIT painel recolhido pausa consultas e atualiza o status e o PR ao reabrir
   await showExplorer(page)
   await tab(page,'Arquivos')
   await waitFor(page,()=>document.querySelector('.tree-head-detail')?.textContent)
-  await click(page,'button[aria-label="Recolher explorador"]')
+  await click(page,'button[data-explorer-toggle][aria-expanded=true]')
   await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
   await page.fileRequests('start')
   const queries=async()=>(await page.fileRequests()).map(r=>r.action).filter(a=>a==='git.status'||a==='github.pr')

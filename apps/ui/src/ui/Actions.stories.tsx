@@ -1,3 +1,4 @@
+import {PaneDivider} from '../tabs/PaneDivider'
 import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
 import type { EffortLevel } from '@mirai/contracts'
 import { EffortOptions, ModelCatalogPanel, type PickerSelection } from '../chat/ModelCatalogPanel'
@@ -169,6 +170,8 @@ export function ControlesDaConversa(){
 }
 
 export function NavegacaoEPainel(){
+  const [width,setWidth]=useState(220)
+  const [preview,setPreview]=useState<number>()
   const trigger=useRef<HTMLButtonElement>(null)
   const [open,setOpen]=useState(false)
   const [settings,setSettings]=useState(false)
@@ -177,7 +180,7 @@ export function NavegacaoEPainel(){
   function navigate(toSettings:boolean){setSettings(toSettings);setExpanded(true)}
   function close(){setOpen(false);trigger.current?.focus()}
   return <div>
-    <div className="shell" data-nav-collapsed="true" style={{height:280,'--side-width':'200px','--panel-gap':'4px'} as React.CSSProperties}>
+    <div className="shell" data-nav-collapsed="true" style={{height:280,'--side-width':(preview??width)+'px','--panel-gap':'4px'} as React.CSSProperties}>
       <aside className="sidebar">
         <nav className="activity-rail" aria-label={t('sections')}>
           <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} panel={panel} badge onClick={()=>navigate(false)}/>
@@ -188,6 +191,7 @@ export function NavegacaoEPainel(){
           <div className="nav-heading" style={{margin:0}}><h2>{settings?t('settings'):t('activities')}</h2></div>
         </div>
       </aside>
+      {expanded&&<SidebarResizer width={preview??width} available={236} preview={setPreview} resize={setWidth}/>}
     </div>
     <footer className="subscription-footer">
       <Button ref={trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?'example-panel':undefined}
@@ -214,4 +218,23 @@ export function Redimensionamento(){
       <aside className="explorer">{en?'Explorer':'Explorador'} · {right} px</aside>
     </div>
   </div>
+}
+
+function DividerExample({rows}:{rows:boolean}){
+  const [ratio,resize]=useState(.5)
+  const [preview,show]=useState<number>()
+  const value=preview??ratio
+  const tracks='minmax(0,'+value+'fr) 4px minmax(0,'+(1-value)+'fr)'
+  const label=locale()==='en'?'Tab':'Aba'
+  return <div style={{display:'grid',height:440,background:'var(--rail)',
+    gridTemplateColumns:rows?'1fr':tracks,gridTemplateRows:rows?tracks:'1fr'}}>
+    <div style={{background:'var(--canvas)'}}>{label} A</div>
+    <PaneDivider axis={rows?'rows':'columns'} area={rows?'2 / 1':'1 / 2'} columnLimit={.25}
+      ratio={value} preview={show} resize={resize}/>
+    <div style={{background:'var(--canvas)'}}>{label} B</div>
+  </div>
+}
+
+export function Divisores(){
+  return <div className="stack"><DividerExample rows={false}/><DividerExample rows/></div>
 }

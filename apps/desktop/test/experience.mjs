@@ -2296,6 +2296,54 @@ test('PACK-081 Divisão monta duas áreas distintas',async t=>{
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].map(item=>item.textContent)),creationLabels)
 })
 
+test('Troca direta entre colunas e linhas mantém as duas abas e os puxadores',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,1440,840)
+  await splitByDrag(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  await waitFor(page,()=>document.querySelectorAll('.conversation-body').length===2)
+  await page.eval(()=>{window.originalPanes=[...document.querySelectorAll('.workspace-pane-content')]})
+  for(const [side,target,orientation,first] of [
+    ['bottom',0,'horizontal',1],['left',1,'vertical',2],
+    ['top',1,'horizontal',2],['right',0,'vertical',1],
+  ]){
+    const from=await tabPoint(page,'Sessão 2')
+    const to=await page.eval((side,index)=>{
+      const rect=document.querySelectorAll('.workspace-pane-content')[index].getBoundingClientRect()
+      return {x:side==='left'?rect.left+8:side==='right'?rect.right-8:rect.left+rect.width/2,
+        y:side==='top'?rect.top+8:side==='bottom'?rect.bottom-8:rect.top+rect.height/2}
+    },side,target)
+    if(side==='bottom'){
+      const press={button:'left',buttons:1,clickCount:1}
+      await page.pointer({...press,...from,type:'mousePressed'})
+      await page.pointer({...press,...to,type:'mouseMoved'})
+      await waitFor(page,()=>document.querySelectorAll('.workspace-pane-content[data-split-edge=bottom]').length===2)
+      await page.key('Escape')
+      await page.pointer({...press,...to,type:'mouseReleased',buttons:0})
+      await waitFor(page,()=>!document.querySelector('[data-split-edge]') && document.querySelector('.pane-divider[aria-orientation=vertical]'))
+    }
+    await page.drag(from,to)
+    await waitFor(page,axis=>document.querySelector('.pane-divider')?.ariaOrientation===axis,orientation)
+    await waitPaneSelections(page,'Sessão '+first,'Sessão '+(3-first))
+    assert.deepEqual(await page.eval(()=>{
+      const divider=document.querySelector('.pane-divider')
+      const style=getComputedStyle(divider,'::before')
+      return [document.querySelectorAll('.pane-divider').length,window.originalPanes.every(el=>el.isConnected),
+        (style.backgroundImage.match(/radial-gradient/g)??[]).length]
+    }),[1,true,3])
+    await t.waitFor(async()=>{
+      const strip=await readTabs(page)
+      assert.equal(strip.layout.split.axis,orientation==='horizontal'?'rows':'columns')
+      assert.equal(strip.layout.groups.length,2)
+      assert.equal(strip.layout.focus,'secondary')
+    })
+  }
+  const saved=await readTabs(page)
+  await page.reload()
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  assert.deepEqual(await readTabs(page),saved)
+})
+
 test('As abas formam e restauram quatro painéis com divisores nos dois eixos',async t=>{
   const page=await activityWithSessions(t,5)
   await resizeView(page,1440,900)
@@ -2389,6 +2437,106 @@ async function checkColumns(page,expected){
     return widths.join()===values.join()
   },expected)
 }
+
+test('Laterais flutuantes ajustam a largura visível na janela mínima e preservam a preferência',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,500,580)
+  for(const [toggle,handle,panel,delta,initial,final] of [
+    ['[data-nav-toggle]','.sidebar-resizer','#navigation-panel',-60,400,340],
+    ['[data-explorer-toggle]','.explorer-resizer','#workspace-explorer',-60,300,360],
+  ]){
+    await clickCenter(page,toggle)
+    await waitFor(page,(s,w)=>document.querySelector(s)?.offsetWidth===w,panel,initial)
+    assert.ok(await page.eval((s,p)=>{
+      const edge=document.querySelector(s).getBoundingClientRect()
+      const panel=document.querySelector(p).getBoundingClientRect()
+      const x=edge.left+edge.width/2
+      return document.elementFromPoint(x,edge.top+30)===document.querySelector(s) &&
+        Math.abs(x-(s==='.sidebar-resizer'?panel.right:panel.left))<=3
+    },handle,panel))
+    await resizeHandle(page,handle,delta)
+    await waitFor(page,(s,w)=>document.querySelector('.drawer-backdrop') && document.querySelector(s)?.offsetWidth===w,panel,final)
+    assert.equal(await page.eval(()=>document.querySelector('.conversation-body').offsetWidth),438)
+    await page.key('Escape')
+    await waitFor(page,s=>document.activeElement.matches(s),toggle)
+    await clickCenter(page,toggle)
+    await waitFor(page,(s,w)=>document.querySelector(s)?.offsetWidth===w,panel,final)
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.drawer-backdrop'))
+  }
+  await resizeView(page,1440,760)
+  await checkColumns(page,[388,674,360])
+})
+
+test('Laterais flutuantes partem da borda visível quando a preferência excede a janela',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1800,760)
+  for(const [handle,key] of [['.sidebar-resizer','End'],['.explorer-resizer','Home']]){
+    await page.eval(s=>document.querySelector(s).focus(),handle)
+    await page.chord(key)
+    await waitFor(page,s=>document.querySelector(s).ariaValueNow==='560',handle)
+  }
+  await resizeView(page,500,580)
+  for(const [shortcut,handle,delta,initial,reset] of [
+    ['Mod+B','.sidebar-resizer',-20,404,400],
+    ['Mod+Alt+B','.explorer-resizer',20,440,300],
+  ]){
+    await page.chord(shortcut)
+    await waitFor(page,(s,width)=>document.querySelector(s)?.ariaValueNow===String(width),handle,initial)
+    await resizeHandle(page,handle,delta)
+    await waitFor(page,(s,width)=>document.querySelector(s).ariaValueNow===String(width),handle,initial-20)
+    await resizeHandle(page,handle,0)
+    await waitFor(page,(s,width)=>document.querySelector(s).ariaValueNow===String(width),handle,reset)
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.drawer-backdrop'))
+  }
+})
+
+test('Laterais flutuantes encaixam ao soltar sem deslocar os chats durante o gesto',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,1600,760)
+  await splitByDrag(page)
+  await checkColumns(page,[448,566,566,0])
+  await page.chord('Mod+Alt+B')
+  await waitFor(page,()=>document.querySelector('.drawer-backdrop') && document.querySelector('.explorer-resizer'))
+  const start=await page.eval(()=>{
+    const r=document.querySelector('.explorer-resizer').getBoundingClientRect()
+    return {x:r.left+r.width/2,y:r.top+70,button:'left',buttons:1,clickCount:1}
+  })
+  await page.pointer({...start,type:'mousePressed'})
+  await page.pointer({...start,type:'mouseMoved',x:start.x+48})
+  await checkColumns(page,[448,566,566,252])
+  assert.ok(await page.eval(()=>!!document.querySelector('.drawer-backdrop')))
+  await page.pointer({...start,type:'mouseReleased',buttons:0,x:start.x+48})
+  await checkColumns(page,[448,438,438,252])
+  await waitFor(page,()=>!document.querySelector('.drawer-backdrop'))
+  await resizeView(page,1280,760)
+  await page.chord('Mod+B')
+  await waitFor(page,()=>document.querySelector('.drawer-backdrop') && document.querySelector('.sidebar-resizer'))
+  await resizeHandle(page,'.sidebar-resizer',-64)
+  await checkColumns(page,[384,438,438,0])
+  await waitFor(page,()=>!document.querySelector('.drawer-backdrop'))
+})
+
+test('Laterais flutuantes aceitam teclado e encaixam sem substituir a outra lateral',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,800,660)
+  await clickCenter(page,'[data-explorer-toggle]')
+  await waitFor(page,()=>document.querySelector('.explorer-resizer'))
+  await page.eval(()=>document.querySelector('.explorer-resizer').focus())
+  await page.chord('ArrowRight')
+  await checkColumns(page,[48,450,284])
+  await waitFor(page,()=>!document.querySelector('.drawer-backdrop') && document.activeElement.matches('.explorer-resizer'))
+  await clickCenter(page,'[data-nav-toggle]')
+  await waitFor(page,()=>document.querySelector('.sidebar-resizer'))
+  await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
+  await page.chord('Home')
+  await waitFor(page,()=>document.querySelector('#navigation-panel').offsetWidth===220 && document.querySelector('.drawer-backdrop'))
+  await checkColumns(page,[48,450,284])
+  await page.key('Escape')
+  await resizeView(page,1008,660)
+  await checkColumns(page,[268,438,284])
+})
 
 test('Divisores laterais limitam o explorador também com uma sessão',async t=>{
   const page=await activityWithSessions(t,1)
@@ -3110,7 +3258,7 @@ test('PACK árvore oculta libera observação e recupera a pasta expandida ao vo
   await clickDraftEntry(page,'pasta')
   await waitDraftEntries(page,['antes.txt'])
   await t.waitFor(async()=>assert.ok((await page.fileRequests()).some(r=>r.action==='files.watch' && r.payload.dirs.includes('pasta'))),{timeout:8000})
-  await clickCenter(page,'button[aria-label="Recolher explorador"]')
+  await clickCenter(page,'button[data-explorer-toggle][aria-expanded=true]')
   await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
   await t.waitFor(async()=>assert.deepEqual((await page.fileRequests()).filter(r=>r.action==='files.watch').at(-1)?.payload.dirs,[]),{timeout:8000})
   const before=await page.fileRequests()
@@ -3346,7 +3494,7 @@ test('PACK-054 Dois arquivos visíveis atualizam sem troca de foco',async t=>{
   await waitFileText(page,'Direita antes')
   await splitByDrag(page)
   await waitPaneSelections(page,left,right)
-  await clickCenter(page,'button[aria-label="Recolher explorador"]')
+  await clickCenter(page,'button[data-explorer-toggle][aria-expanded=true]')
   await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
   const primary=paneBody('primary'),secondary=paneBody('secondary')
   await waitFileText(page,'Esquerda antes',primary)
@@ -4016,6 +4164,29 @@ test('Painéis têm contornos separados e puxadores alinhados aos espaços',asyn
   for(const {point} of [handles[0],handles[2]])await page.drag(point,{...point,x:point.x+24})
   await t.waitFor(async()=>assert.deepEqual(await page.eval(panelWidths),[left+24,main,right-24]))
 })
+for(const locale of ['pt-BR','en'])test('Dicas da barra de título acompanham as duas laterais em '+locale,async t=>{
+  const page=await desktop(t,'scripted',{locale})
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await resizeView(page,1280,760)
+  for(const [selector,key,pt,en] of [
+    ['[data-nav-toggle]','Mod+B','barra lateral esquerda','left sidebar'],
+    ['[data-explorer-toggle]','Mod+Alt+B','barra lateral direita','right sidebar'],
+  ]){
+    for(const [step,expanded] of [true,false,true].entries()){
+      await waitFor(page,(s,value)=>document.querySelector(s).ariaExpanded===String(value),selector,expanded)
+      const label=locale==='en' ? (expanded?'Collapse ':'Show ')+en : (expanded?'Recolher ':'Mostrar ')+pt
+      const actual=await page.eval(s=>{
+        const button=document.querySelector(s)
+        return [button.ariaLabel,button.title]
+      },selector)
+      const shortcut=process.platform==='darwin'?key.replace('Mod+Alt','Alt+Cmd').replace('Mod','Cmd'):key.replace('Mod','Ctrl')
+      assert.deepEqual(actual,[label,label+' ('+shortcut+')'])
+      if(step===0)await page.chord(key)
+      if(step===1)await clickCenter(page,selector)
+    }
+  }
+})
+
 test('REV JAN-06 barra de título integra a marca e os dois painéis',async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
@@ -4160,7 +4331,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await resizeView(page,700,480)
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),initial)
-  await page.eval(()=>document.querySelector('[aria-label="Recolher explorador"]').click())
+  await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=true]').click())
   await waitFor(page,()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]'))
   await resizeView(page,768,768)
   await resizeView(page,1440,900)
@@ -9907,7 +10078,7 @@ test('NAME-CREATE catálogo registra as três sequências com edição',async t=
 test('NAME-CREATE sequências preservam diretório da worktree do painel e raiz para sessão',async t=>{
  const page=await creationPage(t),{path:root}=await packCommand(page,'files.list',page.scope)
  const [{path}]=await seedProjects(page,['Atalhos'],{'origem.txt':'conteúdo'})
- await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
+ await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]')?.click())
  await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
  await expandProject(page,'Atalhos')
@@ -10275,7 +10446,7 @@ test('NAME-03 AC-06 F2 mantém contextos do composer, editor, terminal e árvore
  await sidebarTerminal(page);await waitFor(page,()=>document.querySelector('.xterm-helper-textarea'))
  await page.eval(()=>document.querySelector('.xterm-helper-textarea').focus());await page.chord('F2')
  assert.equal(await page.eval(()=>!!document.querySelector('.session-rename')),false)
- await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
+ await page.eval(()=>document.querySelector('[data-explorer-toggle][aria-expanded=false]')?.click())
  await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
  await waitFor(page,()=>document.querySelector('.tree-rows [role=treeitem]'))

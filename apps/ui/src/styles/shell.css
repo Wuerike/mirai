@@ -40,12 +40,12 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 /* Only hovering waits. Dragging, keyboard focus and leaving the handle respond immediately. */
 :is(.sidebar-resizer, .explorer-resizer, .pane-divider):hover:not(:active, :focus-visible)::after,
-:is(.sidebar-resizer, .explorer-resizer):hover:not(:active, :focus-visible)::before {
+:is(.sidebar-resizer, .explorer-resizer, .pane-divider):hover:not(:active, :focus-visible)::before {
   transition: opacity 0s 300ms;
 }
 :is(.sidebar-resizer, .explorer-resizer, .pane-divider):focus-visible { outline: none; }
 :is(.sidebar-resizer, .explorer-resizer, .pane-divider):is(:hover, :active, :focus-visible)::after { opacity: 1; }
-:is(.sidebar-resizer, .explorer-resizer):is(:hover, :active, :focus-visible)::before { opacity: 0; }
+:is(.sidebar-resizer, .explorer-resizer, .pane-divider):is(:hover, :active, :focus-visible)::before { opacity: 0; }
 
 /* Rail */
 .activity-rail { flex: 0 0 min(var(--rail-w), 100%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 10px; border-right: 1px solid var(--line); background: var(--rail); }
@@ -189,9 +189,17 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .pane-divider {
   position: relative; overflow: visible; width: 100%; height: 100%; margin: 0; border: 0; cursor: col-resize; touch-action: none;
 }
-.pane-divider::before { content: ""; position: absolute; inset: 0 -2px; z-index: 2; }
+/* Keep the full hit area around the three grip dots. */
+.pane-divider::before {
+  content: ""; position: absolute; inset: 0 -2px; z-index: 2; color: var(--line-strong);
+  --grip-dot: radial-gradient(circle, currentColor 1px, transparent 1.2px);
+  background: var(--grip-dot) center calc(50% - 5px), var(--grip-dot) center, var(--grip-dot) center calc(50% + 5px);
+  background-size: 4px 4px; background-repeat: no-repeat;
+}
 .pane-divider[aria-orientation=horizontal] { cursor: row-resize; }
-.pane-divider[aria-orientation=horizontal]::before { inset: -2px 0; }
+.pane-divider[aria-orientation=horizontal]::before {
+  inset: -2px 0; background-position: calc(50% - 5px) center, center, calc(50% + 5px) center;
+}
 .pane-divider[aria-orientation=horizontal]::after { inset: calc(50% - 1px) 0 auto; width: auto; height: 2px; }
 .workspace-panes:not(:has(> .workspace-pane-content))::after { content: ""; }
 .workspace-pane-content, .workspace-panes:not(:has(> .workspace-pane-content))::after {
@@ -274,6 +282,12 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   outline: 2px solid var(--accent); outline-offset: -3px;
 }
 @media (forced-colors: active) {
+  :is(.sidebar-resizer, .explorer-resizer, .pane-divider)::before {
+    forced-color-adjust: none; color: CanvasText;
+  }
+  :is(.sidebar-resizer, .explorer-resizer, .pane-divider)::after {
+    forced-color-adjust: none; background: Highlight;
+  }
   .sidebar-panel:has(.nav-activity) {
     color: CanvasText; --text: CanvasText; --text-soft: CanvasText; --muted: CanvasText;
     --faint: CanvasText; --navigation: LinkText;
@@ -336,7 +350,11 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .shell.with-explorer[data-nav-collapsed]:not([data-explorer-collapsed]) {
   grid-template: "side main explorer" minmax(0, 1fr) / var(--rail-w) minmax(0, 1fr) var(--explorer-width, 300px);
 }
-.shell[data-nav-collapsed] .sidebar-resizer { display: none; }
+/* Floating edges sit above the scrim. Navigation starts one gap past the rail. */
+.shell[data-nav-collapsed] .sidebar-resizer {
+  z-index: 5; left: calc(var(--rail-w) + var(--panel-gap) + var(--side-width) + var(--handle-inset));
+}
+.shell[data-explorer-collapsed] .explorer-resizer { z-index: 5; }
 .shell[data-nav-collapsed] .sidebar { position: relative; z-index: 4; overflow: visible; }
 .shell[data-nav-collapsed] .activity-rail { border: 0; border-radius: inherit; overflow: clip; }
 .shell[data-nav-collapsed] .sidebar-panel {

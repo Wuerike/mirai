@@ -131,6 +131,12 @@ largura entre os componentes visíveis. Redimensionar a janela pode mudar
 quais componentes ficam visíveis. Fechar ou abrir um painel é uma escolha
 explícita. A barra de ícones permanece acessível nos três casos.
 
+Na barra de título, cada botão indica a próxima ação. Use “Mostrar barra
+lateral esquerda” ou “Mostrar barra lateral direita” quando o painel estiver
+oculto. Troque “Mostrar” por “Recolher” quando estiver visível, inclusive
+se estiver flutuando. A dica repete o nome acessível e acrescenta o atalho
+configurado entre parênteses. A história Trabalho permite alternar ambos.
+
 #### Orçamento horizontal
 
 As medidas abaixo usam pixels CSS. As larguras salvas das laterais excluem
@@ -154,7 +160,7 @@ coluna a largura medida da barra externa de rolagem. Com uma barra de
 10 px, por exemplo, o limite passa a 964 px. Esses valores se aplicam à
 área de sessões. Outras telas, como Preferências, têm sua própria reserva.
 
-#### Quando o usuário move um divisor
+#### Quando o usuário move um divisor com os painéis fixos
 
 1. Reserve o trilho, as margens e os espaços entre os painéis visíveis.
    Preserve a largura da lateral oposta e a quantidade de grupos.
@@ -183,6 +189,63 @@ somente a área dos grupos. Uma proporção de 60/40 pode aparecer como
 50/50 no mínimo. Arrastar ou pressionar uma seta sem deslocamento visível
 preserva a proporção anterior. Um movimento efetivo grava a nova escolha.
 Duplo clique no centro pede explicitamente uma divisão igual.
+
+#### Como mudar a orientação de duas abas
+
+Três pontos no centro de cada divisor indicam onde arrastar para ajustar
+o tamanho. Os pontos seguem o eixo do divisor. A área de arraste se
+estende por toda a borda. Ao receber foco ou durante o arraste, o divisor
+mostra uma linha de destaque, como nas laterais.
+
+Para mudar a disposição, arraste **a aba pelo título** e solte na borda
+da área de conteúdo de qualquer um dos dois painéis.
+
+| Disposição inicial | Borda de destino | Posição da aba arrastada |
+| --- | --- | --- |
+| Lado a lado | Superior ou inferior | Acima ou abaixo da outra aba |
+| Uma acima da outra | Esquerda ou direita | À esquerda ou à direita da outra aba |
+
+Quando a aba é a única do grupo de origem, a prévia atravessa os dois
+painéis. A operação reaproveita os grupos, mantém a aba arrastada ativa
+e conserva a proporção de cada eixo. Soltar no centro do outro painel
+continua reunindo as abas. Escape cancela o gesto. Se a origem ainda
+tiver outras abas, continuam valendo as regras de criação de um terceiro
+ou quarto painel.
+
+#### Como ajustar uma lateral flutuante
+
+Quando um painel não cabe na composição, o botão da barra de título ou
+o atalho abre a lateral sobre a área de trabalho. O mesmo vale para a
+navegação aberta pelo trilho. Arraste a borda que fica voltada para o
+centro. O divisor permanece acima do fundo escurecido. O divisor da outra
+lateral fica indisponível enquanto ela estiver por trás dessa camada.
+
+- **Durante o arraste**, só a largura da lateral flutuante muda. A borda
+  acompanha o ponteiro a partir da largura visível, inclusive se a largura
+  salva for maior do que a janela permite. Apenas abrir e fechar o painel
+  preserva a preferência anterior.
+- **Ao soltar**, guarde a largura escolhida. Se ela couber junto dos
+  componentes visíveis, encaixe o painel e remova o fundo escurecido.
+  Cada chat mantém pelo menos 438 px úteis. A outra lateral fixa mantém
+  a largura e uma divisão ativa mantém seus grupos.
+- **Se ainda faltar espaço**, mantenha o painel aberto e flutuante.
+  É possível continuar ajustando ou fechar com Escape. A próxima
+  abertura usa a nova largura.
+- **Pelo teclado ou com duplo clique**, aplique o ajuste e verifique o
+  encaixe imediatamente. Setas, Home, End e restauração seguem os mesmos
+  sentidos e larguras iniciais dos divisores fixos.
+- **Se ambas estavam recolhidas**, o explorador ajustado pelo usuário
+  pode encaixar primeiro. Ele permanece visível enquanto couber. Quando
+  os dois painéis couberem juntos ou o explorador for fechado, volta a
+  valer a prioridade normal da janela.
+
+Por exemplo, em 1.600 px com a navegação de 400 px e duas sessões lado
+a lado, sobram 256 px além das duas colunas mínimas. O explorador de
+300 px abre flutuando. Reduza-o para 252 px e solte. Ele encaixa com
+4 px de separação e deixa 438 px úteis em cada chat. Com 253 px ele
+continuaria flutuando. Em uma janela de 500 px nenhuma das laterais
+pode encaixar. Os limites visíveis são 404 px à esquerda e 440 px à
+direita, preservando o acesso ao trilho.
 
 #### Quando a largura da janela muda
 
