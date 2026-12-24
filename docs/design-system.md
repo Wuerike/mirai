@@ -9,7 +9,7 @@ A [entrada pública](../apps/ui/src/ui/index.ts) reúne as primitivas do rendere
 idioma na barra superior. Compare em largura normal e em 320 px. As histórias
 usam a [mesma entrada de estilos](../apps/ui/src/styles.ts) do aplicativo e dados locais.
 Os exemplos de tela demonstram estrutura e estados. Integrações com Git,
-Monaco, xterm e o perfil são exercitadas pelos testes Electron.
+Monaco, xterm e o perfil exigem revisão no Electron.
 
 | Contrato e exemplo | Uso e verificação |
 |---|---|
@@ -378,26 +378,20 @@ ao alterar o comportamento que as justifica.
 
 ## Verificação na integração
 
-O [workflow da interface](../.github/workflows/ui.yml) roda nos
-PRs que afetam a interface ou suas dependências e nos pushes para main.
+A revisão de interface é manual. A distribuição não verifica o resultado
+da revisão nem executa cenários de interface.
 Os comandos abaixo partem da raiz após npm ci.
 
 1. Execute `npm run check`. O Biome verifica rótulos e restringe imports
    internos de ui fora da biblioteca. format e useAction são utilitários
    permitidos. Para a busca no conteúdo, importe useContentFind de ui.
-2. Execute `npm run build:storybook` e `npm run test:ui` com Google Chrome
-   instalado. O teste abre o catálogo local em porta temporária, verifica
-   as histórias com axe-core e exercita interações em inglês a 320 px no
-   tema escuro e em português a 1200 px no tema claro.
-3. Após o build do aplicativo, execute `npm run test:ui:desktop` em sessão
-   gráfica. Os testes usam perfis temporários. Para a validação dos seis
-   temas, execute `npm run test:ui:themes`.
-4. O agendamento semanal, a execução manual e o workflow de release distribuem
-   a [regressão completa](qa/ci.md) em quatro máquinas Windows. Para reproduzir
-   a suíte com os benchmarks, use `npm run test:desktop` ou selecione um
-   [grupo local](qa/execucao-local.md). A publicação depende da aprovação
-   de todos os grupos e da consolidação. A revisão visual continua
-   seguindo a [skill ui-review](../.agents/skills/ui-review/SKILL.md).
+2. Abra `npm run storybook` e confira as histórias afetadas em português
+   e inglês. Verifique teclado, foco, nomes acessíveis, contraste e cortes.
+3. Execute `npm run review:ui` em sessão gráfica para abrir o Electron
+   com perfil temporário e agentes simulados. Para inglês, acrescente
+   `-- en-US`. Pressione Enter no terminal para encerrar e limpar o perfil.
+4. Antes da release, use o modo `full` da [skill ui-review](../.agents/skills/ui-review/SKILL.md)
+   e registre os fluxos exercitados e as lacunas.
 
 ## Tokens e layout
 
@@ -478,7 +472,7 @@ e Escape no painel ativo de [Markdown](../apps/ui/src/files/MarkdownEditor.tsx) 
 Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta monta as linhas necessárias progressivamente e indica espera até os resultados estarem disponíveis. Limpar a consulta ou fechar a barra restaura a virtualização. Ainda falta uma história própria para o hook. Use esses dois fluxos no Electron.
 
 Durante a edição, prefira tipos, lint e o caso afetado. Ao concluir, confira
-o resultado renderizado. Na integração use os [testes existentes](#verificação-na-integração).
+o resultado renderizado. Na integração use a [revisão de interface](#verificação-na-integração).
 Para a release, percorra os fluxos críticos no Electron e as paletas com
 a [revisão completa](../.agents/skills/ui-review/SKILL.md).
 

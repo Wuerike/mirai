@@ -1,3 +1,5 @@
+> Registro histórico da suíte anterior à remoção dos testes de interface. Para a validação atual, consulte a [execução local](execucao-local.md) e a [CI](ci.md).
+
 # Auditoria da suíte do Mirai
 
 Base `3ed2804`, revisão de 24 de dezembro de 2026. Consulte o [índice do inventário](inventario.json), a [estratégia](estrategia.md), a [execução local](execucao-local.md), o [CI](ci.md) e os [resultados](resultados.md).

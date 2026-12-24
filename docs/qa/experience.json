@@ -8551,9 +8551,9 @@
     "origem": "experience.mjs:10047",
     "destino": "experience/creation.mjs:152",
     "camada": "Electron",
-    "classificacaoOriginal": "essencial",
+    "classificacaoOriginal": "frágil",
     "justificativa": "Editar, reiniciar e salvar no mesmo painel detecta perda de conteúdo e duplicação de arquivo no fechamento.",
-    "acao": "separar por domínio",
+    "acao": "Conferir o texto integral via draft.read antes de reiniciar. O título da primeira linha não confirma as gravações seguintes.",
     "evidencia": "assert.deepEqual((await readdir(root)).sort(),[...before,'ao-fechar.txt'].sort())",
     "dependenciasObservadas": [
       "foco",
@@ -8567,7 +8567,7 @@
   {
     "nome": "NAME-01 AC-08 Escape cancela sequência e restaura foco sem criação",
     "origem": "experience.mjs:10098",
-    "destino": "experience/creation.mjs:203",
+    "destino": "experience/creation.mjs:211",
     "camada": "Electron",
     "classificacaoOriginal": "essencial",
     "justificativa": "Escape deve devolver o foco e não criar abas. O número de abas é lido no serviço.",
@@ -8583,7 +8583,7 @@
   {
     "nome": "NAME-01 AC-09 ausência de atividade editável impede criação",
     "origem": "experience.mjs:10115",
-    "destino": "experience/creation.mjs:220",
+    "destino": "experience/creation.mjs:228",
     "camada": "Electron",
     "classificacaoOriginal": "útil",
     "justificativa": "Sem atividade editável o prefixo não pode oferecer ações de criação.",
@@ -8599,7 +8599,7 @@
   {
     "nome": "NAME-01 AC-10 sequência é consumida no terminal e Ctrl+T continua no shell",
     "origem": "experience.mjs:10141",
-    "destino": "experience/creation.mjs:246",
+    "destino": "experience/creation.mjs:254",
     "camada": "Electron",
     "classificacaoOriginal": "essencial",
     "justificativa": "Os bytes recebidos pelo PTY distinguem teclas consumidas pela janela de Ctrl+T entregue ao terminal.",
@@ -8616,7 +8616,7 @@
   {
     "nome": "NAME-01 AC-12 remapeamento e remoção atualizam prefixos, ações e indicação",
     "origem": "experience.mjs:10171",
-    "destino": "experience/creation.mjs:276",
+    "destino": "experience/creation.mjs:284",
     "camada": "Electron",
     "classificacaoOriginal": "útil",
     "justificativa": "O arquivo criado pelo atalho remapeado verifica execução além da nova legenda.",
@@ -8633,7 +8633,7 @@
   {
     "nome": "NAME-CREATE catálogo registra as três sequências com edição",
     "origem": "experience.mjs:10199",
-    "destino": "experience/creation.mjs:304",
+    "destino": "experience/creation.mjs:312",
     "camada": "Electron",
     "classificacaoOriginal": "útil",
     "justificativa": "O catálogo deve oferecer três sequências editáveis com o modificador correto da plataforma.",
@@ -8646,7 +8646,7 @@
   {
     "nome": "NAME-CREATE sequências preservam diretório da worktree do painel e raiz para sessão",
     "origem": "experience.mjs:10208",
-    "destino": "experience/creation.mjs:313",
+    "destino": "experience/creation.mjs:321",
     "camada": "Electron",
     "classificacaoOriginal": "essencial",
     "justificativa": "O diretório registrado no processo detecta uso incorreto da raiz da atividade no lugar da worktree do painel.",
@@ -8663,7 +8663,7 @@
   {
     "nome": "NAME-CREATE Cmd+N no perfil macOS abre e executa sequência",
     "origem": "experience.mjs:10259",
-    "destino": "experience/creation.mjs:364",
+    "destino": "experience/creation.mjs:372",
     "camada": "Electron",
     "classificacaoOriginal": "útil",
     "justificativa": "A variante de plataforma verifica Command e ordenação. Não substitui o despacho físico no macOS.",

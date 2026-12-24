@@ -9569,10 +9569,10 @@
     "linha": 178,
     "contrato": "CI exige as três verificações em cada entrada",
     "classificacao": "útil",
-    "justificativa": "Critério observado — assert.match(workflow, /^on:\\n push:\\n branches: \\[main\\]\\n pull_request:\\n workflow_call:/m)",
-    "acao": "mantido",
+    "justificativa": "A distribuição chama o workflow de build e exige sua aprovação antes de publicar.",
+    "acao": "atualizado",
     "destino": "test:schema",
-    "assertionsEstaticas": 11,
+    "assertionsEstaticas": 12,
     "limite": "Sob carga, atrasos externos podem parecer falhas do fluxo.",
     "parametrosOuIteracoes": [
       "[ [prBase, '', prBase], ['', pushBefore, pushBefore], ['', '0'.repeat(40), release], ['', '', release], ]",
@@ -9584,12 +9584,12 @@
       "disco"
     ],
     "antesMs": 2746.03,
-    "duracaoLocalMs": 2746.03
+    "duracaoLocalMs": 2820.245876
   },
   {
     "id": "schema-scenarios.ts:Inventário aponta novos módulos com DDL persistente",
     "arquivo": "apps/service/test/schema-scenarios.ts",
-    "linha": 233,
+    "linha": 235,
     "contrato": "Inventário aponta novos módulos com DDL persistente",
     "classificacao": "essencial",
     "justificativa": "Critério observado — assert.deepEqual(actual, known, 'Atualize a preparação do perfil e o inventário de módulos com DDL persistente.')",

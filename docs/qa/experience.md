@@ -1,3 +1,5 @@
+> Registro histórico da suíte anterior à remoção dos testes de interface. Para a validação atual, consulte a [execução local](execucao-local.md) e a [CI](ci.md).
+
 # Regressão de experiência no Electron
 
 A referência é o commit `3ed2804` e o log Windows de [interface / full](https://github.com/Wuerike/mirai/actions/runs/51666777849). Os 507 testes principais de experiência e migração de tema somaram 1.250,03 s no Windows. A soma inclui a execução de 103 subtestes. O caso PACK-107 requer uma sessão gráfica Linux, onde o total chega a 508 testes principais. Os cinco benchmarks são outra entrada.
@@ -8,7 +10,7 @@ O [inventário](experience.json) tem um registro por nome completo. Os caminhos 
 
 Para obter os casos, coletei as chamadas a `test` durante a importação, sem executar os corpos. Comparei nomes e ordem com o arquivo anterior, conferi os filhos com o log e verifiquei cada linha de destino. A revisão combina leitura de cenários e auxiliares com extração estática de predicados e dependências. O título e, nos critérios parametrizados, o contrato indicam o comportamento esperado. A evidência, quando presente, é um trecho da verificação e pode representar só uma das etapas. A classificação principal registra o risco inicial mais relevante. Considerei essenciais as jornadas com efeitos persistidos, perda de entrada, foco, acesso, despacho ou integridade de estado. Marquei como úteis os refinamentos de apresentação e os fluxos complementares. Uma espera pelo DOM pode ser a própria verificação quando exige o resultado do gesto. Uma condição que só aguarda a preparação não comprova o efeito.
 
-Dos 611 registros, 373 foram classificados como essenciais, 220 como úteis, 11 como frágeis, 4 como redundantes e 3 como pouco efetivos. Os três casos VSC redundantes ganharam verificações distintas. A sobreposição de decisões de nomeação fica documentada abaixo.
+Dos 611 registros, 372 foram classificados como essenciais, 220 como úteis, 12 como frágeis, 4 como redundantes e 3 como pouco efetivos. Os três casos VSC redundantes ganharam verificações distintas. A sobreposição de decisões de nomeação fica documentada abaixo.
 
 Os cenários usam o renderer e a ponte IPC com serviço de teste, perfil e banco temporários, exceto contratos, transporte e montagens explicitadas na coluna de camada. Provedores, respostas de atualização e falhas são controlados. As integrações de Git local, PTY, Monaco, xterm, atalhos e foco dependem do ambiente. Os registros de dependências destacam usos diretos no corpo. Chamadas internas aos auxiliares podem acrescentar dependências.
 

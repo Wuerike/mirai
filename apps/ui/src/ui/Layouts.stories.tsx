@@ -92,7 +92,7 @@ const files=['README.md','index.ts'].map(path=>({kind:'file',path,target:{enviro
 const manyFiles=['src/App.tsx','src/index.ts','ui/Icon.tsx','ui/Popover.tsx','ui/Button.tsx','ui/Dialog.tsx',
   'ui/Menu.tsx','ui/Textarea.tsx','ui/Input.tsx','tabs/WorkspaceTabs.tsx','tabs/TabOverflowMenu.tsx',
   'tabs/WorkspacePane.tsx','tabs/useTabDrag.ts','tabs/useTabStrips.ts','styles/shell.css',
-  'styles/base.css','styles/tokens.css','scripts/test-ui.mjs','package.json','tsconfig.json']
+  'styles/base.css','styles/tokens.css','scripts/build-node.mjs','package.json','tsconfig.json']
   .map(path=>({...files[0],path}))
 
 export function Trabalho(){

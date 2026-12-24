@@ -1,3 +1,5 @@
+> Registro histórico da suíte anterior à remoção dos testes de interface. Para a validação atual, consulte a [execução local](execucao-local.md) e a [CI](ci.md).
+
 # Estratégia de regressão
 
 | Risco | Primeira camada | Prova adicional |

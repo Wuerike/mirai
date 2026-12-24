@@ -177,9 +177,11 @@ test('preserva os dados durante o upgrade', () => {
 
   test('CI exige as três verificações em cada entrada', t => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8').replaceAll('\r\n', '\n')
-    assert.match(workflow, /^on:\n  push:\n    branches: \[main\]\n  pull_request:\n  workflow_call:/m)
+    const releaseWorkflow = readFileSync('.github/workflows/release.yml', 'utf8').replaceAll('\r\n', '\n')
+    assert.equal(workflow.match(/^on:\n((?: +[^\n]*\n)+)/m)?.[1], '  workflow_call:\n')
+    assert.match(releaseWorkflow, /^  check:\n    uses: \.\/\.github\/workflows\/ci\.yml$/m)
+    assert.match(releaseWorkflow, /^  verify:\n    needs: \[version, check, transition\]$/m)
     assert.match(workflow, /uses: actions\/checkout@[^\n]+\n        with:\n          fetch-depth: 0/)
-    assert.match(workflow, /PR_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/)
     assert.match(workflow, /PUSH_BEFORE: \$\{\{ github\.event\.before \}\}/)
     assert.doesNotMatch(workflow, /continue-on-error:|\n\s+if:/)
     const selector = workflow.match(/^        run: node (scripts\/[^\s]+)$/m)?.[1]

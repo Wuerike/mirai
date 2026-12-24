@@ -14,9 +14,11 @@ pertinentes ao risco.
 ## Contexto do Mirai
 
 - Na raiz, use `npm run storybook` para a biblioteca e o
-  [harness do Electron](../../../apps/desktop/test/harness.mjs) com perfil
-  temporário para integrações, janelas, atalhos, arraste e persistência.
-  Use serviços simulados. Preserve o perfil pessoal.
+  Electron com perfil temporário e serviços simulados para integrações,
+  janelas, atalhos, arraste e persistência. Após `npm run build`, execute
+  `npm run review:ui` ou `npm run review:ui -- en-US`. Pressione Enter no
+  terminal ao terminar. Para inspeção programática, use o
+  [ambiente isolado](../../../apps/desktop/review/harness.mjs).
 - Para telas, compare PT e EN. Para mudanças compartilhadas, varie região
   e densidade e inclua alto contraste. Compare ações equivalentes, como
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
@@ -28,11 +30,11 @@ pertinentes ao risco.
   Para desempenho, inclua árvores, editores e conversas longas.
 - Para [tokens e layout](../../../docs/design-system.md#tokens-e-layout),
   inspecione CSS e TS. Em auditoria de seletores de valor, por exemplo,
-  cruze a busca abaixo com ações traduzidas, testes e usos indiretos.
+  cruze a busca abaixo com ações traduzidas, histórias e usos indiretos.
 
 ```sh
 rg -n 'SearchChoice|MenuOption|<Select|<select|combobox|listbox|aria-selected|data-active' apps/ui/src
-rg -n 'choice|option|listbox|aria-selected' scripts/test-ui.mjs apps/desktop/test
+rg -n 'choice|option|listbox|aria-selected' apps/ui/src apps/desktop/src
 ```
 
 ## Escolha do alcance
@@ -61,7 +63,7 @@ Amplie por risco ou mudança compartilhada e explique o motivo.
 1. Localize o uso real, o contrato e o exemplo. Para inventários, siga
    exportações, imports, aliases e wrappers. Cruze com uma busca independente
    por ação, rótulo traduzido, ícone, controle nativo, papel acessível,
-   evento ou estilo. Confronte contagens, exceções e testes.
+   evento ou estilo. Confronte contagens, exceções e histórias.
 2. Abra o estado afetado com dados seguros. Compare o resultado renderizado
    com o exemplo e o uso equivalente. Exercite integrações no ambiente real.
    Se só houver código, registre a validação visual pendente.

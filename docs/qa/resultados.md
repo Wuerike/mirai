@@ -1,3 +1,5 @@
+> Registro histórico da suíte anterior à remoção dos testes de interface. Para a validação atual, consulte a [execução local](execucao-local.md) e a [CI](ci.md).
+
 # Resultados de QA
 
 ## Referências e escopo
@@ -51,3 +53,12 @@ Defeitos temporários em cópias descartáveis exercitaram os seguintes casos. A
 * Uma consulta compartilhada que só libera a promessa em caso de sucesso deixou CHECK-05 positivo verde e falhou no novo teste de recuperação. A troca do primeiro escopo retornado pelo motor JavaScript provocou erro com identificação do motor. A referência íntegra passou com os dois motores.
 
 Não houve regressão funcional do produto confirmada nesta rodada. Permanecem fora da execução os cinco cenários com provedores reais, instalação nativa, transições e publicação. Não houve push nem disparo remoto. TypeScript, build do aplicativo, build Storybook, lint sem erros e actionlint 1.7.9 passaram. Os comandos da pré-release foram verificados por partes, em sistemas diferentes.
+
+## Diagnóstico posterior à auditoria
+
+A [distribuição de 0c16f1e](https://github.com/Wuerike/mirai/actions/runs/51678472522) consolidou 615 registros Windows e recusou dois deles. Os grupos 2 e 3 passaram.
+
+* No grupo 1, UNTITLED recuperou o título da aba, mas o editor não exibiu a segunda linha a tempo. No Windows local a versão original passou três vezes. Em uma cópia temporária, atrasar em 700 ms a chamada draft.put contendo a segunda linha reproduziu o mesmo timeout. A lista de rascunhos já podia informar o título da primeira linha enquanto outra gravação estava na fila. Exigir o conteúdo completo via draft.read antes de reiniciar passou com o mesmo atraso e em três rodadas sem atraso. A verificação da segunda linha após reabertura e a comparação exata do arquivo salvo continuam obrigatórias. O ensaio confirma uma corrida possível. O log remoto não mostra o conteúdo persistido. Recuperar um rascunho já gravado e interromper uma gravação em curso são contratos distintos.
+* No grupo 4, NAME-06 AC-10 terminou em 41,72 s com AbortError por timeout. A pilha não identifica o processo e não indica falha na comparação de idioma ou geometria. O harness agora contextualiza a espera inicial com o papel, PID e estado do IPC sem mudar prazos. Os dois cenários passaram juntos em três rodadas finais no Windows local. A causa remota do timeout de NAME-06 permanece em aberto.
+
+Após a alteração dos gatilhos, test:schema passou em Linux e Windows (10/10 em cada ambiente). O contrato exige que Build e Interface sejam reutilizáveis e que a distribuição dependa dos dois. A mudança vale para revisões futuras e não altera a execução da tag já enviada.

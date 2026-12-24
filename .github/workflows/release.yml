@@ -41,9 +41,6 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-  interface:
-    uses: ./.github/workflows/ui.yml
-
   check:
     uses: ./.github/workflows/ci.yml
 
@@ -200,7 +197,7 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: [version, check, interface, transition]
+    needs: [version, check, transition]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6

@@ -8,19 +8,30 @@ import { build } from 'esbuild'
 
 export async function buildFixtures() {
   const common = { bundle: true, platform: 'node', target: 'node24', packages: 'external' }
-  await build({ ...common, format: 'esm', entryPoints: ['apps/desktop/test/fixture-service.mjs'], outfile: 'dist/desktop-test-service.mjs' })
-  await build({ ...common, entryPoints: ['apps/desktop/test/desktop-host.cjs'], outfile: 'dist/desktop-test-host.cjs' })
+  await build({ ...common, format: 'esm', entryPoints: ['apps/desktop/review/fixture-service.mjs'], outfile: 'dist/desktop-test-service.mjs' })
+  await build({ ...common, entryPoints: ['apps/desktop/review/desktop-host.cjs'], outfile: 'dist/desktop-test-host.cjs' })
   await build({ ...common, packages:'bundle', external:['electron'],
-    entryPoints: ['apps/desktop/test/platform-preload.cjs'], outfile: 'dist/desktop-test-preload.cjs' })
+    entryPoints: ['apps/desktop/review/platform-preload.cjs'], outfile: 'dist/desktop-test-preload.cjs' })
 }
 
-function ready(child) {
+async function ready(child, role) {
   const controller = new AbortController()
-  const options = { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]) }
-  return Promise.race([
-    once(child, 'message', options).then(([message]) => message),
-    once(child, 'exit', options).then(([code]) => { throw Error(`Test process exited: ${code}`) }),
-  ]).finally(() => controller.abort())
+  const timeout = AbortSignal.timeout(30000)
+  const options = { signal: AbortSignal.any([controller.signal, timeout]) }
+  try {
+    const [message] = await Promise.race([
+      once(child, 'message', options),
+      once(child, 'exit', options).then(([code, signal]) => {
+        throw Error(`${role} (PID ${child.pid}) encerrou durante a inicialização: ${code ?? signal}`)
+      }),
+    ])
+    return message
+  } catch (cause) {
+    if (!timeout.aborted) throw cause
+    throw Error(`${role} (PID ${child.pid}) não sinalizou prontidão em 30 s. IPC conectado: ${child.connected}`, { cause })
+  } finally {
+    controller.abort()
+  }
 }
 
 async function quitChild(child){
@@ -83,7 +94,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
       env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_HOME:startHome?'1':'',MIRAI_FIXTURE_RESTART:restart?'1':''}})
     children.push(service)
-    return {service,ready:ready(service)}
+    return {service,ready:ready(service, `Serviço ${environmentId}`)}
   }
   let primary=startService(dir,agents,'test')
   const {scope}=await primary.ready
@@ -103,7 +114,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
       MIRAI_FIXTURE_LINUX_REVEAL:linuxReveal??'',MIRAI_FIXTURE_VISIBLE:visible?'1':'',
       MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_FRESH_PROFILE:freshProfile?'1':'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
     children.push(host)
-    await ready(host)
+    await ready(host, 'Electron')
     host.on('message', ({ id, result, error }) => {
       const job = pending.get(id)
       if (error) job?.reject(Error(error))
@@ -159,82 +170,4 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     dropAt:(x,y,items)=>rpc('dropAt',{x,y,items}), pixels:rect=>rpc('pixels',rect), clipboardText:()=>rpc('clipboardText'),
     resize: size => rpc('resize',size), emulateTouch: enabled=>rpc('emulateTouch',enabled), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
   }
-}
-
-export function waitUntil(predicate, ...args) {
-  const start = performance.now()
-  return new Promise((resolve, reject) => {
-    function check() {
-      let value
-      try {
-        value = predicate(...args)
-      } catch (error) {
-        reject(error)
-        return
-      }
-      if (value) resolve(true)
-      else if (performance.now() - start > 8000) {
-        const state = { width: innerWidth, height: innerHeight, scale: devicePixelRatio,
-          focus: document.activeElement?.tagName, dialogs: document.querySelectorAll('dialog[open]').length,
-          ready: document.readyState, language: document.documentElement.lang }
-        reject(Error(`Timed out waiting for ${predicate} · ${JSON.stringify(state)}`))
-      }
-      else requestAnimationFrame(check)
-    }
-    check()
-  })
-}
-
-export const waitFor = (page, fn, ...args) => page.evaluate(`(${waitUntil.toString()})((${fn.toString()}), ...${JSON.stringify(args)})`)
-
-// Tests which need a real file explicitly perform the first save of its temporary editor.
-export async function firstFileSave(page){
-  await waitFor(page,()=>JSON.parse(document.querySelector('.workspace-tabs[data-focused=true] .workspace-tab[data-selected=true]')?.dataset.tabKey??'[]')[0]==='untitled' &&
-    document.querySelector('.workspace-pane-content[data-focused=true] .file-view .monaco-editor [role=textbox]'))
-  await page.eval(()=>document.querySelector('.workspace-pane-content[data-focused=true] .file-view .monaco-editor [role=textbox]').focus())
-  await page.chord('Mod+S')
-  await waitFor(page,()=>document.querySelector('.new-file-form input:focus')?.value)
-}
-export async function saveNewFile(page){
-  await firstFileSave(page)
-  await page.eval(()=>document.querySelector('.new-file-form').requestSubmit())
-  await waitFor(page,()=>!document.querySelector('.new-file-form') &&
-    JSON.parse(document.querySelector('.workspace-tabs[data-focused=true] .workspace-tab[data-selected=true]')?.dataset.tabKey??'[]')[0]==='file')
-}
-
-export async function newTab(page, label) {
-  await page.eval(() => document.querySelector('button[aria-label="Nova aba"]').click())
-  await waitFor(page, () => document.querySelector('.new-tab-menu [role=menuitem]'))
-  await page.eval(label => [...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el => el.textContent === label).click(), label)
-  if(label==='Novo arquivo'){
-    await saveNewFile(page)
-  }
-}
-
-// Monaco animates wheel scrolling. Never compare a restored tab with an intermediate frame.
-export async function scrollEditor(page, selector, deltaY) {
-  await waitFor(page, selector => {
-    const editor = document.querySelector(selector)
-    const slider = editor?.querySelector('.scrollbar.vertical .slider')
-    const rect = editor?.getBoundingClientRect()
-    return slider?.offsetHeight > 0 && slider.offsetHeight < rect.height &&
-      editor.contains(document.elementFromPoint(rect.left + 80, rect.top + 80))
-  }, selector)
-  const [x, y] = await page.eval(selector => {
-    const rect = document.querySelector(selector).getBoundingClientRect()
-    return [rect.left + 80, rect.top + 80]
-  }, selector)
-  await page.wheel(x, y, 0, deltaY)
-  return page.eval(async selector => {
-    const start = performance.now()
-    let previous = 0, stable = 0
-    while (stable < 4) {
-      await new Promise(resolve => requestAnimationFrame(resolve))
-      const current = parseFloat(document.querySelector(selector + ' .scrollbar.vertical .slider')?.style.top)
-      stable = current > 0 && current === previous ? stable + 1 : 0
-      previous = current
-      if (performance.now() - start > 8000) throw Error('Rolagem não estabilizou em ' + selector + ': ' + current)
-    }
-    return previous
-  }, selector)
 }
