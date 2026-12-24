@@ -1,4 +1,4 @@
-import { ToolToggle } from './ToolToggle'
+import { Disclosure } from '../../ui'
 import type { ReactNode } from 'react'
 import { Icon } from '../../Icon'
 import { runSentence, toolLabel } from '../labels'
@@ -16,11 +16,11 @@ export function SubagentRow({ row, cwd, toggle, render }: { row: TaskRow; cwd: s
   const detail = now ? `${now.verb}${now.target ? ` ${now.target}` : ''}` : running ? '' : runSentence(subagent.tools, false)
   return <div className={`tool-row subagent-row${running ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
-      <ToolToggle open={subagent.open} toggle={() => toggle(row.key)}>
+      <Disclosure tool expanded={subagent.open} onToggle={() => toggle(row.key)}>
         <Icon name={label.icon}/><span className="tool-verb">{label.verb}</span>
         {label.target && <span className="tool-target">{label.target}</span>}
         {detail && <span className="subagent-detail">· {detail}</span>}
-      </ToolToggle>
+      </Disclosure>
       {label.failed && <span className="tool-failed"><Icon name="x"/></span>}
     </div>
     {subagent.open && <div className="subagent-rows">{subagent.rows.map(member => <div key={member.key}>{render(member)}</div>)}</div>}

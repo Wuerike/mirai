@@ -100,9 +100,24 @@ async function deletedTree(t,staged=false){
   await waitFor(page,()=>document.querySelector('.tree-row.git-D .tree-name')?.textContent==='nota velha.txt')
   return {page,path}
 }
+async function gitStatusColors(page){
+  return page.eval(()=>{
+    const tokens={M:'--git-modified',U:'--git-untracked',A:'--added',D:'--removed',R:'--git-renamed',C:'--git-conflict'}
+    const sample=document.createElement('span')
+    document.body.append(sample)
+    try{
+      return Object.fromEntries(Object.entries(tokens).map(([letter,token])=>{
+        sample.style.color=`var(${token})`
+        return [letter,getComputedStyle(sample).color]
+      }))
+    }finally{sample.remove()}
+  })
+}
+
 test('GIT-01 excluído permanece na árvore com ancestrais vermelho tachado e D',async t=>{
   for(const staged of [false,true]){
     const {page}=await deletedTree(t,staged)
+    const colors=await gitStatusColors(page)
     const actual=await page.eval(()=>{
       const row=document.querySelector('.tree-row.git-D')
       const name=row.querySelector('.tree-name'),marker=row.querySelector('.tree-git')
@@ -114,7 +129,7 @@ test('GIT-01 excluído permanece na árvore com ancestrais vermelho tachado e D'
         nameColor:getComputedStyle(name).color,markerColor:getComputedStyle(marker).color}
     })
     assert.deepEqual(actual,{path:[['1','pasta antiga'],['2','interna'],['3','nota velha.txt']],marker:'D',
-      strike:'line-through',nameColor:'oklch(0.74 0.14 25)',markerColor:'oklch(0.74 0.14 25)'})
+      strike:'line-through',nameColor:colors.D,markerColor:colors.D})
   }
 })
 test('GIT-02 seleção de excluído abre o diff da exclusão',async t=>{
@@ -167,8 +182,9 @@ test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',as
   git(path,'mv','origem','destino')
   rmSync(join(path,'excluido'))
   await showExplorer(page)
-  const expected={alterado:['M','oklch(0.83 0.11 85)'],novo:['U','oklch(0.76 0.11 145)'],adicionado:['A','oklch(0.76 0.11 145)'],
-    excluido:['D','oklch(0.74 0.14 25)'],destino:['R','oklch(0.84 0.065 160)'],conflito:['C','oklch(0.74 0.14 25)']}
+  const expected={alterado:'M',novo:'U',adicionado:'A',excluido:'D',destino:'R',conflito:'C'}
+  const colors=await gitStatusColors(page)
+  assert.equal(new Set(Object.values(colors)).size,6)
   for(const [title,row,marker] of [['Arquivos','.tree-row','.tree-git'],['Alterações','.change-row','.change-letter']]){
     await tab(page,title)
     if(title==='Arquivos')await expandProject(page,'Api')
@@ -177,7 +193,7 @@ test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',as
       const name=el.querySelector('.tree-name'), badge=el.querySelector(marker)
       return [name.textContent,[badge.textContent,getComputedStyle(name).color,getComputedStyle(badge).color,getComputedStyle(name).textDecorationLine]]
     })),row,marker)
-    for(const [name,[letter,color]] of Object.entries(expected))assert.deepEqual(rows[name],[letter,color,color,letter==='D'?'line-through':'none'],title+' '+name)
+    for(const [name,letter] of Object.entries(expected))assert.deepEqual(rows[name],[letter,colors[letter],colors[letter],letter==='D'?'line-through':'none'],title+' '+name)
   }
 })
 

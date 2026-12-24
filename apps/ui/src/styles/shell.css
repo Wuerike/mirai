@@ -60,7 +60,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 /* Sidebar panel */
 .sidebar-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sidebar-panel nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; }
-.sidebar-panel nav button:where(:not([data-action])) {
+.sidebar-panel nav button:where(:not([data-action], .menu-trigger, [role=option], [role=menuitem])) {
   justify-content: flex-start; width: 100%; min-height: var(--h-sm); padding: 4px 10px;
   border-color: transparent; background: transparent; color: var(--text-soft); font-size: var(--fs-sm); text-align: left;
 }
@@ -68,7 +68,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   border-color: transparent; background: var(--hover);
 }
 .sidebar-panel nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-panel nav button:where(:not([data-action])) .icon { color: var(--muted); }
+.sidebar-panel nav button:where(:not([data-action], .menu-trigger, [role=option], [role=menuitem])) .icon { color: var(--muted); }
 .sidebar-panel nav [aria-current=page] { background: var(--selected); color: var(--text); }
 .sidebar-panel nav .nav-activity-link[aria-current=page], .nav-activity[data-current] .nav-activity-link { font-weight: 600; }
 .sidebar-panel nav [aria-current=page]:where(:not([data-action])) .icon { color: var(--navigation); }

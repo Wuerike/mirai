@@ -1,5 +1,4 @@
-import { Select } from '../ui'
-import { useContentFind } from '../ui'
+import { Select, Toolbar, useContentFind } from '../ui'
 import { useTabScroll } from '../tabs/tabViewState'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
@@ -45,7 +44,7 @@ const blocks:Block[]=[
 ]
 const fold=(text:string)=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
 
-function Toolbar({editor}:{editor:Editor}) {
+function FormattingToolbar({editor}:{editor:Editor}) {
   const state=useEditorState({editor,selector:({editor:e})=>({
     block:e.isActive('heading',{level:1}) ? 'h1' : e.isActive('heading',{level:2}) ? 'h2' : e.isActive('heading',{level:3}) ? 'h3' : 'p',
     bold:e.isActive('bold'),italic:e.isActive('italic'),strike:e.isActive('strike'),code:e.isActive('code'),link:e.isActive('link'),
@@ -61,7 +60,7 @@ function Toolbar({editor}:{editor:Editor}) {
     if(href) editor.chain().focus().extendMarkRange('link').setLink({href}).run()
   }
   const chain=()=>editor.chain().focus()
-  return <div className="md-toolbar" role="toolbar" aria-label={t('formatting')}>
+  return <div className="md-toolbar"><Toolbar wrap label={t('formatting')}>
     <Select aria-label={t('blockStyle')} value={state.block} onChange={event=>{
       const value=event.target.value
       if(value==='p') chain().setParagraph().run()
@@ -91,7 +90,7 @@ function Toolbar({editor}:{editor:Editor}) {
       {button(t('deleteColumn'),'−⫴',false,()=>chain().deleteColumn().run())}
       {button(t('deleteTable'),'✕▦',false,()=>chain().deleteTable().run())}
     </>}
-  </div>
+  </Toolbar></div>
 }
 
 /** Images next to the document load through the service; the page itself reaches no file or network address. */
@@ -267,7 +266,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
   const find=useContentFind(scroller,scroller,!!editor)
   if(!editor) return null
   return <div className="md-editor">
-    <Toolbar editor={editor}/>
+    <FormattingToolbar editor={editor}/>
     {find.bar}
     <div className="md-scroll" ref={scroller} tabIndex={-1}>
       {front.current && <pre className="md-front" title={t('frontMatterCodeModeHint')}>{front.current.trimEnd()}</pre>}

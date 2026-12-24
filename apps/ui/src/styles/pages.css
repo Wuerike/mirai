@@ -223,8 +223,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 }
 .preference-control :is(input:not([type=checkbox],[type=radio]), select) { width: 100%; }
 .preference-control > small { grid-column: 1; grid-row: 2; }
-.preference-control .icon-button { color: var(--text-soft); }
-.preference-control .icon-button:hover { color: var(--accent); background: var(--raised); }
 @container (min-width: 42rem) {
   .settings-detail > .field-group > label, .appearance-settings > label {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -334,8 +332,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-search { display:grid; gap:6px; }
 .shortcut-search-controls { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
 .shortcut-search-controls > input { flex:1; min-width:0; }
-.shortcut-search-controls .icon-button { flex:none; }
-.shortcut-search-controls .icon-button[aria-pressed=true] { color:var(--navigation); background:var(--selected); }
 .shortcut-filter-trigger.active { color:var(--navigation); background:var(--selected); }
 .shortcut-filter-menu.menu { inset:auto; position-area:block-end span-inline-start; justify-self:end; align-self:start; width:min(36rem,calc(100vw - 16px)); max-width:calc(100% - 8px); max-height:min(32rem,calc(100% - 8px)); padding:16px; }
 .shortcut-filter-menu .shortcut-category-filters { border:0; padding:0; margin:0; }
@@ -404,7 +400,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-inline p[role=alert] { color:var(--removed); }
 .settings-sidebar-search { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; }
 .sidebar-panel nav .settings-sidebar-search [data-nav-search] { flex:1; width:auto; min-width:0; margin:0; }
-.sidebar-panel nav .settings-sidebar-search .icon-button { flex:none; width:var(--control-height); padding:0; justify-content:center; }
 .sidebar-panel nav .settings-filter-trigger.active { background:var(--selected); color:var(--navigation); }
 .sidebar-panel nav .settings-filter-trigger.active .icon { color:var(--navigation); }
 .settings-page-menu { margin-inline-start:auto; }

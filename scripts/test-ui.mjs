@@ -41,6 +41,34 @@ try {
     for(const failure of failures)issues.push([id,...failure])
   }
   const interactions = {
+    async comentarios(){
+      const options=find('.pr-comments .segmented button')
+      const comments=find('.pr-comment')
+      assert.equal(await comments.count(),2)
+      await options.last().press('Enter')
+      assert.equal(await comments.count(),1)
+      assert.equal(await comments.locator('strong').textContent(),'CI')
+      await options.nth(1).click()
+      assert.equal(await comments.locator('strong').textContent(),'Ana')
+      assert(await find('.checks').evaluate(panel=>panel.scrollWidth<=panel.clientWidth))
+    },
+    async segmentos(){
+      const run=find('.action-toolbar > button')
+      const options=find('.segmented button')
+      const selected=()=>options.evaluateAll(items=>items.map(item=>item.getAttribute('aria-pressed')))
+      assert.deepEqual(await selected(),['true','false'])
+      assert(await options.last().isDisabled())
+      await run.press('Enter')
+      await key('Tab')
+      await focused('.segmented button:first-of-type')
+      await key('Tab')
+      await key('Space')
+      assert.deepEqual(await selected(),['false','true'])
+      await focused('.segmented button:last-child')
+      await options.first().click()
+      assert.deepEqual(await selected(),['true','false'])
+      assert(await find('.action-toolbar').evaluate(group=>group.scrollWidth<=group.clientWidth))
+    },
     async variantes(){
       const option=find('.request-option')
       await option.press('Enter')
@@ -175,10 +203,24 @@ try {
         await focused('[role=menuitem]:last-child')
         await key('Home')
         await focused('[role=menuitem]:first-child')
+        const viewport=page.viewportSize()
+        await page.setViewportSize({width:200,height:132})
+        await key('End')
+        await focused('[role=menuitem]:last-child')
+        assert(await find('[role=menu]:popover-open').evaluate(menu=>{
+          const box=menu.getBoundingClientRect()
+          return box.left>=8 && box.top>=8 && box.right<=innerWidth-8 && box.bottom<=innerHeight-8
+        }))
+        await page.setViewportSize(viewport)
         await audit('menu')
         await key('Escape')
         await focused(trigger)
       }
+      await find('input[type=checkbox]').check()
+      await find('button[data-action="text"]').click()
+      await focused('.context-menu')
+      await key('Tab')
+      await find('.context-menu').waitFor({state:'detached'})
     },
     async confirmacao(){
       const trigger=find('button.danger').first()

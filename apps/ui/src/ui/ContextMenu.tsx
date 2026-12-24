@@ -19,7 +19,8 @@ export function ContextMenu({x,y,backward,top,label,onClose,children}:{x:number;
     }
     place()
     window.addEventListener('resize',place)
-    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+    const initial=element.querySelector<HTMLButtonElement>('button:not(:disabled)')??element
+    initial.focus()
     return ()=>{
       window.removeEventListener('resize',place)
       if(element.matches(':popover-open')) element.hidePopover()
@@ -36,7 +37,7 @@ export function ContextMenu({x,y,backward,top,label,onClose,children}:{x:number;
     }
     moveMenuFocus(event,[...menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []])
   }
-  return <div ref={menu} popover="auto" role="menu" aria-label={label} className="menu context-menu" style={{left:x,top:y}}
+  return <div ref={menu} popover="auto" role="menu" tabIndex={-1} aria-label={label} className="menu context-menu" style={{left:x,top:y}}
     onToggle={event=>{if(event.newState==='closed')onClose()}} onKeyDown={keyDown} onClick={event=>{
       if((event.target as HTMLElement).closest('button'))menu.current?.hidePopover()
     }}>{children}</div>

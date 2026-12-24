@@ -50,15 +50,26 @@ export function DialogFooter({children}:{children:ReactNode}) {
 }
 
 /** Grupo de ações com tabulação nativa, sem navegação composta por setas. */
-export function Toolbar({label,children}:{label:string;children:ReactNode}) {
-  return <fieldset aria-label={label} className="action-toolbar" data-density="compact">{children}</fieldset>
+export function Toolbar({label,wrap,children}:{label:string;wrap?:boolean;children:ReactNode}) {
+  return <fieldset aria-label={label} className="action-toolbar" data-wrap={wrap||undefined} data-density="compact">{children}</fieldset>
+}
+
+/** Um valor ativo entre opções visíveis, com tabulação nativa. */
+export function SegmentedControl<T extends string>({label,value,options,onChange}:{
+  label:string;value:T;options:readonly {value:T;label:string;disabled?:boolean}[];onChange:(value:T)=>void
+}) {
+  return <fieldset className="segmented" data-density="compact">
+    <legend className="sr-only">{label}</legend>
+    {options.map(option=><Button key={option.value} aria-pressed={value===option.value}
+      disabled={option.disabled} onClick={()=>onChange(option.value)}>{option.label}</Button>)}
+  </fieldset>
 }
 
 /** Resumo expansível do histórico. O turno separa blocos de trabalho. */
-export function Disclosure({expanded,onToggle,turn,children}:{
-  expanded:boolean;onToggle:()=>void;turn?:boolean;children:ReactNode
+export function Disclosure({expanded,onToggle,turn,tool,children}:{
+  expanded:boolean;onToggle:()=>void;turn?:boolean;tool?:boolean;children:ReactNode
 }) {
-  return <button type="button" className={turn?'fold-toggle turn-fold':'fold-toggle'} aria-expanded={expanded} onClick={onToggle}>
-    {children}<Icon name="chevronRight"/>
+  return <button type="button" className={tool?'tool-toggle':turn?'fold-toggle turn-fold':'fold-toggle'} aria-expanded={expanded} onClick={onToggle}>
+    {children}{tool?<span className="tool-chevron" aria-hidden="true"><Icon name="chevronRight"/></span>:<Icon name="chevronRight"/>}
   </button>
 }

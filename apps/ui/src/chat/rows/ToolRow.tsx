@@ -1,4 +1,4 @@
-import { ToolToggle } from './ToolToggle'
+import { Disclosure } from '../../ui'
 import { t } from '../../settings/text'
 import { useState } from 'react'
 import type { Target } from '@mirai/contracts'
@@ -26,10 +26,10 @@ export function ToolRow({ item, cwd, target, onFile, open, toggle }: { open:bool
   const diff = open && item.state==='completed' && hasToolDiff(item)
   return <div className={`tool-row${item.state === 'running' ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
-      <ToolToggle open={open} toggle={toggle}>
+      <Disclosure tool expanded={open} onToggle={toggle}>
         <Icon name={label.icon}/><span className={item.state === 'running' ? 'tool-verb shimmer' : 'tool-verb'}>{label.verb}</span>
         {!path && label.target && <span className="tool-target">{label.target}</span>}
-      </ToolToggle>
+      </Disclosure>
       {path && <button type="button" className="tool-target tool-path" title={path}
         onClick={() => { setFailure(''); void onFile(encodeURIComponent(path),checkout).catch(() => setFailure(t('fileUnavailableDetail', label.target))) }}>{label.target}</button>}
       {label.failed && <span className="tool-failed"><Icon name="x"/>{item.exitCode ? t('processExitCode', item.exitCode) : ''}</span>}
@@ -48,9 +48,9 @@ export function OrphanRow({ item, target }: { item: OrphanItem; target: Target }
   const [open, setOpen] = useState(false)
   return <div className="tool-row">
     <div className="tool-line">
-      <ToolToggle open={open} toggle={() => setOpen(!open)}>
+      <Disclosure tool expanded={open} onToggle={() => setOpen(!open)}>
         <Icon name="code"/><span className="tool-verb">{t('resultWithoutACall')}</span>
-      </ToolToggle>
+      </Disclosure>
     </div>
     {open && <div className="tool-detail"><CommandOutput item={item} target={target}/></div>}
   </div>

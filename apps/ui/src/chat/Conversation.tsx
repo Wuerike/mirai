@@ -29,7 +29,7 @@ function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:s
     <p>{/login|sign[ -]?in|authenticat|autentica/i.test(detail)?agent+t('signInRequiredSuffix'):agent+t('providerUnavailableSuffix')} {t('savedConversationHint')}</p>
     <details><summary>{t('errorDetails')}</summary>
       <pre>{detail}</pre>
-      <Button variant="ghost" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? t('copied') : t('copy')}</Button>
+      <Button size="sm" variant="ghost" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? t('copied') : t('copy')}</Button>
     </details>
     {error && <p className="attention-text">{t('theRetryAlsoFailed')} {error}</p>}
   </Notice>

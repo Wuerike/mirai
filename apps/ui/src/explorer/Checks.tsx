@@ -1,4 +1,4 @@
-import { Button } from '../ui'
+import { Button, SegmentedControl } from '../ui'
 import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
 import { useState } from 'react'
@@ -70,10 +70,11 @@ export function Checks({ info, refresh,project }: { project:()=>void; info?: Pul
     </section>
     <section aria-label={t('comments')} className="pr-comments">
       <header className="change-group-head"><h2>{t('comments')} <span className="explorer-count">{comments.length}</span></h2></header>
-      {comments.length > 0 && <fieldset className="segmented"><legend className="sr-only">{t('filterComments')}</legend>
-        {([['all', t('allCommentsCount', comments.length)], ['people', t('peopleCommentsCount', people)], ['bots', `Bots ${bots}`]] as const).map(([id, label]) =>
-          <Button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</Button>)}
-      </fieldset>}
+      {comments.length > 0 && <SegmentedControl label={t('filterComments')} value={filter} onChange={setFilter} options={[
+        {value:'all',label:t('allCommentsCount',comments.length)},
+        {value:'people',label:t('peopleCommentsCount',people)},
+        {value:'bots',label:`Bots ${bots}`},
+      ]}/>}
       {!comments.length && <p className="explorer-note">{t('noComments')}</p>}
       {shown.map(c => <article key={`${c.kind}-${c.author}-${c.at}-${c.url}`} className="pr-comment">
         <header><strong>{c.author}</strong>{c.bot && <span className="tag">Bot</span>}

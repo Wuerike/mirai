@@ -2,15 +2,38 @@ import {PaneDivider} from '../tabs/PaneDivider'
 import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
 import type { EffortLevel } from '@mirai/contracts'
 import { EffortOptions, ModelCatalogPanel, type PickerSelection } from '../chat/ModelCatalogPanel'
-import { ToolToggle } from '../chat/rows/ToolToggle'
+import { Checks } from '../explorer/Checks'
 import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
 import { ExplorerSearch } from '../explorer/ExplorerSearch'
 import {useRef,useState} from 'react'
-import { Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
+import { SegmentedControl, Toolbar, Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
 import {t} from '../settings/text'
 import {locale} from '../settings/locale'
 
 export default {title:'Ações'}
+
+export function Comentarios(){
+  const en=locale()==='en'
+  return <Checks project={()=>{}} refresh={()=>{}} info={{
+    pr:{number:12,draft:false,state:'OPEN',title:en?'Update documentation':'Atualizar documentação',url:'https://example.org/pull/12'},
+    comments:[
+      {kind:'comment',author:'Ana',bot:false,body:en?'Looks good':'Aprovado',url:null},
+      {kind:'comment',author:'CI',bot:true,body:en?'Tests passed':'Testes aprovados',url:null},
+    ],
+  }}/>
+}
+
+export function Segmentos(){
+  const [view,setView]=useState<'rows'|'schema'>('rows')
+  const [available,setAvailable]=useState(false)
+  const en=locale()==='en'
+  return <Toolbar wrap label={en?'Query':'Consulta'}>
+    <Button variant="primary" onClick={()=>setAvailable(true)}>{t('runQueryAction')}</Button>
+    <SegmentedControl label={t('show')} value={view} onChange={setView} options={[
+      {value:'rows',label:t('result')},{value:'schema',label:t('schema'),disabled:!available},
+    ]}/>
+  </Toolbar>
+}
 
 export function Variantes(){
   const [picked,pick]=useState(false)
@@ -84,12 +107,13 @@ export function Confirmacao(){
 
 export function Menus(){
   const [point,setPoint]=useState<{x:number;y:number}>()
+  const [blocked,setBlocked]=useState(false)
   const [limit,setLimit]=useState(10)
   const label=t('moreActions')
   const items=(close:()=>void)=><>
-    <MenuItem onClick={close}>{t('refresh')}<kbd>F5</kbd></MenuItem>
+    <MenuItem disabled={blocked} onClick={close}>{t('refresh')}<kbd>F5</kbd></MenuItem>
     <MenuItem disabled>{t('collapseFolders')}</MenuItem>
-    <MenuItem onClick={close}>{t('searchFiles')}<kbd>Ctrl F</kbd></MenuItem>
+    <MenuItem disabled={blocked} onClick={close}>{t('searchFiles')}<kbd>Ctrl F</kbd></MenuItem>
   </>
   return <div className="actions">
     <MenuButton role="menu" label={label} button={label}>{items}</MenuButton>
@@ -99,6 +123,9 @@ export function Menus(){
     <MenuButton label={locale()==='en'?'Limit':'Limite'} button={String(limit)}>
       {close=>[10,20].map(value=><MenuOption key={value} selected={limit===value} onClick={()=>{setLimit(value);close()}}>{value}</MenuOption>)}
     </MenuButton>
+    <label><Check checked={blocked} onChange={event=>setBlocked(event.target.checked)}/>
+      {locale()==='en'?'Disable all actions':'Desabilitar todas as ações'}
+    </label>
     {point&&<ContextMenu {...point} label={label} onClose={()=>setPoint(undefined)}>{items(()=>setPoint(undefined))}</ContextMenu>}
   </div>
 }
@@ -161,9 +188,9 @@ export function ControlesDaConversa(){
     {expanded&&<p>README.md</p>}
     <EffortOptions efforts={['low','medium','high']} selected={effort} onEffort={setEffort}/>
     <div className="tool-line">
-      <ToolToggle open={open} toggle={()=>setOpen(!open)}>
+      <Disclosure tool expanded={open} onToggle={()=>setOpen(!open)}>
         <span className="tool-verb">{en?'Read':'Leu'}</span><span className="tool-target">README.md</span>
-      </ToolToggle>
+      </Disclosure>
     </div>
     {open&&<pre># Mirai</pre>}
   </div>

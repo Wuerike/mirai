@@ -15,7 +15,8 @@ Monaco, xterm e o perfil são exercitadas pelos testes Electron.
 |---|---|
 | [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
 | [Button e IconButton](../apps/ui/src/ui/Button.tsx) · [Variantes](../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
-| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. A [busca de arquivos](../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
+| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. Use `wrap` no [editor Markdown](../apps/ui/src/files/MarkdownEditor.tsx) para quebrar a barra em linhas e preservar a ordem dos comandos. A [busca de arquivos](../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
+| [SegmentedControl](../apps/ui/src/ui/Button.tsx) · [Segmentos e Comentários](../apps/ui/src/ui/Actions.stories.tsx) | Para alternar a visualização de [consultas](../apps/ui/src/files/QueryView.tsx) ou filtrar [comentários](../apps/ui/src/explorer/Checks.tsx), passe um nome de grupo e opções de valor único. Um botão permanece pressionado. Tab pula opções desabilitadas. Enter e Espaço ativam a opção em foco. |
 | [Input](../apps/ui/src/ui/Input.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../apps/ui/src/files/SaveUntitledDialog.tsx). |
 | [Textarea](../apps/ui/src/ui/Input.tsx) · [Conversa](../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../apps/ui/src/explorer/Changes.tsx). |
 | [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
@@ -44,7 +45,7 @@ A unidade é px. Use size xs, sm, md ou lg somente para demonstrar a escala
 ou quando o papel da ação difere do grupo. Um texto longo pode aumentar a
 altura. Ações de ícone são quadradas. Button usa secondary por padrão,
 primary para a decisão principal, danger para remoção, ghost para baixo
-destaque e link para uma ação em texto. A tela cuida do posicionamento
+destaque e link para uma ação em texto. Ao editar a fila, Cancelar e Salvar herdam os 28 px do grupo. As ações de código e diagramas usam a escala compacta. A tela cuida do posicionamento
 externo. O componente controla a caixa e o desenho.
 
 As abas arrastáveis, o fechamento com marca de edição, os itens de árvore
@@ -72,7 +73,7 @@ essas interações. Preserve os eventos da janela e os atalhos dos editores.
 
 Use controles nativos diretamente para cor, arquivo e a caixa de combinação ancorada de [projetos](../apps/ui/src/projects/Catalog.tsx). O seletor de formato de Markdown mantém botões próprios para mostrar negrito, itálico e outros estilos. Os editores e a grade virtual de dados têm métricas de linha próprias. As ações ao redor deles seguem a escala compartilhada.
 
-Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [ToolToggle](../apps/ui/src/chat/rows/ToolToggle.tsx) reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
+Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [Disclosure](../apps/ui/src/ui/Button.tsx) com `tool` reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
 
 No [catálogo de modelos](../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
 
@@ -126,7 +127,10 @@ Os grupos de contexto do explorador usam 28 px. Mantenha o ícone antes
 do rótulo, a descrição em small dentro do mesmo span e o atalho em kbd
 no fim. Use hr.menu-separator entre grupos de ações. Use o indicador
 automático de seleção ou um ícone de confirmação após o span. Tab e
-Escape fecham o menu de ações. As setas, Home e End pulam itens
+Escape fecham o menu de ações. Na história Menus, desabilite todas as
+ações e confira que o menu de contexto recebe foco e fecha com Tab.
+Reduza a janela com o menu aberto. Se nenhuma orientação couber junto
+ao gatilho, o menu simples fica centralizado na área visível. As setas, Home e End pulam itens
 desabilitados. Um painel com campos usa a função de diálogo e mantém
 Tab disponível dentro do formulário.
 

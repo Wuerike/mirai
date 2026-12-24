@@ -1,4 +1,4 @@
-import { Button } from '../ui'
+import { Button, SegmentedControl } from '../ui'
 import type {EditorHandle} from './editorTypes'
 import { readTabView, useTabScroll, writeTabView } from '../tabs/tabViewState'
 import { shortcut } from '../settings/keyboard'
@@ -109,12 +109,11 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
       <Suspense><CodeEditor handle={editor} tab={key} view="query-editor" path="consulta.sql" value={sql} compact onSubmit={()=>void runLatest.current()}
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
-    <div className="data-bar">
+    <div className="data-bar" data-density="compact">
       <Button variant="primary" disabled={running} onClick={()=>void run()} title={t('runQueryAction')+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t('queryRunning') : t('runQueryAction')}</Button>
-      <fieldset className="segmented"><legend className="sr-only">{t('show')}</legend>
-        <Button aria-pressed={tab==='rows'} onClick={()=>show('rows')}>{t('result')}</Button>
-        <Button aria-pressed={tab==='schema'} onClick={()=>show('schema')} disabled={!schema}>{t('schema')}</Button>
-      </fieldset>
+      <SegmentedControl label={t('show')} value={tab} onChange={show} options={[
+        {value:'rows',label:t('result')},{value:'schema',label:t('schema'),disabled:!schema},
+      ]}/>
       <span className="data-note" role="status">
         {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t('rowNoun') : t('rowsNoun')} · ${result.elapsed} ms${result.more ? t('queryResultLimitPrefix') : ''}`}
       </span>

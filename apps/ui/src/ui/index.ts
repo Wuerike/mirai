@@ -1,6 +1,6 @@
 export { AnchoredPanel } from './AnchoredPanel'
 export { Input, Textarea, Select, Check } from './Input'
-export { Button, Disclosure, RailAction, IconButton, Toolbar, DialogFooter } from './Button'
+export { Button, Disclosure, RailAction, IconButton, SegmentedControl, Toolbar, DialogFooter } from './Button'
 export { Dialog, ConfirmDialog } from './Dialog'
 export { MenuButton, MenuItem, MenuOption } from './Menu'
 export { ContextMenu } from './ContextMenu'

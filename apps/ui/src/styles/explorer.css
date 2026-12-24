@@ -237,9 +237,6 @@ code.tree-head-detail { font-family: var(--mono); }
 .check-row .tree-name { flex: 1; }
 .check-row .tree-dir { direction: ltr; font-variant-numeric: tabular-nums; }
 .pr-comments { display: grid; gap: 10px; }
-.segmented { display: flex; gap: 2px; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); }
-.segmented button { flex: 1; min-height: var(--h-xs); padding: 2px 8px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
-.segmented button[aria-pressed=true] { background: var(--raised); color: var(--text); }
 .pr-comment { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); min-width: 0; }
 .pr-comment > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pr-comment > header .field-hint { font-size: var(--fs-xs); }
