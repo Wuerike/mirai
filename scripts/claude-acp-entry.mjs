@@ -165,7 +165,19 @@ const app=v1AgentApp(logger,created=>{
         agent.afterSetupResponse(result.sessionId,options.mcpServers??[])
         return result
       }
-      return original(options)
+      const result=await original(options)
+      // ACP exposes the effort selector for the current model only. Carry the
+      // other advertised levels with their own options in this same response.
+      if(summary&&method==='newSession'){
+        const infos=agent.sessions[result.sessionId]?.modelInfos??[]
+        const levels=new Map(infos.map(model=>[model.value,model.supportsEffort===false?[]:model.supportedEffortLevels]))
+        const models=result.configOptions?.find(option=>option.category==='model')
+        for(const option of models?.options??[]){
+          const efforts=levels.get(option.value)
+          if(Array.isArray(efforts))option._meta={...option._meta,miraiEfforts:efforts}
+        }
+      }
+      return result
     }
   }
   if(!summary)agent.handleAskUserQuestion=ask

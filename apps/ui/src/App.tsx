@@ -610,7 +610,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
-  </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={agents.inventory} checking={agents.checking}/>
+  </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
     {guideOpen&&<FirstUseGuide defaults={defaults} agents={agents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
     {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>

@@ -1,3 +1,4 @@
+import type {ChatProvider} from '../providers/provider'
 import {modelCatalogRefreshMs,type ChatModel} from '@mirai/contracts'
 import {modelCatalogLimit,readModelCatalog,writeModelCatalog,type StoredModelCatalog} from '../providers/modelCatalogPersistence'
 
@@ -22,6 +23,36 @@ export class ModelCatalogCache {
   private dirty=false
   private backgroundTail=Promise.resolve()
   private readonly queued=new Map<string,Promise<StoredModelCatalog|undefined>>()
+
+  private idle?:{scope:CatalogContext;app:ChatProvider;timer:NodeJS.Timeout}
+  private closing=new Set<Promise<void>>()
+
+  // Only one idle, isolated probe per service. A borrower owns it exclusively:
+  // concurrent model switches must never change each other's effort options.
+  takeProbe(scope:CatalogContext){
+    const idle=this.idle
+    if(!idle||!scope.current()||!idle.scope.current()||idle.scope.key!==scope.key||idle.scope.revision!==scope.revision)return
+    clearTimeout(idle.timer)
+    this.idle=undefined
+    return idle.app
+  }
+
+  keepProbe(scope:CatalogContext,app:ChatProvider){
+    if(!app.reusableCatalogProbe||!scope.current()||this.signal.aborted)return false
+    this.discardProbe()
+    const timer=setTimeout(()=>this.discardProbe(),20_000).unref()
+    this.idle={scope,app,timer}
+    return true
+  }
+
+  private discardProbe(){
+    if(!this.idle)return
+    const {timer,app}=this.idle
+    this.idle=undefined
+    clearTimeout(timer)
+    const closing=Promise.resolve().then(()=>app.close()).catch(()=>{}).finally(()=>this.closing.delete(closing))
+    this.closing.add(closing)
+  }
 
   constructor(private readonly directory:string,private readonly now=Date.now){
     this.loaded=readModelCatalog(directory).then(entries=>{
@@ -124,7 +155,8 @@ export class ModelCatalogCache {
 
   async close(){
     this.lifetime.abort()
-    await Promise.allSettled([...this.listings.values(),...this.effortRequests.values()])
+    this.discardProbe()
+    await Promise.allSettled([...this.closing,...this.listings.values(),...this.effortRequests.values()])
     await this.backgroundTail
     await this.saving
   }

@@ -121,7 +121,10 @@ async function handle(frame){
         else mkdirSync(join(process.env.CLAUDE_CONFIG_DIR,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-')),{recursive:true})
         appendFileSync(process.env.MIRAI_TEST_AGENT_TRACE,JSON.stringify({provider:'claude',kind:'open',cwd,resume})+'\n')
       }
-      if(behavior==='summary'){
+      if(behavior==='catalog'){
+        assert.ok(args.includes('--no-session-persistence'))
+        assert.ok(args.includes('--strict-mcp-config'))
+      }else if(behavior==='summary'){
         assert.deepEqual(frame.request.systemPrompt,['Resumo isolado'])
         assert.equal(value('--tools'),'')
         assert.ok(args.includes('--no-session-persistence'))
@@ -144,7 +147,11 @@ async function handle(frame){
         assert.equal(value('--resume'),sessionId)
         assert.equal(value('--effort'),'high')
       }
-      const models=behavior.startsWith('effort')?[
+      const models=behavior==='catalog'?[
+        {value:'default',displayName:'Default',description:'',supportsEffort:false},
+        {value:'fixture-model',displayName:'Modelo Fixture',description:'',supportsEffort:true,supportedEffortLevels:['low','high']},
+        {value:'quick',displayName:'Quick',description:'',supportsEffort:false},
+      ]:behavior.startsWith('effort')?[
         {value:'fixture-model',displayName:'Modelo Fixture',description:'',supportedEffortLevels:['low','high']},
         {value:'quick',displayName:'Rápido',description:''},
       ]:[{value:'fixture-model',displayName:'Modelo Fixture',description:''}]

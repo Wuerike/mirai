@@ -5647,6 +5647,42 @@ async function waitCatalogActions(page,provider,action,count){
   throw Error(`Catálogo ${provider} não alcançou ${action} ${count}`)
 }
 
+test('CAT-19 agente lento não bloqueia busca, seleção e esforço dos demais',async t=>{
+  const page=await pickerConversation(t,{detectionPending:'antigravity'})
+  const hold=join(page.dir,'segurar-deteccao-antigravity')
+  t.after(()=>removeFile(hold,{force:true}))
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await waitFor(page,()=>document.querySelector('[data-effort=high][aria-checked=true]'))
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-filter=antigravity]')),false)
+  await page.eval(()=>document.querySelector('.picker-search input').focus())
+  await page.type('opus')
+  await removeFile(hold)
+  await waitFor(page,()=>document.querySelector('[data-filter=antigravity]'))
+  assert.deepEqual(await pickerNames(page),['Opus 4.6'])
+  assert.equal(await selectedEffort(page),'high')
+  assert.equal(await page.eval(()=>document.activeElement.matches('.picker-search input')),true)
+  await closeModelCatalog(page)
+  assert.equal((await catalogActions(page,'claude','catalog-start')).length,1)
+})
+
+test('CAT-20 prepara catálogos isolados com seletor fechado e reaproveita a sonda de esforço',async t=>{
+  const page=await pickerConversation(t,{catalogPending:'claude'})
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))
+  await waitCatalogActions(page,'copilot','catalog-end',1)
+  assert.equal((await catalogActions(page,'claude','catalog-end')).length,0)
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-catalog')),false)
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','enhanced')
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  assert.deepEqual(await effortLevelsShown(page),['medium','high'])
+  await selectRealModel(page,'opencode','fast')
+  await waitFor(page,()=>document.querySelector('[data-effort=low]'))
+  assert.equal((await transport(page)).filter(row=>row.action==='probe-open'&&row.agent==='opencode').length,1)
+  assert.equal((await catalogActions(page,'codex','catalog-start')).length,1)
+  await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
+})
+
 test('CAT-01 inicia o catálogo da conversa restaurada com seletor fechado',async t=>{
   const page=await pickerConversation(t,{catalogPending:'claude'})
   t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))

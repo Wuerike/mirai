@@ -7,7 +7,7 @@ import { RpcRequestError } from './rpc'
 export const codexComposerMethod = '_mirai/codexComposer'
 export const codexComposerIdPrefix = 'mirai-composer-'
 export const codexComposerMethods = new Set([
-  'skills/list', 'thread/read', 'account/read', 'mcpServerStatus/list', 'config/read',
+  'skills/list', 'model/list', 'thread/read', 'account/read', 'mcpServerStatus/list', 'config/read',
   'config/value/write', 'config/mcpServer/reload', 'mcpServer/oauth/login',
   'mcpServer/resource/read', 'mcpServer/tool/call',
 ])

@@ -76,6 +76,13 @@ Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [ToolToggle](
 
 No [catálogo de modelos](../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
 
+Em [Catálogo](../apps/ui/src/ui/Actions.stories.tsx), pesquise Mini e escolha um
+nível de esforço durante a detecção. Ao concluir a detecção, a busca, o filtro
+e a escolha continuam ativos. Limpe a busca e escolha Fast para ver os níveis
+do outro modelo. No aplicativo, cada agente fica disponível assim que confirma
+a conta. Enquanto a detecção continua, a lista geral e os favoritos indicam
+a espera e já permitem usar os resultados disponíveis.
+
 ## Composição de menus
 
 Use [MenuOption](../apps/ui/src/ui/Menu.tsx) dentro de MenuButton com a função padrão de

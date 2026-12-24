@@ -3,6 +3,7 @@ import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test,{type TestContext} from 'node:test'
+import type {ChatProvider} from '../src/providers/provider'
 import {ModelCatalogCache} from '../src/sessions/modelCatalogCache'
 
 const minute=60_000
@@ -129,4 +130,24 @@ test('O cache reaproveita um conjunto de opções vazio',async t=>{
   await cache.refresh(scope,async()=>models)
   await cache.refreshEffort(scope,'one',async()=>({levels:[]}))
   assert.deepEqual((await cache.refreshEffort(scope,'one',async()=>assert.fail('zero níveis é dado conhecido')))?.levels,[])
+})
+
+test('A sonda isolada é exclusiva, expira e não troca de revisão ou de pasta',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {cache}=await cacheFixture(t)
+  const close=t.mock.fn()
+  const app={close,reusableCatalogProbe:true} as unknown as ChatProvider
+  assert.equal(cache.keepProbe(scope,app),true)
+  assert.equal(cache.takeProbe({...scope,revision:'2'}),undefined)
+  assert.equal(cache.takeProbe({...scope,key:'other'}),undefined)
+  assert.equal(cache.takeProbe(scope),app)
+  assert.equal(cache.takeProbe(scope),undefined)
+  t.mock.timers.tick(20_000)
+  assert.equal(close.mock.calls.length,0)
+  cache.keepProbe(scope,app)
+  t.mock.timers.tick(20_000)
+  assert.equal(cache.takeProbe(scope),undefined)
+  await cache.close()
+  assert.equal(close.mock.calls.length,1)
+  assert.equal(cache.keepProbe(scope,app),false)
 })

@@ -84,6 +84,9 @@ export interface ChatProvider {
   setAccess(mode:AccessMode,mediated:boolean,note:string):void|Promise<void>
   toolResult(id:number|string,text:string,success:boolean):void
   models():Promise<ChatModel[]>
+  createCatalogProbe?():ChatProvider
+  /** Disposable catalog sessions with private storage can stay open briefly for effort queries. */
+  readonly reusableCatalogProbe?:boolean
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
   commands():Promise<NativeCommand[]>
   refreshCommands?():Promise<void>

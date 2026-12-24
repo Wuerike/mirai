@@ -209,7 +209,10 @@ if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
   return {}
 }
 for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,antigravity:AntigravityAcpx,copilot:Copilot})){
+  if(agent==='antigravity')Agent.prototype.createCatalogProbe=undefined
   Agent.prototype.open=async function(id,_tools,_instructions,options={}){
+    if(picker&&agent==='opencode')this.reusableCatalogProbe=true
+    if(picker&&options.catalogProbe)trace({action:'probe-open',agent})
     await delay(110)
     this.summary=options.summary
     this.pickerModel=options.model
@@ -437,6 +440,7 @@ const fixtureProgram=(environment,id,behavior,...args)=>({
 const close=await serve(env.environmentId,dir,agents,
   usageFixtures(dir,mode),{
     async inspect(id,environment){
+      while(picker&&existsSync(join(dir,'segurar-deteccao-'+id)))await delay(25)
       while(setup&&existsSync(join(dir,'agent-detect-pause')))await delay(25)
       if(mode==='setup-protocols')return inspectAgent(id,environment,async()=>fixtureProgram(environment,id,'signed-out'))
       const path=agentStatus(id)

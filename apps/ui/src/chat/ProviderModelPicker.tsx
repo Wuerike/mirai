@@ -11,7 +11,7 @@ import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} fr
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
 import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
 import {modelKey,pickerAgentName,type PickerModel} from './pickerRules'
-import {modelCatalogKey,requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
+import {freshModelCatalog,modelCatalogKey,requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
 type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:EffortLevel;confirmedAt?:number}
 type CatalogLoad={error?:string;revision?:string}
@@ -144,6 +144,8 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const loadCatalog=useCallback(async(id:ProviderName,retry=false)=>{
     const revision=catalogRevisions?.[id]
     const key=JSON.stringify([id,revision])
+    const cached=freshModelCatalog(target,id,revision)
+    if(!retry&&cached&&(!codexDefault||id!=='codex'||cached.current))return
     if(catalogRequests.current.has(key))return
     catalogRequests.current.add(key)
     setLoads(previous=>({...previous,[id]:{revision}}))
@@ -153,7 +155,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     }catch(error){
       setLoads(previous=>previous[id]?.revision!==revision?previous:{...previous,[id]:{revision,error:errorText(error)}})
     }finally{catalogRequests.current.delete(key)}
-  },[target,catalogRevisions])
+  },[target,catalogRevisions,codexDefault])
 
   useEffect(()=>{
     if(!open||!connected)return
@@ -359,7 +361,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
       {actual.effort&&<><span className="picker-dot">·</span>
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
     {()=> <>
-      <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
+      <ModelCatalogPanel agents={agents} checkingAgents={inventory?.status==='checking'} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
         hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({model:selection.model,effort})}}
         onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||selectionIssue}
         effortOutdated={selection.model.effortConfirmedAt!==undefined&&Date.now()-selection.model.effortConfirmedAt>=modelCatalogOutdatedMs}

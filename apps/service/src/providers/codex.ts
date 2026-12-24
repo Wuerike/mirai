@@ -30,7 +30,10 @@ const restrictedFeatures = {
 const localOnly = {...restrictedFeatures, 'features.apps':false, 'features.plugins':false, mcp_servers:{}}
 
 export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=false,signal?:AbortSignal)=>{
-  const program=await resolveAgentProgram('codex',cwd,env)
+  return launchCodexProgram(await resolveAgentProgram('codex',cwd,env),restricted,signal)
+}
+
+async function launchCodexProgram(program:AgentProgram,restricted:boolean,signal?:AbortSignal){
   signal?.throwIfAborted()
   const overrides=restricted ? Object.entries(localOnly).flatMap(([key,value])=>['-c',
     `${key}=${typeof value==='object'?'{}':JSON.stringify(value)}`]) : []
@@ -58,6 +61,36 @@ interface NativeCompaction {
   completedItem:boolean
 }
 
+// ACP's model config option uses the catalog id. Native turn/start uses the model slug.
+async function codexModels(rpc:Pick<LineRpc,'request'>,acp:boolean,selection?:{model:string}):Promise<ChatModel[]>{
+  const selectedSlug=selection?.model
+  const rows=new Map<string,ChatModel>()
+  const cursors=new Set<string>()
+  let cursor:string|undefined
+  do{
+    const result=await rpc.request('model/list',cursor?{cursor}:{},12_000)
+    if(!Array.isArray(result.data))throw appError('agentInvalidReply','Codex')
+    for(const model of result.data){
+      if(!isRecord(model))throw appError('agentInvalidReply','Codex')
+      if(model.hidden===true)continue
+      const value=acp?model.id:model.model
+      if(typeof value!=='string'||!value.trim()||typeof model.displayName!=='string')throw appError('agentInvalidReply','Codex')
+      if(selection&&selectedSlug===model.model)selection.model=value
+      if(rows.has(value))continue
+      const efforts=Array.isArray(model.supportedReasoningEfforts)?model.supportedReasoningEfforts.filter(isRecord)
+        .map(option=>option.reasoningEffort).filter(isEffortLevel):undefined
+      const defaultEffort=isEffortLevel(model.defaultReasoningEffort)&&efforts?.includes(model.defaultReasoningEffort)?model.defaultReasoningEffort:undefined
+      rows.set(value,{value,displayName:model.displayName,description:String(model.description??''),
+        ...efforts&&{efforts},...defaultEffort&&{defaultEffort}})
+    }
+    if(result.nextCursor==null)break
+    if(typeof result.nextCursor!=='string'||!result.nextCursor||cursors.has(result.nextCursor))throw appError('agentInvalidReply','Codex')
+    cursor=result.nextCursor
+    cursors.add(cursor)
+  }while(cursor)
+  return [...rows.values()]
+}
+
 export class Codex implements ChatProvider {
   readonly reopenOnAccessChange = true
   openedModel?:{model:string;effort?:EffortLevel}
@@ -71,10 +104,11 @@ export class Codex implements ChatProvider {
   private compaction?:NativeCompaction
   private model?:string
   private effort?:EffortLevel
+  private catalog?:ChatModel[]
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
-  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:CodexLaunch=launchCodex){}
+  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:CodexLaunch=launchCodex,private catalogProbe=false){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const full = !options.summary && currentAccess(this.permissions).mode==='full-access'
     const {cwd,child,distribution}=await this.launch(this.cwd,undefined,!full,options.signal)
@@ -116,6 +150,7 @@ export class Codex implements ChatProvider {
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.openedModel=typeof response.model==='string'&&response.model?{model:response.model,
       ...(isEffortLevel(response.reasoningEffort)?{effort:response.reasoningEffort}:{})}:undefined
+    if(this.catalogProbe)this.catalog=await codexModels(rpc,true,this.openedModel)
     this.model=options.model
     this.effort=options.effort
     this.thread=response.thread.id
@@ -234,18 +269,8 @@ export class Codex implements ChatProvider {
   async setModel(model?:string){this.model=model}
   async setEffort(effort?:EffortLevel){this.effort=effort}
   async models():Promise<ChatModel[]>{
-    const result=await this.rpc?.request('model/list',{})
-    if(!Array.isArray(result?.data))throw appError('agentInvalidReply','Codex')
-    return result.data.flatMap(model=>{
-      if(!isRecord(model))throw appError('agentInvalidReply','Codex')
-      if(model.hidden===true)return []
-      if(typeof model.model!=='string'||typeof model.displayName!=='string')throw appError('agentInvalidReply','Codex')
-      const efforts=Array.isArray(model.supportedReasoningEfforts)?model.supportedReasoningEfforts.filter(isRecord)
-        .map(option=>option.reasoningEffort).filter(isEffortLevel):[]
-      const defaultEffort=isEffortLevel(model.defaultReasoningEffort)&&efforts.includes(model.defaultReasoningEffort)?model.defaultReasoningEffort:undefined
-      return [{value:model.model,displayName:model.displayName,description:String(model.description??''),
-        ...(efforts.length?{efforts}:{}),...(defaultEffort?{defaultEffort}:{})}]
-    })
+    if(!this.rpc)throw appError('agentInvalidReply','Codex')
+    return this.catalog??codexModels(this.rpc,false)
   }
   async commands(){
     return this.canCompact&&this.rpc?[{name:'compact',description:'Compact conversation context',argumentHint:''}]:[]
@@ -315,6 +340,38 @@ export class CodexAcpx extends AcpxConversation {
       return {...launched,mcpName}
     },permissions)
     this.internalMcpName=mcpName
+  }
+
+  override createCatalogProbe(){
+    if(!this.permissions)throw appError('invalidAccess')
+    return new Codex(this.cwd,this.emit,this.permissions,async(cwd,_env,_restricted,signal)=>
+      launchCodexProgram(await this.source(cwd),true,signal),true)
+  }
+
+  async readModelCatalog(signal:AbortSignal){
+    const program=await this.source(this.cwd)
+    signal.throwIfAborted()
+    const {child}=await launchCodexProgram(program,true,signal)
+    const rpc=new LineRpc(child,'Codex',async()=>{throw appError('invalidAccess')},()=>{},false)
+    const stop=()=>rpc.close()
+    signal.addEventListener('abort',stop,{once:true})
+    try{
+      await rpc.request('initialize',codexInitialize,8000)
+      rpc.notify('initialized')
+      return await codexModels(rpc,true)
+    }finally{
+      signal.removeEventListener('abort',stop)
+      await rpc.closeAndWait({graceful:true})
+    }
+  }
+
+  override async models(){
+    const models=await super.models()
+    if(!models.some(model=>model.efforts===undefined))return models
+    // A resumed thread owns the selection and may narrow the catalog.
+    const native=await codexModels(this.composerRpc,true).catch(()=>[])
+    const byId=new Map(native.map(row=>[row.value,row]))
+    return models.map(row=>row.efforts===undefined?byId.get(row.value)??row:row)
   }
 
   protected override attachProcess(child:ChildProcess){

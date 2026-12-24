@@ -309,6 +309,20 @@ try {
       assert(await find('.history-scroll').evaluate(el=>el.scrollWidth===el.clientWidth))
       await audit('conversa')
     },
+    async catalogo(){
+      const search=find('.picker-search input')
+      await find('.picker-note[role=status]').waitFor()
+      await search.fill('mini')
+      await find('[data-effort=high]').click()
+      await find('.picker-footer button').click()
+      assert.equal(await search.inputValue(),'mini')
+      assert.equal(await find('.picker-model-row').count(),1)
+      assert.equal(await find('[data-effort=high]').getAttribute('aria-checked'),'true')
+      await search.fill('')
+      await find('[data-model=fast] .picker-model-select').click()
+      assert.equal(await find('[data-effort=low]').getAttribute('aria-checked'),'true')
+      await audit('catalogo')
+    },
     async 'controles-da-conversa'(){
       for(const selector of ['.fold-toggle','.tool-toggle']){
         await find(selector).press('Space')

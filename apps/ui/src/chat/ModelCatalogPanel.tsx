@@ -11,7 +11,7 @@ export type PickerSelection={model:PickerModel;effort?:EffortLevel;useAgentDefau
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
   onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter
-  action?:ReactNode;notice?:ReactNode;hidden?:boolean;error?:string;loadingEffort?:boolean
+  checkingAgents?:boolean;action?:ReactNode;notice?:ReactNode;hidden?:boolean;error?:string;loadingEffort?:boolean
   effortOutdated?:boolean;effortError?:string;onEffortRetry?:()=>void;onUseDefault?:()=>void
 }
 
@@ -47,7 +47,7 @@ export function PickerAgentMark({provider}:{provider:string}){
   </span>
 }
 
-export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,action,notice,hidden,error,loadingEffort,
+export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,checkingAgents,action,notice,hidden,error,loadingEffort,
   effortOutdated,effortError,onEffortRetry,onUseDefault}:Props){
   const favorites=useModelFavorites()
   const [view,setView]=useState<PickerFilter|undefined>(initialFilter)
@@ -60,6 +60,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const filter=view!==undefined&&(view==='all'||view==='favorites'||agents.some(agent=>agent.id===view))
     ? view : initialPickerFilter(models,favorites)
   const {visible,legacy}=filterPickerModels(models,filter,query,favorites)
+  const detecting=checkingAgents&&(filter==='all'||filter==='favorites')
   const loading=agents.some(agent=>(filter==='all'||filter==='favorites'||filter===agent.id)&&agent.state==='loading')
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && (agent.state==='error'||agent.state==='ready'&&!!agent.message))
   const outdated=agents.filter(agent=>agent.outdated&&(filter==='all'||filter==='favorites'||filter===agent.id))
@@ -162,13 +163,14 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         {legacy.length>0&&<><Button variant="ghost" size="sm" data-picker-legacy aria-expanded={legacyOpen} onClick={()=>setLegacyOpen(!legacyOpen)}>
           <Icon name={legacyOpen?'chevron':'chevronRight'}/>{t('pickerLegacy')}
         </Button>{legacyOpen&&rows(legacy)}</>}
+        {detecting&&!loading&&<p className="picker-note" role="status">{t('agentSetupChecking')}</p>}
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
         {outdated.map(agent=><p key={agent.id} className="picker-note" role="status" data-catalog-stale={agent.id}>{agent.label} · {t('pickerCatalogOutdated')}</p>)}
         {unavailable.filter(agent=>agent.state==='unavailable'||!!agent.message).map(agent=><div className="picker-note" key={agent.id}>
           <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
           {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
         </div>)}
-        {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
+        {!visible.length&&!legacy.length&&!loading&&!detecting&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{filter==='favorites'&&!query.trim()&&!favorites.size
             ? <>{t('emptyModelFavorites')} <Button onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button></>
             : t('pickerNoResults')}</p>}

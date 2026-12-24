@@ -129,12 +129,13 @@ export function usePreloadDefaultModels({target,inventory,catalogRevisions}:Retu
       const reply=await requestModelCatalog(target,provider,revision,'refresh')
       if(!active||provider!=='antigravity'&&provider!=='opencode'&&provider!=='copilot')return
       const models=catalogModels(reply,provider)
-      // Prefer the effective model, then warm the other models one at a time.
+      // Bound speculative work even when the provider advertises hundreds of models.
       models.sort((a,b)=>Number(b.value===reply.current)-Number(a.value===reply.current))
-      for(const model of models){
+      const pending=models.filter(model=>model.efforts===undefined||
+        model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs)
+      for(const model of pending.slice(0,2)){
         if(!active)return
-        if(model.efforts===undefined||model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs)
-          await requestModelCatalog(target,provider,revision,'refresh',{model:model.value}).catch(()=>{})
+        await requestModelCatalog(target,provider,revision,'refresh',{model:model.value}).catch(()=>{})
       }
     })().catch(()=>{})
     return ()=>{active=false}

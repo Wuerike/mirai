@@ -35,12 +35,17 @@ export class AcpConversation implements ChatProvider {
   private discardProbe=false
   private thought?:{id:string;levels:EffortLevel[];current?:EffortLevel}
   private images=false
-  private available:{value:string;displayName:string;description:string}[]=[]
+  private available:ChatModel[]=[]
   private availableCommands:NativeCommand[]=[]
   private openingCommands?:Map<string,NativeCommand[]>
   private callbacks=new Map<string,(r:{text:string;success:boolean})=>void>()
   constructor(protected cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
-    private launch:AcpLaunch,private agent:'OpenCode'|'Copilot'){}
+    private launch:AcpLaunch,private agent:'OpenCode'|'Copilot'|'Antigravity ACP Server'|'@agentclientprotocol/claude-agent-acp',
+    readonly reusableCatalogProbe=false){}
+
+  get openedModel(){
+    return this.model?{model:this.model,effort:this.thought?.current}:undefined
+  }
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     const accessMode=currentAccess(this.permissions).mode
     const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,{...options,accessMode})
@@ -91,7 +96,7 @@ export class AcpConversation implements ChatProvider {
   private modelsFrom(data:Data){
     const configs=Array.isArray(data.configOptions)?data.configOptions.filter(isRecord):[]
     if(Array.isArray(data.configOptions)){
-      const thought=configs.find(option=>option.category==='thought_level'&&option.type==='select')
+      const thought=configs.find(option=>(option.category==='thought_level'||option.id==='reasoning_effort')&&option.type==='select')
       const levels=Array.isArray(thought?.options)?thought.options.filter(isRecord)
         .flatMap(option=>Array.isArray(option.options)?option.options.filter(isRecord):[option])
         .map(option=>option.value).filter(isEffortLevel):[]
@@ -105,7 +110,9 @@ export class AcpConversation implements ChatProvider {
       this.model=typeof option.currentValue==='string'?option.currentValue:undefined
       const choices=option.options.filter(isRecord).flatMap(c=>Array.isArray(c.options)?c.options.filter(isRecord):[c])
       this.available=choices.flatMap(c=>typeof c.value==='string'&&typeof c.name==='string'?
-        [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:''}]:[])
+        [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:'',
+          ...this.agent==='@agentclientprotocol/claude-agent-acp'&&isRecord(c._meta)&&Array.isArray(c._meta.miraiEfforts)&&
+            {efforts:c._meta.miraiEfforts.filter(isEffortLevel)}}]:[])
     }else if(isRecord(data.models)&&Array.isArray(data.models.availableModels)){
       this.hasModelList=true
       this.modelOption=undefined
@@ -277,7 +284,7 @@ export class AcpConversation implements ChatProvider {
         this.discardProbe=false
         await rpc.request('session/delete',{sessionId:this.thread},1500).catch(()=>{})
       }
-      await rpc.closeAndWait()
+      await rpc.closeAndWait({graceful:this.agent==='@agentclientprotocol/claude-agent-acp'})
     })()
     await this.closing
   }

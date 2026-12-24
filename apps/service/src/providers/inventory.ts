@@ -131,12 +131,22 @@ export class AgentInventory {
 
   read(environmentId:string){return this.states.get(environmentId)}
 
-  async detect(environment:AgentEnvironment):Promise<AgentInventoryState>{
+  async detect(environment:AgentEnvironment,onClient?:(client:AgentClient)=>void):Promise<AgentInventoryState>{
     const environmentId=environment.id
     const generation=(this.read(environmentId)?.generation??0)+1
     this.states.set(environmentId,{environmentId,generation,status:'checking',clients:[]})
+    const completed=new Map<ProviderName,AgentClient>()
     const clients=await Promise.all(providers.map(async id=>{
-      try{return await this.inspect(id,environment)}catch{return {id,status:'failed'} as const}
+      let client:AgentClient
+      try{client=await this.inspect(id,environment)}catch{client={id,status:'failed'}}
+      if(this.read(environmentId)?.generation===generation){
+        // Publish the matching catalog revision before exposing the client to status readers.
+        onClient?.(client)
+        completed.set(id,client)
+        this.states.set(environmentId,{environmentId,generation,status:'checking',
+          clients:providers.flatMap(provider=>completed.get(provider)??[])})
+      }
+      return client
     }))
     const latest=this.read(environmentId)!
     if(latest.generation!==generation)return latest

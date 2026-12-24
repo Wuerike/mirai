@@ -29,6 +29,10 @@ test('PACK-059 Verificação pendente é distinta de ausência',async()=>{
   const inventory=new AgentInventory((id)=>id==='codex'?probe.promise:Promise.resolve({id,status:'missing'}))
   const detection=inventory.detect(here)
   assert.deepEqual(inventory.read(here.id),{environmentId:here.id,generation:1,status:'checking',clients:[]})
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  const partial=inventory.read(here.id)
+  assert.equal(partial?.status,'checking')
+  assert.deepEqual(partial?.clients.map(client=>client.id),['claude','opencode','antigravity','copilot'])
   probe.resolve({id:'codex',status:'missing'})
   const result=await detection
   assert.equal(result.status,'checked')

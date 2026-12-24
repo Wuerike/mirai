@@ -76,6 +76,30 @@ function codexEffort(t: import('node:test').TestContext, behavior='effort') {
   return {app,events,calls:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
 }
 
+test('Codex ACP consulta modelos e esforços sem abrir thread e usa o ID da opção ACP',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-codex-catalog-'))
+  const trace=join(cwd,'catalog.jsonl')
+  const app=new CodexAcpx(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},async()=>({
+    binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,env:process.env,
+    prefix:[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',trace],
+  }))
+  const probe=app.createCatalogProbe()
+  t.after(async()=>{await probe.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  assert.deepEqual(await app.readModelCatalog(AbortSignal.timeout(5000)),[
+    {value:'model-alpha',displayName:'Alpha',description:'',efforts:['low','high'],defaultEffort:'low'},
+    {value:'model-beta',displayName:'Beta',description:'',efforts:['medium'],defaultEffort:'medium'},
+  ])
+  const methods=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line).method)
+  assert.ok(methods.includes('model/list'))
+  assert.ok(!methods.some(method=>method?.startsWith('thread/')))
+  await probe.open(undefined,[],undefined,{summary:true,catalogProbe:true})
+  assert.deepEqual(probe.openedModel,{model:'model-beta',effort:'medium'})
+  assert.equal((await probe.models())[1]?.value,probe.openedModel?.model)
+  const start=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line)).find(call=>call.method==='thread/start')
+  assert.equal(start.params.ephemeral,true)
+  assert.equal(start.params.sandbox,'read-only')
+})
+
 test('PKT03 Codex anuncia níveis e padrão diferentes por modelo', async t=>{
   const {app}=codexEffort(t)
   await app.open()
@@ -577,6 +601,38 @@ test('ACPX-07 acompanha estado e histórico dos subagentes',{timeout:55000},asyn
   assert.ok(events.every(event=>event.kind!=='item'||event.item.kind!=='text'||!!event.item.parentId||
     !event.item.text.includes('Subagente recebeu')))
   assert.equal(events.filter(event=>event.kind==='task'&&event.task.taskId!=='task-a').length,0)
+})
+
+test('OpenCode ACP consulta esforços na mesma sessão isolada e a exclui ao fechar',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-opencode-catalog-'))
+  const trace=join(cwd,'catalog.jsonl')
+  const app=new OpenCodeAcpx(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},async()=>({
+    binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,
+    env:{...process.env,MIRAI_FIXTURE_PICKER_CATALOG:'1',MIRAI_FIXTURE_ACP_DEFAULT:'accept'},
+    prefix:[resolve('apps/service/test/fixtures/agent-cli.mjs'),'opencode','1.19.6','acp-effort',trace],
+  })).createCatalogProbe()
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+  assert.equal(app.reusableCatalogProbe,true)
+  await app.open(undefined,[],undefined,{summary:true,catalogProbe:true})
+  assert.equal((await app.models()).find(row=>row.value==='enhanced')?.efforts,undefined)
+  await app.setModel('enhanced')
+  assert.deepEqual((await app.models()).find(row=>row.value==='enhanced')?.efforts,['medium','high','default'])
+  await app.close()
+  const methods=readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line).method)
+  assert.deepEqual(methods.filter(method=>method.startsWith('session/')),['session/new','session/set_config_option','session/delete'])
+})
+
+test('ACPX-CLAUDE recebe o esforço de todos os modelos na abertura isolada',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-catalog-'))
+  const app=new ClaudeAcpx(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},async()=>({
+    binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,
+    env:{...process.env,CLAUDE_CONFIG_DIR:cwd},prefix:[resolve('apps/service/test/fixtures/claude-cli.mjs'),'catalog'],
+  })).createCatalogProbe()
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+  await app.open(undefined,[],undefined,{summary:true,catalogProbe:true})
+  const models=await app.models()
+  assert.deepEqual(models.find(row=>row.value==='fixture-model')?.efforts,['low','high'])
+  assert.deepEqual(models.find(row=>row.value==='quick')?.efforts,[])
 })
 
 function claudeAcpxFixture(cwd:string,profile:string,thread:string,events:ProviderEvent[],permissions:Permissions,log?:string){

@@ -1,3 +1,4 @@
+import {AcpConversation} from './acp'
 import {promptUsage,UsageMeter} from './turnUsage'
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import type { AcpJsonRpcMessage,AcpPermissionDecision,AcpPermissionRequest,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
@@ -102,6 +103,23 @@ export class AcpxConversation implements ChatProvider {
     const {runtime,handle}=this.live()
     if(!runtime.setMode)throw appError('agentAcpOperationUnavailable',this.provider)
     await runtime.setMode({handle,mode})
+  }
+
+  // A catalog needs only ACP initialize, session/new and model selection. Keep
+  // the same launcher, environment and restrictions as the full conversation.
+  createCatalogProbe():ChatProvider{
+    const names={claude:'@agentclientprotocol/claude-agent-acp',opencode:'OpenCode',
+      antigravity:'Antigravity ACP Server',copilot:'Copilot'} as const
+    if(this.provider==='codex'||!this.permissions)return this
+    return new AcpConversation(this.cwd,this.emit,this.permissions,async(_cwd,_tools,options)=>{
+      const agent=await this.launch(options,[])
+      options.signal?.throwIfAborted()
+      const [command,...args]=agent.argv
+      const launch=agent.launchProcess??spawn
+      const child=launch(command,args,{cwd:agent.cwd,stdio:'pipe',windowsHide:true})
+      if(!child.stdin||!child.stdout||!child.stderr){child.kill();throw appError('agentDisconnected',this.provider)}
+      return {cwd:agent.program?.cwd??agent.cwd,child:child as import('node:child_process').ChildProcessWithoutNullStreams}
+    },names[this.provider],this.provider==='opencode')
   }
 
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){

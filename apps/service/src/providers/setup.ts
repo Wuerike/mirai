@@ -78,8 +78,10 @@ class ProviderSetup {
     return this.inventory.read(environment.id)?.clients.find(client=>client.id===provider)?.status
   }
 
+  private catalogRevision(key:string){return `${this.catalogServiceId}:${this.revision(key)}`}
+
   private catalogStatus(environment:AgentEnvironment){
-    return Object.fromEntries(Object.keys(providerNames).map(id=>[id,`${this.catalogServiceId}:${this.revision(JSON.stringify([environment.id,id]))}`]))
+    return Object.fromEntries(Object.keys(providerNames).map(id=>[id,this.catalogRevision(JSON.stringify([environment.id,id]))]))
   }
 
   private publicInventory(snapshot:AgentInventoryState|null){
@@ -104,17 +106,13 @@ class ProviderSetup {
     const installing=Array.from(this.jobs.values()).filter(job=>job.state.environmentId===environment.id)
     if(installing.length)return Promise.all(installing.map(job=>job.pending)).then(()=>this.detect(environment))
     const epochs=this.catalogStatus(environment)
-    const result=this.inventory.detect(environment).then(snapshot=>{
-      const latest=this.catalogStatus(environment)
-      for(const client of snapshot.clients){
-        if(epochs[client.id]!==latest[client.id])continue
-        const key=JSON.stringify([environment.id,client.id])
-        const previous=this.catalogClients.get(key)
-        if(previous?.catalogIdentity!==client.catalogIdentity||previous?.version!==client.version||previous?.status!==client.status)
-          this.catalogRevisions.set(key,this.revision(key)+1)
-        this.catalogClients.set(key,client)
-      }
-      return snapshot
+    const result=this.inventory.detect(environment,client=>{
+      const key=JSON.stringify([environment.id,client.id])
+      if(epochs[client.id]!==this.catalogRevision(key))return
+      const previous=this.catalogClients.get(key)
+      if(previous?.catalogIdentity!==client.catalogIdentity||previous?.version!==client.version||previous?.status!==client.status)
+        this.catalogRevisions.set(key,this.revision(key)+1)
+      this.catalogClients.set(key,client)
     }).finally(()=>this.detections.delete(environment.id))
     this.detections.set(environment.id,result)
     return result

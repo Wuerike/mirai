@@ -1,10 +1,11 @@
-import {command,type CatalogPolicy,type Data,type ProviderName,type Target} from '@mirai/contracts'
+import {command,modelCatalogRefreshMs,type CatalogPolicy,type Data,type ProviderName,type Target} from '@mirai/contracts'
 import {useSyncExternalStore} from 'react'
 
 export type CatalogRevisions=Partial<Record<ProviderName,string>>
 const empty:ReadonlyMap<string,Data>=new Map()
 const snapshots=new Map<string,ReadonlyMap<string,Data>>()
 const requests=new Map<string,Promise<Data>>()
+const warming=new Map<string,Set<ProviderName>>()
 const subscribers=new Set<()=>void>()
 
 const targetKey=(target:Target)=>JSON.stringify([target.environmentId,target.workspaceId,target.sessionId,target.conversationId])
@@ -19,6 +20,7 @@ export function useModelCatalog(target:Target|undefined){
 export function requestModelCatalog(target:Target,provider:ProviderName,revision:string|undefined,policy:CatalogPolicy,
   options:{background?:boolean;model?:string}={}){
   const key=targetKey(target)
+  if(policy!=='snapshot'&&!options.background)warming.get(key)?.delete(provider)
   const pendingKey=JSON.stringify([key,provider,revision,policy==='snapshot',options.model,options.background===true])
   const pending=requests.get(pendingKey)
   if(pending)return pending
@@ -42,10 +44,34 @@ export function requestModelCatalog(target:Target,provider:ProviderName,revision
   return request
 }
 
+export function freshModelCatalog(target:Target,provider:ProviderName,revision:string|undefined){
+  const data=snapshots.get(targetKey(target))?.get(modelCatalogKey(provider,revision))
+  const time=data?.catalogConfirmedAt
+  const now=Date.now()
+  return typeof time==='number'&&now>=time&&now-time<modelCatalogRefreshMs?data:undefined
+}
+
 export function preloadModelCatalog(target:Target,provider:ProviderName,ready:readonly ProviderName[],revisions?:CatalogRevisions){
   let current=true
-  void Promise.allSettled(ready.map(id=>requestModelCatalog(target,id,revisions?.[id],'snapshot'))).then(()=>{
-    if(current&&ready.includes(provider))void requestModelCatalog(target,provider,revisions?.[provider],'refresh',{background:true}).catch(()=>{})
-  })
-  return ()=>{current=false}
+  const key=targetKey(target)
+  const remaining=new Set(ready)
+  warming.set(key,remaining)
+  const read=async(id:ProviderName)=>{
+    const revision=revisions?.[id]
+    if(!freshModelCatalog(target,id,revision))await requestModelCatalog(target,id,revision,'snapshot')
+    if(current&&id===provider)await requestModelCatalog(target,id,revision,'refresh',{background:true})
+  }
+  for(const id of ready)void read(id).catch(()=>{})
+
+  // Avoid starting processes for tabs we only pass through. Keep a single secondary
+  // request in flight and leave agents without an isolated probe for explicit use.
+  const warm=async()=>{
+    for(const id of ['codex','opencode','copilot','claude'] as const){
+      if(!current)return
+      if(id===provider||!remaining.has(id)||freshModelCatalog(target,id,revisions?.[id]))continue
+      await requestModelCatalog(target,id,revisions?.[id],'refresh',{background:true}).catch(()=>{})
+    }
+  }
+  const timer=setTimeout(()=>void warm(),350)
+  return ()=>{current=false;clearTimeout(timer);warming.delete(key)}
 }

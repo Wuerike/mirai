@@ -29,7 +29,8 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
       const inventory=reply.inventory as AgentInventoryState
       setState(previous=>{
         if(previous?.scope!==scope)return previous
-        return {...previous,checking:false,inventory:latest(previous.inventory,inventory),
+        if(older(previous.inventory,inventory))return {...previous,checking:false}
+        return {...previous,checking:false,inventory,
           catalogRevisions:revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)}
       })
     }catch(error){
@@ -52,7 +53,9 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
         const installations=reply.installations as AgentInstallation[]
         setState(previous=>{
           if(previous?.scope!==scope)return previous
-          const inventory=snapshot?latest(previous.inventory,snapshot):previous.inventory
+          if(snapshot&&older(previous.inventory,snapshot))return previous
+          const inventory=snapshot&&(!previous.inventory||snapshot.generation!==previous.inventory.generation||
+            snapshot.status!==previous.inventory.status||snapshot.clients.length!==previous.inventory.clients.length)?snapshot:previous.inventory
           const catalogRevisions=revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)
           const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
             item.operationId===installations[index].operationId&&item.status===installations[index].status)
@@ -81,12 +84,10 @@ function revisions(previous:CatalogRevisions|undefined,next:CatalogRevisions|und
   return next
 }
 
-function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState) {
-  if(previous?.environmentId===next.environmentId && (
-    previous.generation>next.generation ||
-    previous.generation===next.generation && (previous.status!=='checking'||next.status==='checking')
-  ))return previous
-  return next
+function older(previous:AgentInventoryState|undefined,next:AgentInventoryState) {
+  if(!previous||previous.environmentId!==next.environmentId)return false
+  if(previous.generation!==next.generation)return previous.generation>next.generation
+  return next.status==='checking'&&(previous.status!=='checking'||previous.clients.length>next.clients.length)
 }
 
 const providers=Object.keys(providerNames) as ProviderName[]
