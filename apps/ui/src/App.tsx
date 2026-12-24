@@ -4,12 +4,13 @@ import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
 import { registerSidebarToggle, shortcut } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
+import { useProfile } from './settings/profile'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
-import { Fragment, type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Fragment, type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { projectActivitySessionGroups, projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
 import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
@@ -265,7 +266,13 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
   const visibleSessions = activityGroup?.open ?? []
-  const {sorted:active,controls}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target))
+  const openAtTop=useProfile().values['mirai.activities.openPosition']==='top'
+  const topActivity=openAtTop && view==='activities' && !activityFormVisible && !activity?.archived ? scopeId : undefined
+  const {sorted:active,controls}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target),topActivity)
+  const navigation=useRef<HTMLElement>(null)
+  useLayoutEffect(()=>{
+    if(topActivity && navigation.current)navigation.current.scrollTop=0
+  },[topActivity])
   const archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
@@ -314,7 +321,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
     const reorder=a.archived ? {} : controls(key)
-    return <div key={sessionKey(a.target)} className="nav-activity" data-drop={reorder['data-drop']}>
+    return <div key={sessionKey(a.target)} className="nav-activity" data-current={selected && !a.archived ? true : undefined} data-drop={reorder['data-drop']}>
       <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
@@ -513,7 +520,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         <RailAction icon="settings" label={t('settings')} current={settingsView}
           onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}/>
       </nav>
-      <div className="sidebar-panel" hidden={!panelWidth}><nav aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
+      <div className="sidebar-panel" hidden={!panelWidth}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
@@ -525,7 +532,10 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           <IconButton data-nav-add size="xs" label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
             disabled={!connected} onClick={() => openPanel('activity')} icon="add"/></div>
           {!active.length && <p className="nav-empty">{t('noActivitiesYet')}</p>}
-          {active.map(entry)}
+          {active.map((item,index)=><Fragment key={stripKey(item.target)}>
+            {topActivity && index===1 && <h3 className="nav-other-activities">{t('otherActivities')}</h3>}
+            {entry(item)}
+          </Fragment>)}
         </section>}
       </div></nav></div>
     </aside>

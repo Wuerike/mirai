@@ -298,6 +298,10 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .import-choice > label { display: flex; gap: 8px; }
 .import-choice pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
+@media (forced-colors: active) {
+  [data-preference=activityPosition] { color: FieldText; }
+}
+
 /* Shared Settings surfaces. The content width, rather than the window width,
    determines whether controls sit beside descriptions or below them. */
 .settings-section,.settings-group { display:grid; min-width:0; gap:12px; }

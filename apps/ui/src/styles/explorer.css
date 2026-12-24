@@ -5,12 +5,19 @@
 .right-sidebar > * { flex: none; }
 
 /* Reserve room for the change count and the panel toggle at every width. */
-.explorer-heading { --tab-surface: var(--explorer-bg); height: var(--bar-h); }
-.explorer-heading > .icon-button { align-self: center; margin-left: auto; }
-.explorer-tab { padding: 0 9px; white-space: nowrap; }
+.explorer-heading { --tab-surface: var(--explorer-bg); --tab-shoulder: 6px; height: var(--bar-h); padding-inline: 2px 4px; }
+.explorer-heading > .icon-button { align-self: center; margin-top: 8px; }
+.explorer-tabs { flex: 1; gap: var(--tab-shoulder); }
+.explorer-tab { flex: 1 0 auto; padding: 0 5px; white-space: nowrap; }
 .explorer-tab-icon { position: relative; display: inline-grid; place-items: center; }
+.explorer-tab-icon .icon { width: 17px; height: 17px; stroke-width: 1.8; }
+.explorer-tab[aria-selected=true] + .explorer-tab::before { content: none; }
+.explorer-tab + .explorer-tab[aria-selected=false]::before { left: calc(-1px - var(--tab-shoulder) / 2); }
 @container explorer (width < 420px) {
   .explorer-tab[aria-selected=false] .explorer-tab-label { display: none; }
+}
+@container explorer (width >= 340px) {
+  .explorer-tab:lang(en) .explorer-tab-label { display: inline; }
 }
 @container explorer (width >= 388px) {
   .explorer-tabs:not(:has(.explorer-badge)) .explorer-tab-label { display: inline; }
@@ -18,15 +25,14 @@
 /* Keep the active label, the 99+ badge and the toggle at the 240px panel minimum. */
 @container explorer (width < 288px) {
   .explorer-heading { --tab-shoulder: 4px; padding-inline: 2px; }
-  .explorer-tabs { gap: 4px; }
-  .explorer-tab { padding-inline: 5px; }
-  .explorer-tab + .explorer-tab[aria-selected=false]::before { left: -3px; }
+  .explorer-heading > .icon-button { --control-height: var(--h-sm); }
+  .explorer-tab { padding-inline: 3px; gap: 4px; }
 }
 .explorer-badge {
-  min-width: 16px; height: 16px; margin-left: -2px; padding: 0 4px; border-radius: var(--r-pill);
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill);
   background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums;
 }
-.explorer-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel-header); }
+.explorer-dot { position: absolute; top: -3px; right: -1px; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel-header); }
 .explorer-tab[aria-selected=true] .explorer-dot { box-shadow: 0 0 0 2px var(--tab-surface); }
 .explorer-dot.failed { background: var(--danger); }
 .explorer-dot.pending { background: var(--warn); }

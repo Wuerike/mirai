@@ -1,7 +1,7 @@
 import './socket.mjs'
 import {readShortcutSources,shortcuts as openShortcutSettings} from './shortcuts.mjs'
 import {expectedShortcuts,inventoryId} from './shortcut-inventory.mjs'
-import {selectTheme,themeIds} from './appearance.mjs'
+import {appearance,selectTheme,themeIds} from './appearance.mjs'
 import {expandProject,git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
@@ -6302,6 +6302,80 @@ test('Abas do explorador acompanham a largura e preservam o foco ao reabrir',asy
   await page.key('Enter')
   await waitFor(page,()=>document.activeElement.matches('.explorer-search input'))
   assert.ok(await page.eval(()=>document.querySelector('.explorer-tab[aria-selected=true]').title==='Arquivos'))
+})
+
+test('As linhas selecionadas de atividade, sessão e terminal mantêm o destaque ao passar o mouse',async t=>{
+  const page=await desktop(t)
+  const paint=selector=>page.eval(selector=>{
+    const button=document.querySelector(selector)
+    const style=getComputedStyle(button)
+    return [style.color,style.backgroundColor,getComputedStyle(button.parentElement).backgroundColor]
+  },selector)
+  async function hover(selector){
+    const [x,y]=await page.eval(selector=>{
+      const rect=document.querySelector(selector).getBoundingClientRect()
+      return [rect.x+rect.width/2,rect.y+rect.height/2]
+    },selector)
+    await page.moveAt(x,y)
+    await waitFor(page,s=>document.querySelector(s).matches(':hover'),selector)
+    await page.eval(s=>Promise.all(document.querySelector(s).getAnimations().map(a=>a.finished)).then(()=>true),selector)
+  }
+  async function check(link){
+    const current=link+'[aria-current=page]'
+    await waitFor(page,s=>document.querySelector(s),current)
+    const before=await paint(current)
+    await hover(current)
+    assert.deepEqual(await paint(current),before)
+    await page.moveAt(1,1)
+  }
+  await check('.nav-activity-link')
+  await check(sessionLink)
+  await sidebarTerminal(page)
+  await check(terminalLink)
+  const inactive=await paint(sessionLink)
+  await hover(sessionLink)
+  assert.notDeepEqual(await paint(sessionLink),inactive)
+})
+
+test('NAV-10 exibir a atividade no topo preserva a ordem manual ao trocar e reabrir',async t=>{
+  const page=await desktop(t)
+  const position='[data-preference="activityPosition"]'
+  const entries=()=>page.eval(()=>[...document.querySelectorAll('.nav-activity-title')].map(el=>el.textContent))
+  const saved=()=>page.eval(()=>localStorage.getItem('mirai.activityOrder.v1'))
+  const showActivities=()=>page.eval(()=>document.querySelector('.activity-rail button[title^="Atividades"]').click())
+  for(const title of ['Pesquisa','Revisão']){
+    await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},{title,selection:[],accessMode:'full-access'})
+  }
+  await waitFor(page,()=>document.querySelectorAll('.nav-activity-title').length===3)
+  const [a,b,c]=await entries()
+  await openFixtureActivity(page,b)
+  const original=await saved()
+  await appearance(page)
+  await waitFor(page,s=>document.querySelector(s)?.value==='list',position)
+  await selectDefaultControl(page,position,'top')
+  await showActivities()
+  await waitFor(page,()=>document.querySelector('.nav-other-activities'))
+  assert.deepEqual(await entries(),[b,a,c])
+  assert.equal(await saved(),original)
+  assert.equal(await page.eval(()=>document.querySelector('.nav-activity-link').draggable),false)
+  await page.eval(s=>document.querySelector(s).focus(),activityButton(c))
+  await page.chord('Alt+ArrowUp')
+  await waitFor(page,title=>document.querySelectorAll('.nav-activity-title')[1]?.textContent===title,c)
+  const reordered=await saved()
+  assert.notEqual(reordered,original)
+  await openFixtureActivity(page,a)
+  assert.deepEqual(await entries(),[a,c,b])
+  assert.equal(await saved(),reordered)
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.nav-other-activities'))
+  assert.deepEqual(await entries(),[a,c,b])
+  await appearance(page)
+  await selectDefaultControl(page,position,'list')
+  await showActivities()
+  await waitFor(page,()=>document.querySelectorAll('.nav-activity-title').length===3)
+  assert.deepEqual(await entries(),[c,b,a])
+  assert.equal(await saved(),reordered)
+  assert.equal(await page.eval(()=>document.querySelectorAll('.nav-activity-link[draggable=true]').length),3)
 })
 
 test('NAV-01 recolhe pela linha da atividade preservando a aba e a barra direita',async t=>{

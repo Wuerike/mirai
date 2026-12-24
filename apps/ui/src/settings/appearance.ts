@@ -50,6 +50,9 @@ function apply(value:Appearance){
       else root.style.removeProperty(token)
     }
   }
+  if((value.colors.navigation || value.colors.background) && CSS.supports('color','contrast-color(red)')){
+    root.style.setProperty('--on-navigation','contrast-color(var(--navigation))')
+  }else root.style.removeProperty('--on-navigation')
   if(value.colors.background){
     for(const [surface,amount] of [['rail',2],['side',3],['field',6],['raised',10],['hover',16],['line',22],['field-line',32],['line-strong',42]] as const)
       root.style.setProperty('--'+surface,'color-mix(in srgb,var(--canvas),var(--text) '+amount+'%)')

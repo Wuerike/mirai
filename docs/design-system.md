@@ -105,7 +105,9 @@ Tab disponível dentro do formulário.
   Na história [Explorador](../apps/ui/src/ui/Actions.stories.tsx), reduza a
   largura até o mínimo de 240 px. A aba ativa mantém o ícone e o nome
   completo. Só as abas inativas podem ocultar o nome.
-  Preserve os títulos, nomes acessíveis, contagem e estado de verificações.
+  Distribua a largura livre entre as três abas e alinhe os ícones de 17 px
+  ao centro do botão de recolher. Preserve os títulos, nomes acessíveis,
+  contagem e estado de verificações.
   O conteúdo começa logo abaixo das abas. O menu de contexto de Arquivos
   oferece busca e recolhimento das pastas. Confira clique direito e Shift+F10.
 - As cores dos provedores vêm de --provider-claude, --provider-opencode
@@ -177,9 +179,17 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   compartilham `--panel-header`. A aba ativa acompanha `--canvas`. A lista
   de sessões usa `--side` e o explorador usa `--explorer-bg`, inclusive no
   cabeçalho fixo de cada repositório. O compositor usa `--composer-bg`.
-- A atividade aberta usa `--current-activity` com uma marca lateral. O fundo
-  `--selected` dá mais destaque à sessão atual. A sessão e a aba ativa
-  usam `--navigation` no título e no ícone.
+- Em [Atividades](../apps/ui/src/ui/Layouts.stories.tsx), a atividade aberta
+  usa `--navigation` no cabeçalho e `--on-navigation` no texto e nos ícones.
+  O grupo de sessões usa `--activity-surface`. A sessão atual usa `--side`
+  no fundo e `--navigation` no título e no ícone. Recolher mantém o destaque.
+  Passar o ponteiro sobre a atividade, sessão ou terminal selecionado mantém
+  o fundo e a cor do texto. Os botões de ação têm destaque próprio.
+- Em **Aparência e idioma**, `mirai.activities.openPosition` mantém a
+  atividade na lista por padrão (`list`). No topo (`top`), a atividade
+  aberta aparece antes de **Outras atividades** e rola com a lista.
+  Ao trocar de atividade, a anterior volta à posição manual. Arrastar
+  ou usar Alt+↑/↓ nas demais preserva a posição reservada à atividade aberta.
 - Use `--accent` em ações e foco, `--on-accent` sobre o botão preenchido e
   `--accent-ink` para texto em destaque, como menções. A mensagem enviada
   usa `--chat-user-bg`.

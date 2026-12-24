@@ -20,6 +20,7 @@
     "check": "tsc --noEmit && biome lint apps packages scripts && npm run build",
     "start": "npm run build && electron .",
     "ui": "vite apps/ui --host 127.0.0.1",
+    "lab:atividades": "node labs/atividades/build.mjs",
     "prepackage:local": "npm run build",
     "package:local": "node apps/desktop/packaging/package.mjs",
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",

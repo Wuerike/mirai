@@ -4,15 +4,18 @@ import { t } from '../settings/text'
 
 export type ReorderProps = ButtonHTMLAttributes<HTMLButtonElement> & {'data-drop'?:'before'|'after'}
 
-export function useSidebarOrder<T>(storageKey:string, items:T[], identify:(item:T)=>string) {
+export function useSidebarOrder<T>(storageKey:string, items:T[], identify:(item:T)=>string, promoted?:string) {
   const [order,setOrder] = useState(()=>readOrder(localStorage,storageKey))
   const [dragging,setDragging] = useState<string>()
   const [dropTarget,setDropTarget] = useState<string>()
   const sorted = orderedItems(items,order,identify)
-  const keys = sorted.map(identify)
+  const manual = sorted.map(identify)
+  const keys = promoted===undefined ? manual : manual.filter(key=>key!==promoted)
+  const index = promoted===undefined ? -1 : manual.indexOf(promoted)
+  if(index>0)sorted.unshift(...sorted.splice(index,1))
 
   function move(from:string,to:string) {
-    const next=moveItem(localStorage,storageKey,keys,from,to)
+    const next=moveItem(localStorage,storageKey,manual,from,to,promoted)
     if(next)setOrder(next)
   }
   function endDrag(){
@@ -20,7 +23,7 @@ export function useSidebarOrder<T>(storageKey:string, items:T[], identify:(item:
     setDropTarget(undefined)
   }
   function controls(key:string):ReorderProps {
-    if(keys.length<2)return {}
+    if(key===promoted || keys.length<2)return {}
     const canDrop=dragging && dragging!==key
     return {
       draggable:true,

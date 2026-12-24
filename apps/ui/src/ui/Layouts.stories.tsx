@@ -1,6 +1,8 @@
 import {tabKey, type WorkspaceTab} from '@mirai/contracts'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
-import {useState} from 'react'
+import {Fragment,useState} from 'react'
+import {Icon} from '../Icon'
+import {useSidebarOrder} from '../workspaces/OrderedSection'
 import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
@@ -115,5 +117,47 @@ export function Trabalho(){
       {pending?<p role="status">{en?'Checking changes…':'Verificando alterações…'}</p>:
         <Notice role="alert" tone="error" title={en?'Repository unavailable':'Repositório indisponível'}>{en?'Check the folder path.':'Confira o caminho da pasta.'}</Notice>}
     </aside>}
+  </div>
+}
+
+export function Atividades(){
+  const en=locale()==='en'
+  const names=en?['Payments','Navigation','Search']:['Pagamentos','Navegação','Busca']
+  const sessions=en?['Review the sidebar','Test shortcuts']:['Revisar a barra lateral','Testar atalhos']
+  const [position,setPosition]=useState('list')
+  const [current,select]=useState(1)
+  const [expanded,expand]=useState(true)
+  const [session,open]=useState(0)
+  const top=position==='top'
+  const {sorted,controls}=useSidebarOrder('story.activities',[0,1,2],String,top?String(current):undefined)
+  return <div className="stack" style={{maxWidth:400}}>
+    <Select data-preference="activityPosition" aria-label={t('activities')} value={position} onChange={e=>setPosition(e.target.value)}>
+      <option value="list">{t('openActivityInList')}</option>
+      <option value="top">{t('openActivityAtTop')}</option>
+    </Select>
+    <div className="sidebar" style={{gridArea:'auto'}}><div className="sidebar-panel"><nav aria-label={t('activities')}>
+      <div className="nav-heading"><h2>{t('activities')}</h2></div>
+      {sorted.map((id,index)=>{
+        const active=id===current,visible=active&&expanded
+        const order=controls(String(id))
+        return <Fragment key={id}>
+          {top&&index===1&&<h3 className="nav-other-activities">{t('otherActivities')}</h3>}
+          <div className="nav-activity" data-current={active||undefined} data-drop={order['data-drop']}>
+            <div className="nav-activity-row">
+              <button type="button" className="nav-activity-link" {...order} aria-expanded={visible}
+                aria-current={active?'page':undefined} onClick={()=>{select(id);expand(!visible)}}>
+                <Icon name={visible?'folderOpen':'folder'}/><span className="nav-activity-title">{names[id]}</span>
+              </button>
+            </div>
+            {visible&&<div className="nav-sessions">{sessions.map((name,i)=>
+              <div key={name} className="session-row">
+                <button type="button" className="nav-session" aria-current={session===i?'page':undefined} onClick={()=>open(i)}>
+                  <Icon name="chat"/><span className="nav-session-title">{name}</span>
+                </button>
+              </div>)}</div>}
+          </div>
+        </Fragment>
+      })}
+    </nav></div></div>
   </div>
 }

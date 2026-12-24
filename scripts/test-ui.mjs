@@ -47,6 +47,21 @@ try {
       assert.equal(await option.getAttribute('aria-pressed'),'true')
       assert(await find('[aria-busy=true]').evaluateAll(nodes=>nodes.length>0 && nodes.every(node=>node.disabled)))
     },
+    async atividades(){
+      const links=find('.nav-activity-link')
+      const [a,b,c]=await links.allTextContents()
+      await find('select').selectOption('top')
+      assert.deepEqual(await links.allTextContents(),[b,a,c])
+      await links.last().dragTo(links.nth(1))
+      assert.deepEqual(await links.allTextContents(),[b,c,a])
+      await links.nth(1).press('Alt+ArrowDown')
+      assert.equal(await links.last().evaluate(el=>el===document.activeElement),true)
+      await find('select').selectOption('list')
+      assert.deepEqual(await links.allTextContents(),[a,b,c])
+      await links.last().click()
+      await find('.nav-session').last().click()
+      assert.equal(await find('.nav-session').last().getAttribute('aria-current'),'page')
+    },
     async trabalho(){
       const tabs=find('[role=tab]')
       const ids=await tabs.evaluateAll(nodes=>nodes.map(node=>node.id))
@@ -147,8 +162,9 @@ try {
         assert.ok(await panel.evaluate(el=>{
           const toggle=el.querySelector('.explorer-heading > .icon-button').getBoundingClientRect()
           const last=el.querySelector('.explorer-tab:last-child').getBoundingClientRect()
-          const icon=el.querySelector('.explorer-tab[aria-selected=true] .icon')
-          return icon.getBoundingClientRect().width>0 && last.right<=toggle.left && toggle.right<=el.getBoundingClientRect().right
+          const icon=el.querySelector('.explorer-tab[aria-selected=true] .icon').getBoundingClientRect()
+          const aligned=Math.abs(icon.y+icon.height/2-toggle.y-toggle.height/2)<=1
+          return icon.width===17 && aligned && last.right+5<=toggle.left && toggle.right<=el.getBoundingClientRect().right
         }))
       }
       await tabs.first().press('End')

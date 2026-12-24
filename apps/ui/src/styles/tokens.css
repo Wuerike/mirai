@@ -58,6 +58,8 @@
   --navigation: #80d6f2;
   --navigation-line: color-mix(in oklch, var(--navigation) 38%, transparent);
   --selected: color-mix(in srgb, var(--navigation) 18%, var(--side));
+  --activity-surface: color-mix(in srgb, var(--navigation) 8%, var(--side));
+  --on-navigation: var(--side);
   --current-activity: color-mix(in srgb, var(--selected) 30%, var(--side));
   --selection: color-mix(in srgb, var(--navigation) 36%, var(--canvas));
 

@@ -78,12 +78,14 @@ test('PACK-101 As seis paletas distinguem cabeçalhos, atividade, sessão e comp
     await waitFor(page,()=>document.querySelector('.composer-send:not(:disabled)'))
     const colors=await sampleColors(page,{
       canvas:['html','background-color'],ink:['html','color'],
-      accent:['html','--accent'],navigation:['html','--navigation'],selectedToken:['html','--selected'],
+      accent:['html','--accent'],navigation:['html','--navigation'],activitySurface:['html','--activity-surface'],
       heading:['.nav-heading','background-color'],tabs:['.workspace-tabs','background-color'],
       explorerHeading:['.explorer-heading','background-color'],explorer:['.explorer','background-color'],
       explorerTab:['.explorer-tab[aria-selected=true]','background-color'],
       explorerInk:['.explorer-tab[aria-selected=true]','color'],
       activity:['.nav-activity-row:has([aria-current=page])','background-color'],
+      activityInk:['.nav-activity-link[aria-current=page]','color'],
+      activityGroup:['.nav-activity[data-current]','background-color'],
       tab:['.workspace-tab [aria-selected=true]','color'],
       composer:['.chat-composer','background-color'],composerHint:['html','--faint'],
       active:['.session-row:has([aria-current=page]) .nav-session .icon','color'],
@@ -103,16 +105,18 @@ test('PACK-101 As seis paletas distinguem cabeçalhos, atividade, sessão e comp
     assert.deepEqual(colors.explorerInk,colors.navigation,id+' explorer tab label')
     assert.notDeepEqual(colors.heading,colors.side,id+' distinct header')
     assert.notDeepEqual(colors.explorer,colors.side,id+' explorer surface')
-    assert.ok(contrastRatio(colors.activity,colors.side)<contrastRatio(colors.selected,colors.side),id+' session emphasis')
+    assert.deepEqual(colors.activity,colors.navigation,id+' open activity')
+    assert.ok(contrastRatio(colors.activityInk,colors.activity)>=4.5,id+' activity title')
+    // CSS and canvas can round a color-mix channel to adjacent bytes.
+    assert.ok(colors.activityGroup.every((v,i)=>Math.abs(v-colors.activitySurface[i])<=1),id+' activity sessions')
+    assert.notDeepEqual(colors.activityGroup,colors.side,id+' group distinct from sidebar')
     assert.notDeepEqual(colors.composer,colors.canvas,id+' composer surface')
     assert.ok(contrastRatio(colors.composerHint,colors.composer)>=4.5,id+' composer hint')
     assert.ok(contrastRatio(colors.tab,colors.canvas)>=4.5,id+' tab title')
     assert.notDeepEqual(colors.active,colors.button,id+' navigation and actions')
     assert.deepEqual(colors.button,colors.accent,id+' send button')
     if(id in roseAccents)assert.deepEqual(colors.button,rgb(roseAccents[id]),id+' rose accent')
-    // CSS and canvas can round a color-mix channel to adjacent bytes.
-    assert.ok(colors.selected.every((v,i)=>Math.abs(v-colors.selectedToken[i])<=1),id+' rendered sidebar selection')
-    assert.notDeepEqual(colors.selected,colors.side,id+' selected row')
+    assert.deepEqual(colors.selected,colors.side,id+' selected row')
     const light=id==='light'||id.endsWith('-light')
     assert.equal(luminance(colors.canvas)>.5,light,id+' surface')
     assert.equal(await page.eval(()=>getComputedStyle(document.documentElement).colorScheme),light?'light':'dark')
@@ -533,12 +537,12 @@ test('THEME-04 navegação e seleção podem ser alteradas e restauradas sem mud
   const colors=await sampleColors(page,{
     ...properties,focus:['.chat-composer','outline-color'],action:['.composer-send','background-color'],
     tab:['.workspace-tab[data-selected=true] [role=tab] .icon','color'],
-    row:['.session-row:has([aria-current=page])','background-color'],
+    header:['.nav-activity[data-current] .nav-activity-row','background-color'],
   })
   assert.deepEqual(colors.focus,rgb('ffdb90'))
   assert.deepEqual(colors.action,colors.focus)
   assert.deepEqual(colors.tab,rgb('dfaaff'))
-  assert.deepEqual(colors.row,colors.selected)
+  assert.deepEqual(colors.header,colors.navigation)
   assert.notDeepEqual(colors.selected,initial.selected)
   assert.notDeepEqual(colors.selection,initial.selection)
   await appearance(page)

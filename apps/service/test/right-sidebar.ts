@@ -1381,6 +1381,19 @@ test('ordem manual persiste, permite subir e descer e coloca novas atividades no
   assert.equal(moveItem(storage,'activities',keys,'missing','b'),undefined)
 })
 
+test('mover vizinhas preserva a posição manual da atividade exibida no topo', () => {
+  let saved = ''
+  const storage = {getItem:()=>saved,setItem:(_:string,value:string)=>{saved=value}}
+  const keys = ['a','b','c','d']
+  assert.equal(moveItem(storage,'activities',keys,'b','c','b'),undefined)
+  assert.equal(moveItem(storage,'activities',keys,'a','b','b'),undefined)
+  assert.equal(saved,'')
+  const next = moveItem(storage,'activities',keys,'d','a','b')
+  assert.deepEqual(next,['d','b','a','c'])
+  assert.deepEqual(readOrder(storage,'activities'),next)
+  assert.deepEqual(moveItem(storage,'activities',next,'d','c','b'),keys)
+})
+
 test('ordens de sessões e terminais são independentes por atividade e sobrevivem à atualização dos itens', () => {
   const data = new Map<string,string>()
   const storage = {getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>data.set(key,value)}
