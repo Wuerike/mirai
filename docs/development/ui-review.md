@@ -1,17 +1,19 @@
 # Revisão de UI do Mirai
 
-Consulte o [guia de desenvolvimento](desenvolvimento-ui.md),
+Consulte o [guia de desenvolvimento](ui-development.md),
 os [contratos e exemplos](design-system.md) e a
 [API pública](../../apps/ui/src/ui/index.ts). Siga os
-[comandos de revisão manual](validacao.md#revisão-manual-da-interface)
+[comandos de revisão manual](validation.md#revisão-manual-da-interface)
 pertinentes ao risco.
 
 ## Contexto do Mirai
 
-- Use o Storybook para a biblioteca e o Electron com perfil temporário e
-  serviços simulados para integrações, janelas, atalhos, arraste e persistência.
+- No Storybook, compare as histórias afetadas com os contratos em largura
+  normal e em 320 px. Use o Electron para janelas, atalhos nativos, arraste,
+  persistência e integrações com Git, Monaco e xterm.
   Para inspeção programática, use o [ambiente isolado](../../apps/desktop/review/harness.mjs).
-- Para telas, compare PT e EN. Para mudanças compartilhadas, varie região
+- Para telas ou mudanças de texto ou largura, compare português e inglês.
+  Para mudanças compartilhadas, varie região
   e densidade e inclua alto contraste. Compare ações equivalentes, como
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
   100%, 125%, 150% ou 200% pelo risco.
@@ -45,7 +47,7 @@ Amplie por risco ou mudança compartilhada e explique o motivo.
 | `quick` | O ajuste preserva a interação? Confira o estado afetado e uma interação vizinha em uma passagem. Recheque uma vez se houver correção. |
 | `feature` | A pessoa consegue concluir a tarefa? Percorra entrada, resultado, cancelamento, espera, vazio, bloqueio, erro, recuperação e reabertura aplicáveis. Confira foco e estado final. |
 | `screen` | A tela continua utilizável? Compare hierarquia, ações, rolagem e sobreposições em larguras crítica e ampla, com painéis reduzidos e textos longos nos idiomas relevantes. |
-| `component` | A mudança compartilhada funciona em outros usos? Compare contrato, exemplo, variantes e pelo menos dois consumidores em regiões ou densidades distintas. Inclua alto contraste quando disponível. Se houver menos usos, confira todos e informe o limite. |
+| `component` | A mudança compartilhada funciona em outros usos? Compare contrato, exemplo, variantes e pelo menos dois consumidores em regiões ou densidades distintas. Inclua alto contraste e registre se não puder verificá-lo. Se houver menos usos, confira todos e informe o limite. |
 | `category` | Quais equivalentes escapam ao padrão? Inventarie por finalidade em todo o escopo, incluindo alternativas locais e nativas. Classifique a cobertura de cada ocorrência e justifique exceções. |
 | `theme` | O tema preserva os papéis de cor? Percorra as superfícies representativas nos temas solicitados. Confira seleção, foco, bordas, avisos, bloqueio e personalizações. Relate lacunas por tema. |
 | `full` | Que inconsistências atravessam áreas? Liste áreas, estados e riscos. Percorra os seis focos, os fluxos críticos na plataforma real e todos os temas suportados. Registre evidência ou lacuna por superfície e tema. |
@@ -59,7 +61,8 @@ Amplie por risco ou mudança compartilhada e explique o motivo.
 2. Abra o estado afetado com dados seguros. Compare o resultado renderizado
    com o exemplo e o uso equivalente. Exercite integrações no ambiente real.
    Se só houver código, registre a validação visual pendente.
-3. Reproduza a tarefa. Observe legibilidade, cortes, foco e resposta à ação.
+3. Reproduza a tarefa. Observe legibilidade, cortes, teclado, retorno de foco,
+   contraste e resposta à ação.
    Distinga texto visível exigido, dica, nome acessível, estado anunciado e
    comando executado. Inspecione árvore acessível, caixas e estilos computados
    se houver dúvida. Preserve evidências sem dados pessoais.

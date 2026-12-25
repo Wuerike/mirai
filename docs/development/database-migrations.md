@@ -138,7 +138,7 @@ anteriores foram preservados. Se um novo módulo criar tabelas, índices ou
 gatilhos, atualize a preparação do perfil e o inventário em
 [cenários de schema](../../apps/service/test/schema-scenarios.ts).
 
-Na [distribuição](validacao.md#distribuição-pelo-github-actions), o
+Na [distribuição](validation.md#distribuição-pelo-github-actions), o
 [seletor de base](../../scripts/schema-base.mjs) usa a revisão anterior
 do push quando disponível. Para uma tag nova ou execução manual, procura
 a tag de versão mais próxima na linha do primeiro pai a partir de `HEAD^`.

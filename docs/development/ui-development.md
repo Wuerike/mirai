@@ -12,7 +12,8 @@ e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) c
    [catálogo de preferências](../../packages/contracts/src/catalog.ts). Para
    exclusões, procure ConfirmDialog.
 2. Nas funcionalidades, importe pela entrada pública, por exemplo `../ui`.
-   Dentro da biblioteca, use o módulo diretamente. Prefira o componente
+   O Biome restringe imports internos fora da biblioteca, com exceção de
+   `format` e `useAction`. Dentro da biblioteca, use o módulo diretamente. Prefira o componente
    padrão, depois uma variante e depois uma composição de componentes.
    Se ainda faltar algo, estenda a API de forma compatível. Crie um componente
    para uma responsabilidade distinta. Mostre o uso real e o exemplo executável.
@@ -22,23 +23,20 @@ e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) c
    arraste, atalhos, nomes acessíveis e retorno de foco. Antes de abrir uma
    exceção, registre motivo, escopo e condição de revisão nos
    [contratos](design-system.md#limites-dos-controles-locais).
-4. Ao alterar preferências salvas, siga as [migrações de perfil](migracoes.md).
+4. Ao alterar preferências salvas, siga as [migrações de perfil](database-migrations.md).
    Confira leitura de dados anteriores, valores inválidos, perfil novo,
    gravação e reabertura.
 
-## Como verificar
-
-Siga a [revisão manual](validacao.md#revisão-manual-da-interface) e os
-[critérios de integração](design-system.md#verificação-na-integração).
-Para um ajuste local, confira o estado alterado e uma interação vizinha.
-Para uma mudança compartilhada, compare consumidores em regiões distintas
-e inclua alto contraste. Registre qualquer limite da amostra.
-
 ## Como manter
 
-Ao alterar interações compartilhadas, atualize o contrato, o exemplo
-executável e o roteiro de revisão.
+Ao alterar interações compartilhadas, atualize o contrato, a história e o
+roteiro de revisão conforme os [critérios de evolução da API](design-system.md#evolução-da-api).
 Antes de retirar uma API, migre os consumidores e histórias e remova
-as regras substituídas. Siga os [critérios de evolução e custo](design-system.md#evolução-e-custo-das-verificações).
-Ao encerrar, registre decisões duráveis no contrato e no exemplo. Deixe
-pendências reproduzíveis no acompanhamento da tarefa.
+as regras substituídas.
+
+## Como verificar
+
+Confira tipos e lint com os [comandos de validação](validation.md#na-máquina-de-desenvolvimento).
+Escolha o [alcance da revisão](ui-review.md#escolha-do-alcance) e abra os
+[ambientes de revisão manual](validation.md#revisão-manual-da-interface)
+necessários para conferir o resultado renderizado.

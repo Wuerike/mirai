@@ -1,15 +1,14 @@
 # Design System do Mirai
 
-Para implementar uma mudança, siga o [guia de desenvolvimento](desenvolvimento-ui.md).
+Para implementar uma mudança, siga o [guia de desenvolvimento](ui-development.md).
 
 ## Contratos e exemplos
 
-A [entrada pública](../../apps/ui/src/ui/index.ts) reúne as primitivas do renderer. Na raiz,
-`npm run storybook` abre o catálogo local na porta 6006. Escolha a paleta e o
-idioma na barra superior. Compare em largura normal e em 320 px. As histórias
-usam a [mesma entrada de estilos](../../apps/ui/src/styles.ts) do aplicativo e dados locais.
-Os exemplos de tela demonstram estrutura e estados. Integrações com Git,
-Monaco, xterm e o perfil exigem revisão no Electron.
+A [entrada pública](../../apps/ui/src/ui/index.ts) reúne as primitivas do renderer.
+As histórias usam a [mesma entrada de estilos](../../apps/ui/src/styles.ts)
+do aplicativo e dados locais. Os exemplos de tela demonstram estrutura e
+estados. Consulte o [roteiro de revisão](ui-review.md#contexto-do-mirai)
+para escolher entre Storybook e Electron.
 
 | Contrato e exemplo | Uso e verificação |
 |---|---|
@@ -30,7 +29,7 @@ Monaco, xterm e o perfil exigem revisão no Electron.
 
 A história Explorador usa Toolbar via ExplorerSearch. A história Confirmação
 mostra Dialog e DialogFooter por meio de ConfirmDialog. Para a busca no
-conteúdo, consulte os [cenários de useContentFind](#evolução-e-custo-das-verificações).
+conteúdo, consulte os [cenários de useContentFind](#busca-no-conteúdo).
 
 ## Tamanho e composição
 
@@ -53,7 +52,7 @@ e de seleção, o envio e a interrupção do compositor mantêm controles própr
 por causa da semântica, eventos ou conteúdo interno. Reavalie ao mudar
 essas interações. Preserve os eventos da janela e os atalhos dos editores.
 
-## Como testar as composições
+## Comportamento das composições
 
 - Na [barra de título](../../apps/ui/src/WindowTitleBar.tsx), a marca é uma
   imagem estática, centralizada na altura da barra e alinhada à coluna
@@ -362,6 +361,18 @@ usa o fluxo do editor.
   e --provider-copilot em [tokens.css](../../apps/ui/src/styles/tokens.css). O nome do
   agente acompanha a marca.
 
+## Busca no conteúdo
+
+Importe [useContentFind](../../apps/ui/src/ui/ContentFind.tsx) pela API
+pública. No painel ativo de [Markdown](../../apps/ui/src/files/MarkdownEditor.tsx)
+e na [conversa](../../apps/ui/src/chat/TimelineView.tsx), confira Ctrl/Cmd+F,
+Enter, Shift+Enter e Escape. Preserve o foco dos diálogos abertos.
+Como o hook ainda não tem história própria, exercite os dois fluxos no Electron.
+
+Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta
+monta as linhas necessárias progressivamente e indica espera até os resultados
+estarem disponíveis. Limpar a consulta ou fechar a barra restaura a virtualização.
+
 ## Limites dos controles locais
 
 Aplique o componente público a ações independentes. Reavalie as exceções
@@ -375,19 +386,6 @@ ao alterar o comportamento que as justifica.
 | Explorador e Git | Abas com foco móvel, expansão de grupos, resultados com caminhos e linhas de arquivo com estado Git |
 | Arquivos e atalhos | Ampliação da imagem, símbolos de formatação, opções de comandos no editor, teclas compostas, remoção de filtros e reordenação |
 | Atualizações | Aviso com conteúdo de estado e destino diferente na página e no rodapé |
-
-## Verificação na integração
-
-Execute `npm run check` na raiz após `npm ci`. O Biome verifica rótulos e
-restringe imports internos de `ui` fora da biblioteca. Os utilitários
-`format` e `useAction` são permitidos. Para busca no conteúdo, importe
-`useContentFind` pela API pública.
-
-Siga os [comandos de revisão manual](validacao.md#revisão-manual-da-interface)
-para abrir o catálogo e o Electron isolado. Compare português e inglês
-ao mudar texto ou largura. Confira teclado, retorno de foco, nomes
-acessíveis, contraste e cortes. Exercite o fluxo no aplicativo quando
-ele depender de janelas, atalhos nativos ou persistência.
 
 ## Tokens e layout
 
@@ -453,7 +451,7 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   Nas seis paletas de fábrica, mantenha contraste mínimo de 4,5:1 nessas
   combinações. Cada estado do Git tem sua cor e uma letra que o identifica.
 
-## Evolução e custo das verificações
+## Evolução da API
 
 Ao alterar a [API](../../apps/ui/src/ui/index.ts), mantenha o vínculo entre exportação, contrato,
 história e consumidor. Registre finalidade, alternativas, limites, combinações
@@ -461,19 +459,3 @@ válidas, propriedades, eventos, teclado, nome, foco e estados. Demonstre os
 casos relevantes em pouco espaço, com textos extremos e nas densidades e
 paletas afetadas. Confirme que o tipo protege combinações inválidas e que
 os atributos repassados preservam a interação e o encapsulamento.
-
-Para [useContentFind](../../apps/ui/src/ui/ContentFind.tsx), confira Ctrl/Cmd+F, Enter, Shift+Enter
-e Escape no painel ativo de [Markdown](../../apps/ui/src/files/MarkdownEditor.tsx) e da
-[conversa](../../apps/ui/src/chat/TimelineView.tsx). Preserve o foco dos diálogos abertos.
-Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta monta as linhas necessárias progressivamente e indica espera até os resultados estarem disponíveis. Limpar a consulta ou fechar a barra restaura a virtualização. Ainda falta uma história própria para o hook. Use esses dois fluxos no Electron.
-
-Durante a edição, confira tipos, lint e o estado alterado. Na
-[integração](#verificação-na-integração), confira o resultado renderizado.
-Se um problema voltar, investigue a causa compartilhada e atualize o
-contrato, o exemplo ou o [roteiro de revisão](revisao-ui.md).
-Inclua os passos para reproduzir a falha e um caso válido para comparação.
-
-Antes de incluir uma regra de lint, confira usos válidos, inválidos e
-especializados. Compare a primeira execução e as repetições com e sem
-a regra na mesma máquina. A meta local é até cinco segundos adicionais
-no conjunto das verificações rápidas.

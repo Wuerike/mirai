@@ -11,7 +11,7 @@ Escolha o [comando](../../package.json) conforme a mudança.
 | O que conferir | Comando |
 | --- | --- |
 | Tipos, lint e compilação do aplicativo | `npm run check` |
-| Esquema do banco e histórico de [migrações](migracoes.md) | `npm run test:schema` |
+| Esquema do banco e histórico de [migrações](database-migrations.md) | `npm run test:schema` |
 | Atividades e sessões | `npm run test:activity-sessions` |
 | Edição de arquivos | `npm run test:file-editor` |
 | Arquivos e Git na barra lateral | `npm run test:right-sidebar` |
@@ -20,18 +20,26 @@ Escolha o [comando](../../package.json) conforme a mudança.
 
 A validação local de release não empacota instaladores nem publica arquivos.
 
+## Custo das regras de lint
+
+Antes de incluir uma regra de lint, confira usos válidos, inválidos e
+especializados. Compare a primeira execução e as repetições com e sem
+a regra na mesma máquina. A meta local é até cinco segundos adicionais
+no conjunto das verificações rápidas.
+
 ## Revisão manual da interface
 
-1. Abra o catálogo com `npm run storybook` e compare as histórias afetadas
-   com os [contratos da interface](design-system.md).
-2. Execute `npm run build` se ainda não compilou a alteração. Em uma sessão
-   gráfica, use `npm run review:ui` para abrir o Electron em português com
+Escolha os ambientes conforme o [roteiro de revisão](ui-review.md#contexto-do-mirai).
+Antes da release, siga o [modo `full`](ui-review.md#escolha-do-alcance).
+
+1. Para abrir o catálogo na porta 6006, execute `npm run storybook`.
+   Escolha a paleta e o idioma na barra superior.
+2. Execute `npm run build` se ainda não compilou a alteração.
+   Em uma sessão gráfica, use `npm run review:ui` para abrir o Electron
+   em português com
    perfil temporário e agentes simulados. Para inglês, use
    `npm run review:ui -- en-US`. Pressione Enter no terminal para encerrar
    e remover o perfil.
-3. Siga o [roteiro de revisão](revisao-ui.md) no alcance
-   da mudança. Antes da release, use o modo `full`. Registre na tarefa os
-   fluxos exercitados, o ambiente e as lacunas.
 
 ## Distribuição pelo GitHub Actions
 
