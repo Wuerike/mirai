@@ -337,6 +337,7 @@ export const ptBRErrors = {
   providerUnavailable: "Provedor indisponível: {0}",
   pullsUnavailable: "Não foi possível listar os pull requests{0}",
   questionClosedBeforeSending: "Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.",
+  chooseBaseRemote: "Escolha o remoto da base.",
   baseWithoutRemote: "Sem remoto configurado. Use a versão local de {0} ou configure um remoto e tente novamente.",
   baseFetchFailed: "Falha ao buscar {0} no remoto. Verifique a referência, a conexão e o acesso ou use a versão local.",
   refUnavailable: "Referência indisponível no remoto e no clone: {0}",

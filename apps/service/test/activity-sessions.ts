@@ -4335,3 +4335,4 @@ test('NATURAL-03 sessão recebe orientação para responder à origem com a ferr
   await packWait(()=>runtime.sends.some(item=>item.text==='Resumo verificado'&&item.thread===originThread))
   assert.equal(f.store.events(0).filter(e=>e.kind==='chat.request').length,0)
 })
+import './baseT1'

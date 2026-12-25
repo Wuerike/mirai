@@ -270,8 +270,8 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
   const { busy, error, run } = useAction()
   const state = projectState(project.state)
   const waiting = project.state === 'AguardaEscolha'
-  const act = (action: 'worktree.retry' | 'worktree.useLocal') => void run(() => window.mirai!.command(command(action, checkoutTarget(activity, project),
-    action === 'worktree.useLocal' ? { commit: project.localCommit } : {})))
+  const act = (action: 'worktree.retry' | 'worktree.useLocal',remote?:string) => void run(() => window.mirai!.command(command(action, checkoutTarget(activity, project),
+    action === 'worktree.useLocal' ? { commit: project.localCommit } : {remote})))
   return <section className={`tree-root pending${open ? '' : ' closed'}`} aria-labelledby={`root-${project.projectId}`} data-root={project.projectId}>
     <div className="tree-head">
       <h3 className="tree-head-title">
@@ -292,8 +292,10 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
       {project.error && <p role="alert">{project.error}</p>}
       {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code title={project.localCommit}>{project.localCommit.slice(0,8)}<span className="sr-only">{project.localCommit.slice(8)}</span></code></p>}
       {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions" data-density="compact">
-        {waiting && <Button disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</Button>}
-        <Button disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</Button>
+        {waiting && project.localCommit && <Button disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</Button>}
+        {project.issue?.code==='chooseBaseRemote'? project.issue.args.map(remote=>
+          <Button key={remote} disabled={busy} onClick={()=>act('worktree.retry',remote)}>{remote}</Button>):
+          <Button disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</Button>}
       </div>}
       {error && <p role="alert">{error}</p>}
     </div>}

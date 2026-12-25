@@ -99,8 +99,8 @@ async function prepare(store:Store,id:string,operationId:string) {
     if (!commit) {
       const base = await resolveBase(String(row.clone),String(row.reference),id)
       if (!base.commit) {
-        const failure=errorFields(appError(base.noRemote?'baseWithoutRemote':'baseFetchFailed',String(row.reference)))
-        setState('AguardaEscolha',null,base.localCommit!,failure.error,failure.issue)
+        const failure=errorFields(base.choices ? appError('chooseBaseRemote',...base.choices) : appError('baseFetchFailed',String(row.reference)))
+        setState('AguardaEscolha',null,base.localCommit ?? null,failure.error,failure.issue)
         return
       }
       commit = base.commit
@@ -134,10 +134,17 @@ export function retryPreparation(store:Store,req:Command) {
     const workspace = textField(req.target.workspaceId,'Atividade')
     if (archived(store,workspace)) throw appError('activityArchived')
     const project = textField(req.target.projectId,'Projeto')
-    const row = store.sql.prepare(`SELECT w.*,i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
+    const row = store.sql.prepare(`SELECT w.*,i.state,i.reference FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
       WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
     if (req.target.worktreeId && req.target.worktreeId!==row?.id) throw appError('worktreeBelongsToAnotherProject')
     if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw appError('projectIsNotAwaitingRetry')
+    const issue:Message|null=row.error_issue?JSON.parse(String(row.error_issue)):null
+    if (issue?.code==='chooseBaseRemote') {
+      const remote=textField(req.payload.remote,'Remote')
+      if(!issue.args.includes(remote))throw appError('refUnavailable',remote)
+      const ref='refs/remotes/'+remote+'/'+String(row.reference).replace(/^refs\/heads\//,'')
+      store.sql.prepare('UPDATE inclusions SET reference=? WHERE workspace_id=? AND project_id=?').run(ref,workspace,project)
+    }
     if (req.action==='worktree.useLocal') {
       if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw appError('commitDiffersFromTheAvailableChoice')
       store.sql.prepare('UPDATE worktrees SET commit_id=local_commit WHERE id=?').run(row.id)

@@ -8,28 +8,37 @@ export async function git(cwd:string,...args:string[]) {
   return stdout.trimEnd()
 }
 
+export async function originFor(clone:string,reference:string) {
+  const remotes=(await git(clone,'remote')).split(/\r?\n/).filter(Boolean)
+  const short=reference.replace(/^refs\/remotes\//,'')
+  const qualified=remotes.find(r=>short.startsWith(r+'/'))
+  const branch=qualified ? short.slice(qualified.length+1) : reference.replace(/^refs\/heads\//,'')
+  const source='refs/heads/'+branch
+  await git(clone,'check-ref-format',source)
+  return {branch,source,remote:qualified ?? (remotes.length===1?remotes[0]:undefined),
+    choices:!qualified && remotes.length>1?remotes:undefined,qualified}
+}
+
+export async function fetchBase(clone:string,remote:string,source:string,id:string) {
+  const ref='refs/mirai/preparation/'+id
+  await git(clone,'fetch','--no-tags','--no-write-fetch-head','--',remote,'+'+source+':'+ref)
+  try {return await git(clone,'rev-parse','--verify',ref+'^{commit}')}
+  finally {await git(clone,'update-ref','-d',ref)}
+}
+
 export async function resolveBase(clone:string,reference:string,id:string) {
-  const remotes = (await git(clone,'remote')).split('\n').filter(Boolean)
-  const short = reference.replace(/^refs\/remotes\//,'')
-  const qualified = [...remotes,'origin'].find(r=>short.startsWith(r+'/'))
-  const remote = qualified ?? (remotes.includes('origin') ? 'origin' : remotes[0] ?? 'origin')
-  const source = qualified ? short.slice(qualified.length+1) : reference
-  const literalSha = /^[a-f\d]{40}([a-f\d]{24})?$/i.test(source)
-  if (!literalSha) await git(clone,'check-ref-format',source.startsWith('refs/') ? source : 'refs/heads/'+source)
-  const temporaryRef = 'refs/mirai/preparation/'+id
-  try {
-    await git(clone,'fetch','--no-tags','--no-write-fetch-head','--',remote,'+'+source+':'+temporaryRef)
-    const commit = await git(clone,'rev-parse','--verify',temporaryRef+'^{commit}')
-    await git(clone,'update-ref','-d',temporaryRef)
-    return {commit}
-  } catch {
-    const candidates = source.startsWith('refs/') || literalSha || reference === 'HEAD' ? [source] :
-      qualified ? ['refs/remotes/'+remote+'/'+source,'refs/heads/'+source] :
-        ['refs/heads/'+source,'refs/remotes/'+remote+'/'+source,'refs/tags/'+source]
-    for (const ref of candidates) {
-      try { return {noRemote:!remotes.length,localCommit:await git(clone,'rev-parse','--verify','--end-of-options',ref+'^{commit}')} }
-      catch { /* Try the next name for the selected base. */ }
-    }
-    throw appError('refUnavailable', reference)
+  const {branch,source,remote,choices,qualified}=await originFor(clone,reference)
+  if(choices)return {choices}
+  if(remote){
+    try {return {commit:await fetchBase(clone,remote,source,id)}}
+    catch { /* A failed fetch requires explicit consent for the cached commit. */ }
   }
+  const cached='refs/remotes/'+remote+'/'+branch
+  for(const ref of !remote?[source]:qualified?[cached,source]:[source,cached]){
+    try {
+      const commit=await git(clone,'rev-parse','--verify','--end-of-options',ref+'^{commit}')
+      return remote?{localCommit:commit}:{commit}
+    } catch { /* Try the other local spelling. */ }
+  }
+  throw appError('refUnavailable',reference)
 }
