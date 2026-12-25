@@ -66,6 +66,8 @@ summary { cursor: pointer; }
 :is([data-action],.icon-button) > .icon { width: var(--control-icon); height: var(--control-icon); }
 [data-action][aria-pressed=true] { color: var(--text); background: var(--selected); }
 [data-action]:enabled:active { box-shadow: inset 0 0 0 1px currentColor; }
+[data-defer-disabled]:disabled { transition:opacity .12s ease .2s; }
+.loading-status { display:grid; place-items:center; min-height:var(--h-sm); color:var(--muted); }
 .action-spinner { width: var(--control-icon); height: var(--control-icon); border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: action-spin .8s linear infinite; }
 @keyframes action-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .action-spinner { animation: none; } }
@@ -308,6 +310,7 @@ kbd {
   select option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 @media (forced-colors: active) {
+  .action-spinner { forced-color-adjust:none; color:CanvasText; }
   .segmented > button[aria-pressed=true] { border-color: Highlight; text-decoration: underline; }
   .menu [data-active], .menu button:focus-visible, .choice-options button[data-active] { outline-color: Highlight; }
 }

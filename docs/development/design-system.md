@@ -13,7 +13,8 @@ para escolher entre Storybook e Electron.
 | Contrato e exemplo | Uso e verificação |
 |---|---|
 | [Tokens](../../apps/ui/src/styles/tokens.css) · [Fundamentos](../../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
-| [Button e IconButton](../../apps/ui/src/ui/Button.tsx) · [Variantes](../../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
+| [Button e IconButton](../../apps/ui/src/ui/Button.tsx) · [Variantes](../../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. Em bloqueios breves durante o salvamento, deferDisabledFeedback adia a mudança de opacidade por 200 ms. A ação fica bloqueada imediatamente. |
+| [LoadingStatus](../../apps/ui/src/ui/LoadingStatus.tsx) · [Catálogo de preferências](../../apps/ui/src/ui/Actions.stories.tsx) | Monte o indicador durante a consulta com um rótulo traduzido. Ele anuncia a espera após 200 ms e cancela o aviso se a consulta terminar antes. Em alto contraste, preserve a abertura do círculo mesmo com movimento reduzido. |
 | [Toolbar](../../apps/ui/src/ui/Button.tsx) · [Explorador](../../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. Use `wrap` no [editor Markdown](../../apps/ui/src/files/MarkdownEditor.tsx) para quebrar a barra em linhas e preservar a ordem dos comandos. A [busca de arquivos](../../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
 | [SegmentedControl](../../apps/ui/src/ui/Button.tsx) · [Segmentos e Comentários](../../apps/ui/src/ui/Actions.stories.tsx) | Para alternar a visualização de [consultas](../../apps/ui/src/files/QueryView.tsx) ou filtrar [comentários](../../apps/ui/src/explorer/Checks.tsx), passe um nome de grupo e opções de valor único. Um botão permanece pressionado. Tab pula opções desabilitadas. Enter e Espaço ativam a opção em foco. |
 | [Input](../../apps/ui/src/ui/Input.tsx) · [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../../apps/ui/src/files/SaveUntitledDialog.tsx). |
@@ -95,7 +96,7 @@ Use controles nativos diretamente para cor, arquivo e a caixa de combinação an
 
 Em [Controles da conversa](../../apps/ui/src/ui/Actions.stories.tsx), [Disclosure](../../apps/ui/src/ui/Button.tsx) com `tool` reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
 
-No [catálogo de modelos](../../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
+No [catálogo de modelos](../../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. No compositor, no guia e em Sessões, a descrição ocupa uma linha e termina em reticências quando não cabe. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
 
 Em [Catálogo](../../apps/ui/src/ui/Actions.stories.tsx), pesquise Mini e escolha um
 nível de esforço durante a detecção. O nome do modelo aparece na linha
@@ -117,11 +118,22 @@ bloqueada e o progresso no botão. Atualize os grupos juntos ao concluir.
 Uma falha de detecção sinaliza apenas o agente afetado. Os agentes prontos
 mantêm o catálogo e continuam selecionáveis.
 O guia e Configurações → Sessões mostram o mesmo catálogo do agente escolhido
-diretamente na página, sem estrelas ou filtro de favoritos. Em Sessões, cada
+diretamente na página, sem estrelas ou filtro de favoritos. A área de modelos
+usa o fundo do compositor no guia e o da página em Sessões, sem moldura
+externa nos dois casos. Agentes ausentes têm
+nome e marca em cinza, um sinal de menos e o estado no nome acessível.
+Continuam selecionáveis para consultar o estado.
+Quando a coluna ainda não tem dados, centralize o indicador na área livre
+após 200 ms de espera. Preserve os dados disponíveis durante a atualização.
+Na troca de modelo com esforço explícito, sinalize a consulta de compatibilidade
+na coluna de esforço após o mesmo intervalo. Ao abrir o guia em Sessões,
+mantenha a prévia visível ao fundo até o fechamento e descarte a prévia ao
+voltar, mesmo se o agente ficou disponível no guia. Em Sessões, cada
 coluna permite restaurar seu padrão quando a preferência foi modificada.
 A seleção salva os padrões de novas sessões automaticamente. Mantenha a opção de seguir o padrão do provedor
 mesmo quando o catálogo falhar. Na história Catálogo de preferências, alterne
-entre Mini e Plain para conferir o retorno ao esforço padrão.
+entre Mini e Plain para conferir o retorno ao esforço padrão. Selecione
+Pending para inspecionar o indicador na coluna de esforço.
 
 A barra do [compositor](../../apps/ui/src/chat/Composer.tsx) mantém uma linha.
 O modelo pode receber reticências. O nome acessível e o título preservam a seleção.

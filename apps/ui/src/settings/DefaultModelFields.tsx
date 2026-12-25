@@ -1,4 +1,4 @@
-import {Button} from '../ui'
+import {Button,LoadingStatus} from '../ui'
 import {DefaultModelCatalog} from './DefaultModelCatalog'
 import {useEffect,useRef,useState} from 'react'
 import {isEffortLevel,modelCatalogRefreshMs,unavailableConfiguration,type ChatModelCatalogSnapshot,type ProviderName} from '@mirai/contracts'
@@ -31,8 +31,8 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
   const [load,setLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const [retry,setRetry]=useState(0)
   const changeGeneration=useRef(0)
-  const [choosing,setChoosing]=useState(false)
-  const busy=agents.checking||choosing||autosaves.sessions?.phase==='saving'
+  const [choosing,setChoosing]=useState<'checking'|'saving'>()
+  const busy=agents.checking||!!choosing||autosaves.sessions?.phase==='saving'
   const [effortRetry,setEffortRetry]=useState(0)
   const [effortLoad,setEffortLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const status=load?.key===key?load:undefined
@@ -42,7 +42,7 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
   const effortStatus=effortLoad?.key===effortScope?effortLoad:undefined
 
   useEffect(()=>{
-    setChoosing(false)
+    setChoosing(undefined)
     if(!target||!ready)return
     let active=true
     setLoad({key,loading:true})
@@ -79,17 +79,18 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
   async function chooseModel(value:string){
     if(busy)return
     const generation=++changeGeneration.current
-    setChoosing(true)
     try{
       const id=value==='default'?effective??'default':value
       let row=models.find(item=>item.value===id)
       if(effort!=='default'&&row&&row.efforts===undefined&&target&&specificEffort){
+        setChoosing('checking')
         try{const reply=await requestModelCatalog(target,provider,revision,'refresh',{model:id});row=catalogModels(reply,provider).find(item=>item.value===id)}catch{}
       }
       if(generation!==changeGeneration.current)return
       const nextEffort=effort==='default'||row?.efforts?.includes(effort)?effort:'default'
+      setChoosing('saving')
       await updateSettings({[modelKey]:value,...nextEffort!==effort&&{[effortKey]:nextEffort==='default'?undefined:nextEffort}})
-    }finally{if(generation===changeGeneration.current)setChoosing(false)}
+    }finally{if(generation===changeGeneration.current)setChoosing(undefined)}
   }
   const resetKeys=model!=='default'&&effort!=='default'&&!defaultRow?.efforts?.includes(effort)?[modelKey,effortKey]:[modelKey]
   const modelError=issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>
@@ -102,12 +103,12 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
     effortReset={allowReset&&<ResetAction keys={[effortKey]} label={t('defaultReasoning')} disabled={busy}/>}
     modelStatus={<>
       {modelError}
-      {loading&&<p role="status">{t('defaultModelLoading')}</p>}
+      {loading&&!models.length&&<LoadingStatus label={t('defaultModelLoading')}/>}
       {status?.error&&<div role="alert" className="save-failure">{t('defaultModelCatalogError')} {status.error} <Button variant="ghost" onClick={()=>setRetry(value=>value+1)}>{t('retryProjectPreparation')}</Button></div>}
     </>}
     effortStatus={<>
       {effortError}
-      {needsEfforts&&effortStatus?.loading&&<p role="status">{t('defaultReasoningLoading')}</p>}
+      {(choosing==='checking'||needsEfforts&&effortStatus?.loading&&!levels.length)&&<LoadingStatus key={effortScope} label={t('defaultReasoningLoading')}/>}
       {effortStatus?.error&&<div role="alert" className="save-failure">{effortStatus.error} <Button variant="ghost" onClick={()=>setEffortRetry(value=>value+1)}>{t('retryProjectPreparation')}</Button></div>}
     </>}/>
 }

@@ -1,11 +1,11 @@
 import {providerNames,type ProviderName} from '@mirai/contracts'
-import {useEffect,useState,type ReactNode} from 'react'
+import {useContext,useEffect,useState,type ReactNode} from 'react'
 import {Icon} from '../Icon'
 import {PickerAgentMark} from '../chat/ModelCatalogPanel'
 import {Button,MenuButton,MenuOption} from '../ui'
 import {AgentSetupList} from './AgentSetup'
 import {DefaultModelFields} from './DefaultModelFields'
-import {useProfile} from './profile'
+import {ProfileSnapshot,useProfile} from './profile'
 import {ResetAction} from './settingsReset'
 import {t} from './text'
 import {agentOptions,agentOptionLabel,type useAgentInventory} from './useAgentInventory'
@@ -23,7 +23,7 @@ export function AgentPicker({options,current,selected,disabled,choose,reset,chil
     return <>
       <PickerAgentMark provider={agent.id}/>
       <span className="picker-agent-label">{providerNames[agent.id]}</span>
-      {agent.status==='failed'?<Icon name="alert"/>:agent.status==='login'?<Icon name="lock"/>:
+      {agent.status==='missing'?<Icon name="minus"/>:agent.status==='failed'?<Icon name="alert"/>:agent.status==='login'?<Icon name="lock"/>:
         agent.id===current&&agent.status==='ready'?<Icon name="check"/>:null}
     </>
   }
@@ -32,14 +32,14 @@ export function AgentPicker({options,current,selected,disabled,choose,reset,chil
       <nav className="picker-filters" aria-label={t('defaultAgent')}>
         <div className="default-model-heading"><h3>{t('defaultAgent')}</h3>{reset}</div>
         <div className="picker-wide-agents">
-          {sorted.map(agent=><Button key={agent.id} variant="ghost" data-filter={agent.id} data-installed={installed(agent)}
+          {sorted.map(agent=><Button key={agent.id} variant="ghost" data-filter={agent.id} data-missing={agent.status==='missing'||undefined} data-installed={installed(agent)}
             aria-pressed={selected===agent.id} aria-label={agentOptionLabel(agent)} title={agentOptionLabel(agent)}
-            disabled={disabled} onClick={()=>choose(agent.id)}>{label(agent)}</Button>)}
+            deferDisabledFeedback disabled={disabled} onClick={()=>choose(agent.id)}>{label(agent)}</Button>)}
         </div>
         <MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options" disabled={disabled}
           label={t('defaultAgent')} button={<><PickerAgentMark provider={selected}/><span>{providerNames[selected]}</span><Icon name="chevron"/></>}>
-          {close=>sorted.map(agent=><MenuOption key={agent.id} data-filter={agent.id} selected={selected===agent.id}
-            title={agentOptionLabel(agent)} onClick={()=>{choose(agent.id);close()}}>{label(agent)}</MenuOption>)}
+          {close=>sorted.map(agent=><MenuOption key={agent.id} data-filter={agent.id} data-missing={agent.status==='missing'||undefined} selected={selected===agent.id}
+            aria-label={agentOptionLabel(agent)} title={agentOptionLabel(agent)} onClick={()=>{choose(agent.id);close()}}>{label(agent)}</MenuOption>)}
         </MenuButton>
       </nav>
       {children}
@@ -51,8 +51,10 @@ export function SessionCatalog({provider,agents,choose,allowReset=false,onValidi
   provider:ProviderName;agents:Agents;choose:(id:ProviderName)=>void;allowReset?:boolean
   onValidity?:(valid:boolean)=>void;onModelLabel?:(label:string|undefined)=>void
 }){
-  const [pending,setPending]=useState<{id:ProviderName;previous:ProviderName}>()
-  const preview=pending?.previous===provider?pending.id:undefined
+  const frozen=!!useContext(ProfileSnapshot)
+  const [pending,setPending]=useState<{id:ProviderName;previous:ProviderName;frozen?:boolean}>()
+  // A preview behind the guide is display-only, even if detection succeeds in the guide.
+  const preview=pending?.previous===provider&&(!pending.frozen||frozen)?pending.id:undefined
   const {autosaves}=useProfile()
   const busy=autosaves.sessions?.phase==='saving'
   const options=agentOptions(agents.inventory)
@@ -66,11 +68,16 @@ export function SessionCatalog({provider,agents,choose,allowReset=false,onValidi
   },[showModels,onValidity])
   // Only persist a preview once the selected client is usable.
   useEffect(()=>{
+    if(frozen){
+      if(pending&&!pending.frozen)setPending({...pending,frozen:true})
+      return
+    }
+    if(pending?.frozen||pending&&pending.previous!==provider){setPending(undefined);return}
     if(preview&&ready&&!busy&&!agents.checking){
       setPending(undefined)
       if(preview!==provider)choose(preview)
     }
-  },[preview,ready,busy,agents.checking,provider,choose])
+  },[frozen,pending,preview,ready,busy,agents.checking,provider,choose])
   if(agents.checking&&!agents.inventory)return <div className="session-picker session-agent-detail" role="status">
     <p>{t('agentSetupChecking')}</p>
   </div>

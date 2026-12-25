@@ -25,8 +25,8 @@ export function preferenceKeys(category?:string){
  })
 }
 type Scope='item'|'page'|'global'
-function resetPlan(keys:string[],shortcuts:boolean){
- const base={settings:profile().settings,keys:profile().keys}
+function resetPlan(keys:string[],shortcuts:boolean,current:ReturnType<typeof profile>){
+ const base={settings:current.settings,keys:current.keys}
  const commands=shortcuts?knownCommands():new Set<string>()
  const start=shortcuts?resetShortcutText(commands):base
  let settings=start.settings
@@ -37,16 +37,17 @@ function resetPlan(keys:string[],shortcuts:boolean){
    if(colors&&typeof colors==='object'&&Object.hasOwn(colors,key.slice(prefix.length)))settings=editConfig(settings,['mirai.colors',key.slice(prefix.length)],undefined)
   }else if(Object.hasOwn(raw,key))settings=editConfig(settings,[key],undefined)
  }
- const count=keys.filter(key=>modifiedPreference(key)).length+[...commands].filter(actionModified).length
- const expands=keys.includes('mirai.sessions.accessMode')&&profile().values['mirai.sessions.accessMode']==='ask-for-approval'
+ const count=keys.filter(key=>modifiedPreference(key,current.values)).length+[...commands].filter(actionModified).length
+ const expands=keys.includes('mirai.sessions.accessMode')&&current.values['mirai.sessions.accessMode']==='ask-for-approval'
  return {base,next:{settings,keys:start.keys},count,expands}
 }
 export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=false,disabled=false}:{keys:string[];scope?:Scope;label?:string;tip?:string;shortcuts?:boolean;menu?:boolean;disabled?:boolean}){
- useProfile();useBindings()
+ const snapshot=useProfile()
+ useBindings()
  const [plan,setPlan]=useState<ReturnType<typeof resetPlan>>()
  const [busy,setBusy]=useState(false)
  const [failed,setFailed]=useState<ReturnType<typeof resetPlan>>()
- const current=resetPlan(keys,shortcuts)
+ const current=resetPlan(keys,shortcuts,snapshot)
  const title=scope==='global'?t('restoreAllSettings'):scope==='page'?(shortcuts?t('restoreDefaultShortcuts'):t('restoreSettingsPage')):t('restorePreference')
  async function restore(change:ReturnType<typeof resetPlan>){
   setBusy(true);setFailed(undefined)

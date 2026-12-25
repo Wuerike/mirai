@@ -8,7 +8,7 @@ import { Checks } from '../explorer/Checks'
 import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
 import { ExplorerSearch } from '../explorer/ExplorerSearch'
 import {useRef,useState} from 'react'
-import { SegmentedControl, Toolbar, Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
+import { LoadingStatus, SegmentedControl, Toolbar, Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
 import {t} from '../settings/text'
 import {locale} from '../settings/locale'
 
@@ -162,9 +162,11 @@ export function Escolhas(){
   </div>
 }
 
+const miniDescription=()=>locale()==='en'?'Quick edits, code reviews and small changes across multiple files':'Edições rápidas, revisão de código e pequenas mudanças em vários arquivos'
+
 export function Catalogo(){
   const en=locale()==='en'
-  const confirmed:PickerSelection={model:{provider:'codex',value:'mini',displayName:'Mini',description:'',
+  const confirmed:PickerSelection={model:{provider:'codex',value:'mini',displayName:'Mini',description:miniDescription(),
     efforts:['low','medium','high'],defaultEffort:'medium'},effort:'medium'}
   const [selection,select]=useState(confirmed)
   const [checking,setChecking]=useState(true)
@@ -190,18 +192,20 @@ export function CatalogoDePreferencias(){
   const [agent,setAgent]=useState<ProviderName>('codex')
   const [model,setModel]=useState('default')
   const [effort,setEffort]=useState<EffortLevel>('default')
-  const levels:EffortLevel[]=model==='plain'?[]:['low','medium','high']
+  const levels:EffortLevel[]=model==='plain'||model==='pending'?[]:['low','medium','high']
   return <div style={{display:'grid',maxWidth:550,height:330}}>
     <AgentPicker current="codex" selected={agent} disabled={false} choose={setAgent}
       options={[{id:'codex',status:'ready'},{id:'claude',status:'login'},{id:'copilot',status:'failed'},{id:'opencode',status:'missing'}]}>
     {agent==='codex'?<DefaultModelCatalog provider="codex" version="1.0.0"  model={model} effort={effort} levels={levels} defaultName="Mini"
       models={[
-        {provider:'codex',value:'mini',displayName:'Mini',description:locale()==='en'?'Short tasks':'Tarefas curtas'},
+        {provider:'codex',value:'mini',displayName:'Mini',description:miniDescription()},
         {provider:'codex',value:'plain',displayName:'Plain',description:''},
+        {provider:'codex',value:'pending',displayName:'Pending',description:''},
       ]}
+      effortStatus={model==='pending'&&<LoadingStatus label={t('defaultReasoningLoading')}/>}
       disabled={false} loading={false} onEffort={setEffort} onModel={value=>{
         setModel(value)
-        if(value==='plain')setEffort('default')
+        if(value==='plain'||value==='pending')setEffort('default')
       }}/>:<div className="session-agent-detail">{agent==='claude'?<Button onClick={()=>setAgent('codex')}>{t('agentSignInShort')}</Button>:<p role="status">{t(agent==='copilot'?'agentSetupCheckFailed':'agentSetupMissing')}</p>}</div>}
     </AgentPicker>
   </div>

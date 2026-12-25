@@ -1,3 +1,4 @@
+export { LoadingStatus } from './LoadingStatus'
 export { AnchoredPanel } from './AnchoredPanel'
 export { Input, Textarea, Select, Check } from './Input'
 export { Button, Disclosure, RailAction, IconButton, SegmentedControl, Toolbar, DialogFooter } from './Button'

@@ -148,6 +148,12 @@ test('O seletor agrupa agentes e preserva o padrão ao consultar agentes ausente
   await waitFor(app,'[data-filter=antigravity][data-installed=false]:enabled')
   assert.deepEqual(await app.eval(()=>Array.from(document.querySelectorAll('.picker-wide-agents button'),b=>b.dataset.filter)),
     ['claude','codex','copilot','antigravity','opencode'])
+  assert.equal(await app.eval(()=>{
+    const missing=document.querySelector('[data-filter=opencode]')
+    const ready=document.querySelector('[data-filter=codex]')
+    return getComputedStyle(missing).color!==getComputedStyle(ready).color&&
+      getComputedStyle(missing).color===getComputedStyle(missing.querySelector('.picker-agent-mark')).color
+  }),true)
   await click('[data-filter=antigravity]:enabled')
   await waitFor(app,'[data-agent-provider=antigravity][data-agent-status=missing]')
   assert.equal(await app.evaluate('document.querySelector(".session-agent-detail button")'),null)

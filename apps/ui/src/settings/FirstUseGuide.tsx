@@ -128,7 +128,7 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
         </div>
       </>:<FirstProject key={target.environmentId} environmentId={target.environmentId} onReady={setProjectReady} onProjectsChanged={onProjectsChanged} onFormState={setProjectForm} onFinish={()=>onClose('completed')}/>}
       {step>0&&target&&!agents.checking&&!agentReady&&<p role="alert">{t('defaultUnavailableAgent')}</p>}
-      {saving&&<p role="status">{t('saving')}</p>}
+      {saving&&<span className="sr-only" role="status">{t('saving')}</span>}
       {failed&&<div role="alert" className="save-failure">{t('settingsSaveFailed')} <Button onClick={failed.retry}>{t('retryProjectPreparation')}</Button></div>}
       {error&&<p role="alert">{error}</p>}
       <PreferenceConflicts scope="appearance"/><PreferenceConflicts scope="sessions"/>
@@ -138,7 +138,7 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
         <Button variant="ghost" data-guide-skip disabled={finishing||projectForm.busy} onClick={()=>onClose('skipped')}>{t('firstUseSkip')}</Button>}
       <DialogFooter>
         {step>0&&<Button data-guide-back disabled={finishing||projectForm.busy} onClick={()=>navigate(step-1)}>{t('firstUseBack')}</Button>}
-        <Button variant="primary" type={step===2&&projectForm.pending?'submit':'button'} form={step===2&&projectForm.pending?projectFormId:undefined} data-guide-next disabled={!canAdvance||finishing} onClick={()=>{if(step!==2)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(withoutProject?'firstUseWithoutProject':step===steps.length-1?'firstUseFinish':'firstUseNext')}</Button>
+        <Button variant="primary" type={step===2&&projectForm.pending?'submit':'button'} form={step===2&&projectForm.pending?projectFormId:undefined} data-guide-next deferDisabledFeedback disabled={!canAdvance||finishing} onClick={()=>{if(step!==2)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(withoutProject?'firstUseWithoutProject':step===steps.length-1?'firstUseFinish':'firstUseNext')}</Button>
       </DialogFooter>
     </footer>
   </Dialog>

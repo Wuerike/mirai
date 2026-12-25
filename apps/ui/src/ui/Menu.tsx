@@ -74,6 +74,6 @@ export function MenuItem({danger, ...props}: Pick<ComponentProps<'button'>,
 
 /** Valor de uma lista simples. MenuButton controla as setas e o foco. */
 export function MenuOption({selected,...props}:Pick<ComponentProps<'button'>,
-  'children'|'disabled'|'title'|'onClick'> & {selected:boolean}) {
+  'children'|'disabled'|'title'|'aria-label'|'onClick'> & {selected:boolean}) {
   return <button {...props} type="button" role="option" aria-selected={selected}/>
 }

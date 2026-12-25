@@ -32,11 +32,23 @@ rg -n 'choice|option|listbox|aria-selected' apps/ui/src apps/desktop/src
 ```
 
 Ao revisar o catálogo de modelos, compare o compositor, a configuração inicial
-e os ajustes de sessão. Pesquise e altere o esforço pelas setas. Verifique
+e os ajustes de sessão. Confira se descrições longas ocupam uma linha com
+reticências e se o texto completo aparece ao passar o ponteiro. Pesquise e altere o esforço pelas setas. Verifique
 os favoritos no compositor. No guia e nos ajustes, confira a busca sem estrelas
 e a seleção direta na página. Confira as três etapas do guia, a ordem alfabética
 em cada grupo de agentes e a troca da lista pelo menu em largura reduzida.
-Selecione um agente ausente e confira se o padrão foi preservado e se o
+Abra o guia em Sessões e troque de agente e modelo. Confira a altura estável
+do seletor, a ausência de moldura e a atualização do fundo só ao fechar.
+Compare respostas imediatas e demoradas de modelos e esforço. O indicador
+deve aparecer centralizado apenas quando a coluna sem dados esperar 200 ms.
+No OpenCode, selecione Enhanced com esforço alto e atrase a consulta de
+Plain. Confira a espera e o retorno ao esforço padrão após a resposta.
+Em alto contraste com movimento reduzido, confira a abertura do indicador
+e o sinal de menos dos agentes ausentes na lista e no menu.
+Abra o guia com uma prévia de agente ausente em Sessões. Detecte esse agente
+no guia e salve outro modelo do agente original. Feche e reabra o guia
+para confirmar que a prévia não substituiu a escolha.
+Selecione um agente ausente em cinza e confira se o padrão foi preservado e se o
 painel informa a ausência sem oferecer instalação. Confira o login de um
 cliente detectado e a nova detecção após uma instalação externa.
 Atrase dois agentes na primeira detecção e na repetição. Confira o carregamento

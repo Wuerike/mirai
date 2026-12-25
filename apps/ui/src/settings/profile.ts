@@ -2,7 +2,7 @@ import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
 import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
-import {useSyncExternalStore} from 'react'
+import {createContext,useContext,useSyncExternalStore} from 'react'
 import {defaults,resolveTheme,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../../packages/contracts/src/merge'
@@ -33,8 +33,10 @@ function publish(patch:Partial<typeof state>){
  state={...state,...patch}
  for(const fn of subscribers)fn()
 }
+export const ProfileSnapshot=createContext<typeof state|undefined>(undefined)
 export function useProfile(){
- return useSyncExternalStore(fn=>{subscribers.add(fn);return ()=>{subscribers.delete(fn)}},()=>state)
+ const snapshot=useContext(ProfileSnapshot)
+ return useSyncExternalStore(observeProfile,()=>snapshot??state)
 }
 export const profile=()=>state
 export function observeProfile(fn:()=>void){subscribers.add(fn);return ()=>{subscribers.delete(fn)}}

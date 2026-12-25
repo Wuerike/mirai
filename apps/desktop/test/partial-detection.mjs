@@ -100,3 +100,97 @@ test('O seletor publica apenas a ordem final, mesmo com respostas em etapas',asy
   await waitFor('[role=option][data-filter=codex]')
   assert.deepEqual(await app.eval(()=>Array.from(document.querySelectorAll('[role=option][data-filter]'),b=>b.dataset.filter)),final)
 })
+
+test('Sessões preserva a seleção ao fundo até o guia fechar e o catálogo sinaliza esperas longas',async t=>{
+  const app=await desktop(t,'picker',{freshProfile:true,startHome:true,catalogPending:'codex'})
+  const {click,waitFor}=controls(app)
+  await waitFor('.first-use-guide [data-model=opus]')
+  await click('[data-guide-skip]')
+  await waitFor('.home')
+  await click('.rail-settings')
+  await waitFor('.session-models [data-model=opus]')
+  await click('[data-open-first-use]')
+  await waitFor('.first-use-guide [data-model=opus]')
+  await app.eval(()=>{
+    const picker=document.querySelector('.first-use-guide .session-picker')
+    const background=document.querySelector('.session-models')
+    window.pickerChanges=[]
+    const height=picker.offsetHeight
+    new ResizeObserver(()=>{
+      if(picker.isConnected&&height!==picker.offsetHeight)window.pickerChanges.push('resize')
+    }).observe(picker)
+    new MutationObserver(()=>{
+      if(!background.querySelector('[data-filter=claude][aria-pressed=true]:enabled'))window.pickerChanges.push('selection')
+    }).observe(background,{attributes:true,subtree:true})
+  })
+  await click('.first-use-guide [data-filter=codex]:enabled')
+  await waitFor('.first-use-guide .picker-model-list .loading-status')
+  await writeFile(join(app.dir,'liberar-catalogo-codex'),'')
+  await click('.first-use-guide [data-model=gpt] .picker-model-select[aria-disabled=false]')
+  await waitFor('.first-use-guide [data-model=gpt][data-selected=true]')
+  assert.deepEqual(await app.eval(()=>window.pickerChanges),[])
+  await click('[data-guide-skip]')
+  await waitFor('body:not(:has(.first-use-guide)) .session-models [data-model=gpt][data-selected=true]')
+})
+
+test('O esforço sinaliza uma consulta demorada e mantém a opção padrão',async t=>{
+  const app=await desktop(t,'picker',{freshProfile:true,startHome:true})
+  const {click,waitFor}=controls(app)
+  await writeFile(join(app.dir,'segurar-effort-plain'),'')
+  try{
+    await click('.first-use-guide [data-filter=opencode]:enabled')
+    await click('.first-use-guide [data-model=plain] .picker-model-select[aria-disabled=false]')
+    await waitFor('.picker-effort:has([data-effort=default]) .loading-status')
+  }finally{
+    await writeFile(join(app.dir,'liberar-effort-plain'),'')
+  }
+  await waitFor('.picker-effort:not(:has(.loading-status))')
+})
+
+test('A consulta de esforço antes de trocar o modelo indica espera e descarta níveis incompatíveis',async t=>{
+  const app=await desktop(t,'picker',{freshProfile:true,startHome:true})
+  const {click,waitFor}=controls(app)
+  const hold=join(app.dir,'segurar-effort-plain')
+  await writeFile(hold,'')
+  try{
+    await click('[data-filter=opencode]:enabled')
+    await click('[data-model=enhanced] .picker-model-select[aria-disabled=false]')
+    await click('[data-effort=high][aria-disabled=false]')
+    await waitFor('[data-effort=high][aria-checked=true][aria-disabled=false]')
+    await click('[data-model=plain] .picker-model-select')
+    await waitFor('.picker-effort .loading-status[role=status]')
+    await waitFor('[data-model=enhanced][data-selected=true] button[aria-disabled=true]')
+    assert.equal(await app.eval(()=>document.querySelector('[data-effort=high]').checkVisibility()),false)
+  }finally{
+    await unlink(hold)
+  }
+  await waitFor('[data-model=plain][data-selected=true]')
+  await waitFor('.picker-effort:not(:has(.loading-status)) [data-effort=default][aria-checked=true][aria-disabled=false]')
+})
+
+test('Uma prévia de Sessões não substitui o modelo salvo no guia após detectar o agente',async t=>{
+  const app=await desktop(t,'picker',{freshProfile:true,startHome:true,locale:'en'})
+  const {click,waitFor}=controls(app)
+  await waitFor('[data-model=opus]')
+  await click('[data-guide-skip]')
+  await waitFor('.home')
+  await click('.rail-settings')
+  await waitFor('.session-models [data-model=opus]')
+  const missing=join(app.dir,'agent-status-codex')
+  await writeFile(missing,'missing')
+  await click('[data-agent-detect-retry]:enabled')
+  await click('[data-filter=codex][data-missing]:enabled')
+  await click('[data-open-first-use]')
+  await waitFor('.first-use-guide [data-model=opus]')
+  await unlink(missing)
+  await click('[data-guide-detect]:enabled')
+  await waitFor('.first-use-guide [data-filter=codex][data-installed=true]:enabled')
+  await click('.first-use-guide [data-model=opus] .picker-model-select[aria-disabled=false]')
+  await waitFor('.first-use-guide [data-model=opus][data-selected=true]')
+  await waitFor('.session-models [data-filter=codex][data-missing][aria-pressed=true]')
+  await click('[data-guide-skip]')
+  await waitFor('body:not(:has(.first-use-guide)) .session-models [data-model=opus][data-selected=true]')
+  await click('[data-open-first-use]')
+  await waitFor('.first-use-guide [data-filter=claude][aria-pressed=true]:enabled')
+  await waitFor('.first-use-guide [data-model=opus][data-selected=true]')
+})

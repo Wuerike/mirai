@@ -5,7 +5,7 @@ import { useActivitySwitch } from './workspaces/useActivitySwitch'
 import { registerSidebarToggle } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
-import { useProfile } from './settings/profile'
+import { profile, ProfileSnapshot, useProfile } from './settings/profile'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
@@ -282,7 +282,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     }
     setOpenSetup(undefined)
   }
-  function openGuide(){setOpenSetup(undefined);setGuideOpen(true)}
+  // Keep the underlying settings page still while the guide autosaves.
+  const [background,setBackground]=useState<{profile:ReturnType<typeof profile>;defaults:typeof defaults;agents:typeof preferenceAgents}>()
+  function openGuide(){
+    setBackground({profile:profile(),defaults,agents:preferenceAgents})
+    setOpenSetup(undefined);setGuideOpen(true)
+  }
   async function finishGuide(status:'skipped'|'completed'){
     if(guideFinishing)return
     setGuideFinishing(true)
@@ -291,7 +296,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     finally{
       if(!inventoryId)suppressNextSetup.current=true
       dismissAgentSetup()
-      setGuideOpen(false);setGuideFinishing(false)
+      setBackground(undefined);setGuideOpen(false);setGuideFinishing(false)
     }
   }
   const environmentEvents=currentEnv?.events
@@ -644,8 +649,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       {panel && chosen && <div style={{display:activityFormVisible?'contents':'none'}} inert={!activityFormVisible}>
         <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/>
       </div>}
-      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
-        agents={preferenceAgents} openGuide={openGuide}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+      {settingsView ? <ProfileSnapshot.Provider value={background?.profile}><SettingsDetail key={settingsPage} page={settingsPage} defaults={background?.defaults??defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
+        agents={background?.agents??preferenceAgents} openGuide={openGuide}/></ProfileSnapshot.Provider> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
             if(saved){setProjectId(saved.id);setAdding(false)}
