@@ -83,6 +83,15 @@ a busca, o filtro e a escolha continuam ativos. Limpe a busca e filtre por
 OpenCode. Escolha Plain e depois Fast para conferir os estados sem níveis
 e com níveis de esforço.
 
+O [catálogo de preferências](../../apps/ui/src/settings/DefaultModelCatalog.tsx)
+usa a busca, as linhas e os níveis de esforço do compositor.
+O guia e Configurações → Sessões mostram o mesmo catálogo do agente escolhido
+diretamente na página, sem estrelas ou filtro de favoritos. Em Sessões, cada
+coluna permite restaurar seu padrão quando a preferência foi modificada.
+A seleção salva os padrões de novas sessões automaticamente. Mantenha a opção de seguir o padrão do provedor
+mesmo quando o catálogo falhar. Na história Catálogo de preferências, alterne
+entre Mini e Plain para conferir o retorno ao esforço padrão.
+
 A barra do [compositor](../../apps/ui/src/chat/Composer.tsx) mantém uma linha.
 O modelo pode receber reticências. O nome acessível e o título preservam a seleção.
 À direita ficam acesso, contexto da sessão quando disponível e envio ou interrupção.

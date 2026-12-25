@@ -31,6 +31,13 @@ rg -n 'SearchChoice|MenuOption|<Select|<select|combobox|listbox|aria-selected|da
 rg -n 'choice|option|listbox|aria-selected' apps/ui/src apps/desktop/src
 ```
 
+Ao revisar o catálogo de modelos, compare o compositor, a configuração inicial
+e os ajustes de sessão. Pesquise e altere o esforço pelas setas. Verifique
+os favoritos no compositor. No guia e nos ajustes, confira a busca sem estrelas
+e a seleção direta na página. Nos ajustes, restaure modelo e esforço.
+Confira a persistência dos padrões ao reabrir e o descarte de uma escolha
+pendente no compositor com Escape.
+
 ## Escolha do alcance
 
 Reconstrua a tarefa e o resultado esperado a partir do pedido, das decisões

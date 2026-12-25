@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Icon } from '../Icon'
 
 type Native = ComponentProps<'button'>
-type Action = Pick<Native, 'type' | 'disabled' | 'form' | 'title' | 'onClick' | 'ref' |
+type Action = Pick<Native, 'id' | 'type' | 'disabled' | 'form' | 'title' | 'onClick' | 'ref' |
   'onMouseDown' | 'onPointerDown' | Extract<keyof Native, `aria-${string}`>> & {
   size?: 'xs' | 'sm' | 'md' | 'lg'
   loading?: boolean

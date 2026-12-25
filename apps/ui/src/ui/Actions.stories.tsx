@@ -1,3 +1,4 @@
+import {DefaultModelCatalog} from '../settings/DefaultModelCatalog'
 import {PaneDivider} from '../tabs/PaneDivider'
 import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
 import type { EffortLevel } from '@mirai/contracts'
@@ -175,6 +176,23 @@ export function Catalogo(){
         onRetry={()=>setChecking(true)}
         action={<Button onClick={()=>setChecking(!checking)}>{checking?(en?'Finish detection':'Concluir detecção'):t('agentSetupDetectAgain')}</Button>}/>
     </div>
+  </div>
+}
+
+export function CatalogoDePreferencias(){
+  const [model,setModel]=useState('default')
+  const [effort,setEffort]=useState<EffortLevel>('default')
+  const levels:EffortLevel[]=model==='plain'?[]:['low','medium','high']
+  return <div style={{display:'grid',maxWidth:550,height:330}}>
+    <DefaultModelCatalog provider="codex" model={model} effort={effort} levels={levels} defaultName="Mini"
+      models={[
+        {provider:'codex',value:'mini',displayName:'Mini',description:locale()==='en'?'Short tasks':'Tarefas curtas'},
+        {provider:'codex',value:'plain',displayName:'Plain',description:''},
+      ]}
+      disabled={false} loading={false} onEffort={setEffort} onModel={value=>{
+        setModel(value)
+        if(value==='plain')setEffort('default')
+      }}/>
   </div>
 }
 

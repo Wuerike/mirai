@@ -1,3 +1,4 @@
+import {PickerAgentMark} from '../chat/ModelCatalogPanel'
 import { Check, Button, DialogFooter, Dialog } from '../ui'
 import {appError,command,formatMessage,providerNames,type AgentClient,type AgentInstallation,type ProviderName,type Target} from '@mirai/contracts'
 import {useState} from 'react'
@@ -56,22 +57,22 @@ export function AgentSetupList({target,state,selection,dismiss}:Omit<SetupProps,
         const installing=operation?.status==='installing'
         const status=client?.status??'missing'
         const ready=status==='ready'
+        const installLabel=t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)
         return <li key={provider} className="agent-setup-client" data-agent-provider={provider} data-agent-status={client?.status??(checking||!target?'checking':'missing')}>
           <div className="agent-setup-identity">
             {selection?<label className="agent-selection-choice">
               <Check type="radio" name={selection.name??"first-use-agent"} aria-label={name} value={provider} checked={(ready||selection.preserveUnavailable===true)&&selection.provider===provider} disabled={!target||!ready||selection.disabled} onChange={()=>selection.choose(provider)}/>
-              <span className="agent-selection-name">
-                <strong>{name}</strong>
-                {!checking&&!installing&&ready&&client?.version&&<small>{client.version}</small>}
-              </span>
+              <PickerAgentMark provider={provider}/>
+              <strong>{name}</strong>
             </label>:<strong>{name}</strong>}
             {!checking&&!installing&&!selection&&<p>{t(labels[status],name)}{client?.version&&' · '+client.version}</p>}
             {installing&&<p role="status">{t('agentSetupInstalling',name)}</p>}
             {operation?.status==='failed'&&!ready&&operation.issue&&<p role="alert">{formatMessage(operation.issue,locale())}</p>}
           </div>
-          <div className="agent-setup-actions">
-            {status==='login'&&!installing&&<Button disabled={!target||install.busy} onClick={()=>void startSignIn(provider)}>{t('agentSetupSignIn',name)}</Button>}
-            {!ready&&status!=='login'&&<Button data-install-agent={provider} disabled={!target||checking||installing||install.busy} onClick={()=>void review(provider)}>{t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)}</Button>}
+          <div className="agent-setup-actions" data-density={selection?'compact':undefined}>
+            {selection&&!checking&&!installing&&ready&&client?.version&&<small className="agent-version" title={client.version}>{client.version}</small>}
+            {status==='login'&&!installing&&<Button aria-label={t('agentSetupSignIn',name)} disabled={!target||install.busy} onClick={()=>void startSignIn(provider)}>{selection?t('agentSignInShort'):t('agentSetupSignIn',name)}</Button>}
+            {!ready&&status!=='login'&&<Button data-install-agent={provider} aria-label={installLabel} disabled={!target||checking||installing||install.busy} onClick={()=>void review(provider)}>{selection?t('agentInstallShort'):installLabel}</Button>}
             {installing&&target&&<Button disabled={install.busy} onClick={()=>void install.run(()=>window.mirai!.command(command('providers.cancelInstall',target,{provider,operationId:operation.operationId})))}>{t('agentSetupCancelInstall')}</Button>}
           </div>
         </li>

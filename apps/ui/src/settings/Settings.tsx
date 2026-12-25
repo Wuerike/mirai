@@ -144,7 +144,10 @@ export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults
       <AgentSetupList key={JSON.stringify(agents.target)} target={agents.target} state={agents} selection={{name:'settings-default-agent',provider:defaults.provider,disabled:autosave?.phase==='saving',preserveUnavailable:true,choose:provider=>apply({'mirai.sessions.defaultAgent':provider})}}/>
       <div className="settings-agent-actions"><Button variant="ghost" data-agent-detect-retry disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button></div>
     </PreferenceRow>}
-    <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
+    {(show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&
+      <section className="session-models" aria-label={t('firstUseModel')}>
+        <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} allowReset/>
+      </section>}
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button variant="ghost" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
