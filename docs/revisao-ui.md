@@ -1,34 +1,26 @@
----
-name: ui-review
-description: Revisar mudanças, fluxos, componentes, categorias e temas do Mirai no Storybook e no Electron. Use ao verificar a adoção do Design System, investigar inconsistências visuais ou de interação e preparar a revisão de uma release.
----
-
 # Revisão de UI do Mirai
 
-Consulte o [guia de desenvolvimento](../../../docs/desenvolvimento-ui.md),
-os [contratos e exemplos](../../../docs/design-system.md) e a
-[API pública](../../../apps/ui/src/ui/index.ts). Siga os
-[comandos de integração](../../../docs/design-system.md#verificação-na-integração)
+Consulte o [guia de desenvolvimento](desenvolvimento-ui.md),
+os [contratos e exemplos](design-system.md) e a
+[API pública](../apps/ui/src/ui/index.ts). Siga os
+[comandos de revisão manual](validacao.md#revisão-manual-da-interface)
 pertinentes ao risco.
 
 ## Contexto do Mirai
 
-- Na raiz, use `npm run storybook` para a biblioteca e o
-  Electron com perfil temporário e serviços simulados para integrações,
-  janelas, atalhos, arraste e persistência. Após `npm run build`, execute
-  `npm run review:ui` ou `npm run review:ui -- en-US`. Pressione Enter no
-  terminal ao terminar. Para inspeção programática, use o
-  [ambiente isolado](../../../apps/desktop/review/harness.mjs).
+- Use o Storybook para a biblioteca e o Electron com perfil temporário e
+  serviços simulados para integrações, janelas, atalhos, arraste e persistência.
+  Para inspeção programática, use o [ambiente isolado](../apps/desktop/review/harness.mjs).
 - Para telas, compare PT e EN. Para mudanças compartilhadas, varie região
   e densidade e inclua alto contraste. Compare ações equivalentes, como
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
   100%, 125%, 150% ou 200% pelo risco.
 - Para temas, percorra chat, área densa, formulário, Git, editor, diff e
-  terminal. Em `full`, cubra todas as paletas de [Aparência](../../../apps/ui/src/settings/appearance.ts).
+  terminal. Em `full`, cubra todas as paletas de [Aparência](../apps/ui/src/settings/appearance.ts).
 - No desktop, considere cliques central e direito, IME, arraste, atalhos,
   janela inativa e transições de foco entre editor, terminal e painéis.
   Para desempenho, inclua árvores, editores e conversas longas.
-- Para [tokens e layout](../../../docs/design-system.md#tokens-e-layout),
+- Para [tokens e layout](design-system.md#tokens-e-layout),
   inspecione CSS e TS. Em auditoria de seletores de valor, por exemplo,
   cruze a busca abaixo com ações traduzidas, histórias e usos indiretos.
 
@@ -121,5 +113,5 @@ Registre na tarefa, de forma proporcional ao alcance, os seguintes dados.
 Transfira decisões duráveis para contratos e exemplos. Se um problema
 escapar ou voltar, investigue a causa, melhore o exemplo ou este roteiro
 e teste a mudança em caso conhecido e controle válido. Ao mudar o alcance
-da skill, exercite uma alteração pequena e uma auditoria de categoria.
+do roteiro, exercite uma alteração pequena e uma auditoria de categoria.
 Confira se outra sessão consegue identificar a cobertura e retomar lacunas.

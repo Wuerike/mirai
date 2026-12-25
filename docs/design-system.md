@@ -378,20 +378,16 @@ ao alterar o comportamento que as justifica.
 
 ## Verificação na integração
 
-A revisão de interface é manual. A distribuição não verifica o resultado
-da revisão nem executa cenários de interface.
-Os comandos abaixo partem da raiz após npm ci.
+Execute `npm run check` na raiz após `npm ci`. O Biome verifica rótulos e
+restringe imports internos de `ui` fora da biblioteca. Os utilitários
+`format` e `useAction` são permitidos. Para busca no conteúdo, importe
+`useContentFind` pela API pública.
 
-1. Execute `npm run check`. O Biome verifica rótulos e restringe imports
-   internos de ui fora da biblioteca. format e useAction são utilitários
-   permitidos. Para a busca no conteúdo, importe useContentFind de ui.
-2. Abra `npm run storybook` e confira as histórias afetadas em português
-   e inglês. Verifique teclado, foco, nomes acessíveis, contraste e cortes.
-3. Execute `npm run review:ui` em sessão gráfica para abrir o Electron
-   com perfil temporário e agentes simulados. Para inglês, acrescente
-   `-- en-US`. Pressione Enter no terminal para encerrar e limpar o perfil.
-4. Antes da release, use o modo `full` da [skill ui-review](../.agents/skills/ui-review/SKILL.md)
-   e registre os fluxos exercitados e as lacunas.
+Siga os [comandos de revisão manual](validacao.md#revisão-manual-da-interface)
+para abrir o catálogo e o Electron isolado. Compare português e inglês
+ao mudar texto ou largura. Confira teclado, retorno de foco, nomes
+acessíveis, contraste e cortes. Exercite o fluxo no aplicativo quando
+ele depender de janelas, atalhos nativos ou persistência.
 
 ## Tokens e layout
 
@@ -471,15 +467,13 @@ e Escape no painel ativo de [Markdown](../apps/ui/src/files/MarkdownEditor.tsx) 
 [conversa](../apps/ui/src/chat/TimelineView.tsx). Preserve o foco dos diálogos abertos.
 Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta monta as linhas necessárias progressivamente e indica espera até os resultados estarem disponíveis. Limpar a consulta ou fechar a barra restaura a virtualização. Ainda falta uma história própria para o hook. Use esses dois fluxos no Electron.
 
-Durante a edição, prefira tipos, lint e o caso afetado. Ao concluir, confira
-o resultado renderizado. Na integração use a [revisão de interface](#verificação-na-integração).
-Para a release, percorra os fluxos críticos no Electron e as paletas com
-a [revisão completa](../.agents/skills/ui-review/SKILL.md).
+Durante a edição, confira tipos, lint e o estado alterado. Na
+[integração](#verificação-na-integração), confira o resultado renderizado.
+Se um problema voltar, investigue a causa compartilhada e atualize o
+contrato, o exemplo ou o [roteiro de revisão](revisao-ui.md).
+Inclua os passos para reproduzir a falha e um caso válido para comparação.
 
-Quando um desvio voltar, investigue a causa compartilhada. Melhore a API,
-o exemplo ou o roteiro de revisão. Para falha objetiva recorrente ou de alto
-impacto, considere um teste dirigido. Antes de incluir uma regra no caminho
-rápido, teste usos válidos, inválidos e especializados. Compare a primeira
-execução e repetições com e sem a regra na mesma máquina. A meta local é
-até cinco segundos adicionais no conjunto das verificações rápidas. Se
-exceder, simplifique, reduza o alcance ou separe o trabalho na integração.
+Antes de incluir uma regra de lint, confira usos válidos, inválidos e
+especializados. Compare a primeira execução e as repetições com e sem
+a regra na mesma máquina. A meta local é até cinco segundos adicionais
+no conjunto das verificações rápidas.

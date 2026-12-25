@@ -132,11 +132,23 @@ para atualizar os perfis publicados.
    uma encerrada. Se o serviço anterior ainda estiver ativo, confira também
    a troca de serviço.
 
-O CI compara o esquema materializado de um perfil novo com
-`apps/service/test/fixtures/schema-vN.sql`. O teste preserva os snapshots
-anteriores e compara-os à revisão de base do CI. Ao acrescentar um módulo que
-cria tabelas, índices ou gatilhos, atualize também a preparação do perfil e
-o inventário em `apps/service/test/schema-scenarios.ts`.
+O comando `npm run test:schema` compara o esquema de um perfil novo com
+`apps/service/test/fixtures/schema-vN.sql` e confere se os snapshots
+anteriores foram preservados. Se um novo módulo criar tabelas, índices ou
+gatilhos, atualize a preparação do perfil e o inventário em
+[cenários de schema](../apps/service/test/schema-scenarios.ts).
+
+Na [distribuição](validacao.md#distribuição-pelo-github-actions), o
+[seletor de base](../scripts/schema-base.mjs) usa a revisão anterior
+do push quando disponível. Para uma tag nova ou execução manual, procura
+a tag de versão mais próxima na linha do primeiro pai a partir de `HEAD^`.
+Se não encontrar uma tag, usa `HEAD^`. O build falha se não conseguir
+resolver a revisão escolhida.
+
+Localmente, o [teste de schema](../apps/service/test/schema.ts) usa
+`origin/main` por padrão. Defina `MIRAI_SCHEMA_BASE` para comparar com
+outra revisão anterior à mudança. Execute o teste antes de enviar a tag,
+pois a distribuição é a etapa que aciona o build no GitHub.
 
 Para registrar uma nova versão depois de implementar e testar a migração,
 gere o snapshot pelo código de inicialização e confira o diff:
@@ -148,9 +160,7 @@ npm run test:schema
 ```
 
 O primeiro comando compila o teste e verifica a referência existente. Em uma
-nova versão, pode falhar até a referência ser gerada. Para comparar uma branch
-local com outra base, defina `MIRAI_SCHEMA_BASE` com a revisão anterior à
-mudança.
+nova versão, pode falhar até a referência ser gerada.
 
 Execute a regressão do serviço na raiz do repositório.
 

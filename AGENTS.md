@@ -16,7 +16,7 @@ Antes de alterar o renderer ou uma interação do Electron, consulte o
 existente e importe os controles pela [API pública](apps/ui/src/ui/index.ts).
 Preserve densidade, tokens semânticos, teclado e foco.
 
-Use a [skill ui-review](.agents/skills/ui-review/SKILL.md) no menor alcance
+Use a [skill mirai-ui-review](.agents/skills/mirai-ui-review/SKILL.md) no menor alcance
 que cubra a mudança. Para um ajuste local, confira o estado renderizado e
 uma interação vizinha. Para uma mudança compartilhada, compare consumidores
 em regiões distintas e inclua alto contraste. Atualize contrato, história e

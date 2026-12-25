@@ -4,7 +4,7 @@ A memória é um resumo das conversas de uma atividade. Você autoriza a leitura
 
 ## Arquivar e gerar
 
-1. No painel de arquivamento, confira **Excluir após (dias)**. O padrão inicial é 15 dias.
+1. No painel de arquivamento, confira **Excluir após (dias)**. O padrão inicial é 15 dias. Você pode alterá-lo em **Prazo padrão de exclusão**.
 2. Escolha **Autorizar e gerar memória**. Essa ação autoriza o envio dos registros das conversas da atividade ao Claude, inclusive das conversas anteriores a um reset. **Arquivar sem memória** dispensa a geração e arquiva a atividade.
 3. Se o Mirai encontrar pendências, confira a lista e escolha **Confirmar arquivamento** ou **Cancelar**. Podem aparecer arquivos abertos, rascunhos, alterações locais, branches com commits não integrados e terminais em execução.
 4. Ao arquivar, o serviço desconecta os chats e encerra os terminais da atividade. A atividade já está arquivada enquanto o painel mostra **Gerando rascunho…**.
@@ -21,7 +21,7 @@ O serviço envia essa seleção como texto a uma conversa separada do Claude, ab
 | --- | --- |
 | **Rascunho da memória** | Edite o texto e escolha **Aprovar memória** para salvar a versão revisada. O texto precisa ter conteúdo. |
 | **Descartar rascunho** | Dispense o resumo. A atividade fica arquivada sem memória. |
-| Erro de geração | Escolha **Autorizar e gerar memória** para tentar outra vez ou **Arquivar sem memória** para dispensar. A atividade continua arquivada. |
+| Erro de geração | Com a atividade já arquivada, escolha **Tentar novamente** para autorizar uma nova geração ou **Manter sem memória** para dispensar. A atividade continua arquivada. |
 
 A geração tem limite de três minutos. Se o serviço reiniciar durante uma geração, ele marca a tentativa como interrompida. A próxima tentativa exige nova autorização. [Painel de revisão](../apps/ui/src/lifecycle/ArchivePanel.tsx) · [Recuperação no serviço](../apps/service/src/server.ts)
 

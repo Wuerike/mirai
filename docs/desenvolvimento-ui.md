@@ -28,19 +28,11 @@ e das histórias da família. Compare o [renderer](../apps/ui/src/main.tsx) com 
 
 ## Como verificar
 
-Execute os comandos na raiz. Confira a versão do Node e os scripts em
-[package.json](../package.json). Use `npm ci` em checkout novo.
-
-- Na edição, exercite o estado afetado. Abra `npm run storybook` para comparar
-  variantes na porta 6006. Confira português e inglês ao mudar texto ou largura.
-- Ao concluir, use a [skill ui-review](../.agents/skills/ui-review/SKILL.md).
-  Prefira `quick` para o ajuste local, `feature` para o fluxo e `component`
-  para a API compartilhada. Para mudanças compartilhadas, compare pelo menos
-  dois consumidores em regiões e densidades diferentes e inclua alto contraste.
-  Se houver menos usos, examine os disponíveis e registre a limitação.
-- Na integração, siga a [verificação](design-system.md#verificação-na-integração).
-  Use `npm run review:ui` após o build para abrir o Electron com perfil
-  temporário e serviços simulados. Evite perfis pessoais e dados externos.
+Siga a [revisão manual](validacao.md#revisão-manual-da-interface) e os
+[critérios de integração](design-system.md#verificação-na-integração).
+Para um ajuste local, confira o estado alterado e uma interação vizinha.
+Para uma mudança compartilhada, compare consumidores em regiões distintas
+e inclua alto contraste. Registre qualquer limite da amostra.
 
 ## Como manter
 

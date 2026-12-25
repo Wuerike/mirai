@@ -5,4 +5,4 @@ dist/
 .agents/*
 !.agents/skills/
 .agents/skills/*
-!.agents/skills/ui-review/
+!.agents/skills/mirai-ui-review/
