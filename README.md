@@ -20,7 +20,6 @@ Each activity keeps its conversations, files, and terminals together and
 remembers its open tabs when you return.
 
 When you archive an activity, you can save a summary of its conversations.
-See the [guide to reviewing and approving an activity memory](docs/memoria-no-arquivamento.md).
 
 ## Supported agents
 

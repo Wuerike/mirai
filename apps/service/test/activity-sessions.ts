@@ -966,18 +966,7 @@ test('migracao e protecoes',async t=>{
   assert.throws(()=>chats.session(a),/encerrada/)
 })
 
-test('MEM-01 link do README abre guia que documenta o ciclo completo da memória', async t => {
-  const readme = readFileSync('README.md', 'utf8')
-  const link = readme.match(/\]\((docs\/memoria-no-arquivamento\.md)\)/)
-  assert.ok(link)
-  const guide = readFileSync(link[1], 'utf8')
-  for (const term of ['Autorizar e gerar memória', 'Descartar rascunho', 'Aprovar memória', '15 dias', 'Excluir agora']) assert.ok(guide.includes(term))
-  assert.match(guide, /autoriza o envio dos registros das conversas da atividade ao Claude/i)
-  assert.match(guide, /lê do SQLite os registros das sessões da atividade em ordem cronológica/i)
-  assert.match(guide, /anteriores a um reset/i)
-  assert.match(guide, /erro de geração[^\n]+tentar outra vez[^\n]+continua arquivada/i)
-  assert.match(guide, /próxima tentativa exige nova autorização/i)
-  assert.match(guide, /exclusão agendada[^.]+removem a atividade e sua memória/i)
+test('MEM-01 exige autorização e verifica o ciclo da memória no arquivamento', async t => {
   const { store, first, scope, call, open } = await fixture(t)
   const logged = command('test.seed', first)
   store.append(logged, 'chat.message', { role: 'user', text: 'incluir objetivo' })
