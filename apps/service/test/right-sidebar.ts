@@ -1422,3 +1422,4 @@ test('ordens de sessões e terminais são independentes por atividade e sobreviv
 import './baseT2'
 import './baseT3'
 import './baseT4'
+import './baseT6'
