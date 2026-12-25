@@ -178,7 +178,7 @@ export function Atividades(){
                 }}>
                 <Icon name={visible?'folderOpen':'folder'}/><span className="nav-activity-title">{names[id]}</span>
               </button>
-              <div className="nav-activity-tools">
+              <div className="nav-activity-tools" data-density="compact">
                 <IconButton icon="settings" data-activity-manage label={t('manageNamedActivity',names[id])} title={t('manageActivity')}
                   aria-current={active&&page==='manage'?'page':undefined} onClick={()=>{select(id);setPage('manage');if(!active)expand(true)}}/>
               </div>

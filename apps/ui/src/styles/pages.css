@@ -112,12 +112,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
 }
 .diff-bar h2 span { direction: ltr; unicode-bidi: isolate; }
-.diff-bar .file-views button { gap: 5px; }
-.diff-bar .file-views .icon { width: 14px; height: 14px; }
-@container diff (max-width: 440px) {
-  .diff-bar .file-views button { padding: 0 6px; }
-  .diff-bar .file-views button span { display: none; }
-}
 .diff-body { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .file-diff-editor { flex: 1; min-height: 0; overflow: hidden; }
 .diff-view > p, .diff-body p { padding: 6px 16px; color: var(--muted); font-size: var(--fs-xs); }
@@ -133,9 +127,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .diff-body .patch-file { padding: 4px 12px; background: var(--raised); color: var(--text-soft); font: 500 var(--fs-xs)/18px var(--sans); white-space: pre; }
 .diff-body .patch-layout.wrapped .patch-file { white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-body .patch-pane, .diff-body .patch-layout.wrapped.split :is(.patch-line,.patch-meta,.patch-gap) { font-size: var(--fs-sm); }
-.diff-modes { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); }
-.diff-modes button { border: 0; padding: 3px 9px; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
-.diff-modes button[aria-pressed=true] { background: var(--selected); color: var(--text); }
 .patch-layout { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; overflow: hidden; background: var(--code); border: 1px solid var(--line); border-radius: var(--r-md); }
 .patch-layout.split { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .patch-layout .patch-column { display: flex; flex-direction: column; min-width: 0; gap: 0; }
@@ -308,7 +299,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .settings-group-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .settings-group-heading h3 { font-size:var(--fs-md); font-weight:600; color:var(--text); margin:0; }
 .settings-card { border:1px solid var(--line); border-radius:var(--r-lg); background:color-mix(in srgb,var(--raised) 52%,var(--canvas)); min-width:0; }
-.settings-card > .settings-row { border:0; border-bottom:1px solid var(--line); padding:var(--space-6); grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--space-4) var(--space-7); }
+.settings-card > .settings-row { border:0; border-bottom:1px solid var(--line); padding:var(--settings-row-inset); grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--space-4) var(--space-7); }
 .settings-card > .settings-row:last-child { border-bottom:0; }
 .settings-row-copy { display:grid; gap:5px; min-width:0; }
 .settings-row-copy :is(label,strong) { font-size:var(--fs-sm); font-weight:600; }
@@ -528,7 +519,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   .session-picker .picker-filters .default-model-heading:not(:has(button)) { display:none; }
   .session-picker .picker-filters .picker-narrow-agents { display:flex; flex:1; min-width:0; justify-content:space-between; }
 }
-.session-models { min-width:0; padding:var(--space-6); border-bottom:1px solid var(--line); }
+.session-models { min-width:0; padding:var(--settings-row-inset); border-bottom:1px solid var(--line); }
 .session-models:last-child { border-bottom:0; }
 .session-models .session-picker { height:clamp(345px,42dvh,390px); }
 .default-model-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }

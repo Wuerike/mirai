@@ -58,7 +58,7 @@ export function UserMessage({ event, handoff, target }: {
     {event.payload.pending === true && <small role="status">{t('sendingMessage')}</small>}
     {typeof event.payload.failed === 'string' && <small role="alert">{t('sendFailedPrefix')} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
     {folded && <Button size="xs" variant="ghost" data-unfold onClick={() => setFolded(false)}>{t('showEntireMessage')}</Button>}
-    <div className="user-actions">
+    <div className="user-actions" data-density="compact">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}
       <IconButton icon={copied ? 'check' : 'copy'} label={t('copyMessage')} title={copied ? t('copied') : t('copy')} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}/>
     </div>

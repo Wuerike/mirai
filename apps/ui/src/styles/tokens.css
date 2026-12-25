@@ -14,9 +14,17 @@
   --space-7: 24px;
   --space-8: 32px;
   --space-9: 48px;
+  --file-code-icon: #9fc7f8;
   --control-height: var(--h-md);
   --control-icon: 16px;
   --control-gap: var(--space-4);
+  --subscription-gap: var(--space-5);
+  --subscription-inset: var(--space-5);
+  --settings-row-inset: var(--space-6);
+  --menu-inset: var(--space-2);
+  --menu-item-gap: var(--space-4);
+  --menu-item-padding: 5px var(--space-4);
+  --button-content-gap: var(--space-3);
   --group-padding: var(--space-5);
 
   /* Navigation recedes behind the workspace and its controls. */
@@ -127,6 +135,7 @@
   color-scheme: light;
   --provider-claude: #84370e;
   --provider-opencode: #14558d;
+  --file-code-icon: #14558d;
   --provider-copilot: #593b90;
   --canvas:#fbfcfd; --rail:#d7e4e7; --side:#ebf1f3; --code:#f1f6f7; --field:#fff;
   --raised:#f5f8fa; --hover:#e1eaee; --line:#c2d1d6; --field-line:#72868d; --line-strong:#71878e;

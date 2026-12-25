@@ -1,4 +1,4 @@
-import { AnchoredPanel, Textarea, Input, Button, IconButton, MenuButton, MenuOption } from '../ui'
+import { SegmentedControl, AnchoredPanel, Textarea, Input, Button, IconButton, MenuButton, MenuOption } from '../ui'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { command, isEffortLevel, isRecord, type CodexMcpServer, type CodexPanel, type CodexSkill, type Data,
   type SubscriptionUsage, type TextKey } from '@mirai/contracts'
@@ -244,9 +244,11 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
             <Button disabled={working} onClick={() => void act('mcp.login')}>{t('codexMcpLogin')}</Button>}
           {link && link.key===selectedKey && !login && <a href={link.url} target="_blank" rel="noreferrer">{t('codexMcpOpenLogin')}</a>}
         </div>
-        <fieldset className="codex-tabs" aria-label={t('codexMcpConfig')}>
-          {(Object.keys(tabs) as McpTab[]).map(item => <Button key={item} aria-pressed={tab===item} onClick={() => {setTab(item);setResult(undefined)}}>{t(tabs[item])}</Button>)}
-        </fieldset>
+        <div className="codex-tabs">
+          <SegmentedControl wrap label={t('codexMcpConfig')} value={tab}
+            options={(Object.keys(tabs) as McpTab[]).map(value=>({value,label:t(tabs[value])}))}
+            onChange={item=>{setTab(item);setResult(undefined)}}/>
+        </div>
         {tab==='config' ? <>
           <dl className="codex-facts">
             <dt>{t('codexMcpOrigin')}</dt><dd>{server.plugin || (server.editable?t('codexMcpProfile'):t('codexMcpManaged'))}</dd>

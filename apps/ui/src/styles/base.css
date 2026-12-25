@@ -36,27 +36,31 @@ summary { cursor: pointer; }
 .ghost-button:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .icon-button { padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .icon-button:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
 
 .link-button { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-ink); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .link-button:not(:disabled):hover { background: none; color: var(--accent-hover); }
 
-:where([data-density=compact], .tool-actions, .tree-head-tools, .explorer-notice, .changes, .pr-head, .check-row, .diff-bar, .code-controls, .content-find, .nav-activity-tools, .session-row-tools, .session-rename, .queue, .user-actions, [data-size=xs]) {
+:where([data-density=compact], [data-size=xs]) {
   --control-height: var(--h-xs); --control-icon: 14px; --control-gap: var(--space-2); --group-padding: var(--space-3);
 }
-:where([data-density=header]) { --group-padding: var(--space-3); }
-:where(.explorer-heading, [data-density=header], [data-size=sm]) { --control-height: var(--h-sm); --control-icon: 16px; }
+:where([data-density=header], [data-size=sm]) { --control-gap: var(--space-3); --group-padding: var(--space-3); --control-height: var(--h-sm); --control-icon: 16px; }
 :where([data-density=standard], [data-size=md]) { --control-height: var(--h-md); --control-icon: 16px; --control-gap: var(--space-4); --group-padding: var(--space-5); }
 :where([data-density=comfortable], [data-size=lg]) { --control-height: var(--h-lg); --control-icon: 18px; --control-gap: var(--space-5); --group-padding: var(--space-6); }
 .action-toolbar { margin: 0; padding: 0; border: 0; min-inline-size: 0; flex: none; display: flex; align-items: center; gap: var(--control-gap); }
-.action-toolbar[data-wrap] { flex-wrap: wrap; }
+.action-toolbar[data-wrap], .segmented[data-wrap] { flex-wrap: wrap; }
 .segmented { display: flex; min-inline-size: 0; gap: var(--space-1); margin: 0; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); }
+.segmented[data-fit] { flex:none; }
+.segmented[data-fit] > button { flex:none; font-size:var(--fs-2xs); }
+@container diff (max-width:440px) {
+  .segmented[data-fit] > button:has(> .icon) > span { display:none; }
+}
 .segmented > button { flex: 1 1 auto; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
 .segmented > button:enabled:not([aria-pressed=true]):hover { background: var(--hover); color: var(--text); }
 .segmented > button[aria-pressed=true] { background: var(--selected); color: var(--text); border-color: var(--navigation); }
 :where([data-action=text]:not(.link-button)) {
   min-height: var(--control-height); padding: var(--space-1) var(--group-padding);
-  gap: var(--space-3); max-width: 100%; overflow-wrap: anywhere;
+  gap: var(--button-content-gap); max-width: 100%; overflow-wrap: anywhere;
 }
 .icon-button { flex: none; width: var(--control-height); height: var(--control-height); min-height: var(--control-height); }
 :is([data-action],.icon-button) > .icon { width: var(--control-icon); height: var(--control-icon); }
@@ -145,7 +149,7 @@ kbd {
 .menu-trigger { anchor-name: var(--menu-anchor); }
 .menu {
   position: fixed; position-anchor: var(--menu-anchor); position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto; margin: 0; min-width: min(13rem, calc(100vw - 16px)); max-width: min(22rem, calc(100vw - 16px)); max-height: min(20rem, calc(100dvh - 16px)); overflow: auto; padding: var(--space-2);
+  inset: auto; margin: 0; min-width: min(13rem, calc(100vw - 16px)); max-width: min(22rem, calc(100vw - 16px)); max-height: min(20rem, calc(100dvh - 16px)); overflow: auto; padding: var(--menu-inset);
   border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); overscroll-behavior: contain;
 }
@@ -168,7 +172,7 @@ kbd {
 .menu.below { top: anchor(bottom); left: anchor(left); margin-top: 4px; }
 .menu.above { bottom: anchor(top); left: anchor(left); margin-bottom: 6px; }
 :is(.menu, .composer-menu, .menu-group) > button {
-  display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: var(--h-md); padding: 5px 8px;
+  display: flex; justify-content: space-between; gap: var(--menu-item-gap); width: 100%; min-height: var(--h-md); padding: var(--menu-item-padding);
   border: 0; border-radius: var(--r-md); background: transparent; text-align: left;
 }
 :is(.menu, .composer-menu, .menu-group) > button:not(:disabled):hover, .composer-menu > button[aria-selected=true] { background: var(--hover); }
@@ -177,7 +181,7 @@ kbd {
 :is(.menu, .composer-menu) strong { font-size: var(--fs-sm); font-weight: 500; }
 :is(.menu, .composer-menu) small { color: var(--faint); font-size: var(--fs-xs); }
 :is(.menu, .composer-menu, .menu-group) > button > .icon { width: 15px; height: 15px; color: var(--accent); }
-.menu-note { padding: 6px 8px; color: var(--faint); font-size: var(--fs-xs); }
+.menu-note, .composer-menu-note { padding: var(--space-3) var(--space-4); color: var(--faint); font-size: var(--fs-xs); }
 .menu-note[role=alert] { color: var(--danger); }
 .new-tab-menu > button { justify-content: flex-start; }
 .new-tab-menu > button > .icon { color: var(--muted); }
@@ -246,13 +250,13 @@ kbd {
 
 /* Simple choices, search results, suggestions and action menus share surface and row metrics. */
 :is(.menu, .composer-menu, .md-slash):not(.model-catalog-menu, .context-menu) {
-  padding: 4px; border: 1px solid var(--line); border-radius: 10px;
+  padding: var(--menu-inset); border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop);
   max-height: min(320px, 100vh - 16px); overscroll-behavior: contain;
 }
 :is(.menu, .composer-menu, .md-slash, .menu-group):not(.model-catalog-menu, :where(.context-menu) .menu-group) > button,
-.choice-options button {
-  min-height: var(--h-md); border-radius: var(--r-md); padding: 5px var(--space-4); gap: var(--space-4);
+.choice-options button, select option {
+  min-height: var(--h-md); border-radius: var(--r-md); padding: var(--menu-item-padding); gap: var(--menu-item-gap);
   font-size: var(--fs-sm); font-weight: 500; white-space: normal; overflow-wrap: anywhere;
 }
 .menu[role=listbox] > button[aria-selected=true], .choice-options button[aria-selected=true] {
@@ -270,7 +274,7 @@ kbd {
 .menu[role=listbox] > button[aria-selected=true] > span + .icon:last-child { color: var(--navigation); }
 .choice { min-width: 0; max-width: 100%; }
 .choice-trigger, select {
-  min-height: 36px; padding-inline: 10px; border-radius: 6px; border: 1px solid var(--field-line);
+  min-height: var(--h-lg); padding-inline: 10px; border-radius: var(--r-md); border: 1px solid var(--field-line);
   background-color: var(--field); color: var(--text); font-size: var(--fs-md);
 }
 .choice-trigger { width: 100%; justify-content: space-between; min-width: 0; }
@@ -293,12 +297,11 @@ kbd {
 @supports (appearance: base-select) {
   select, select::picker(select) { appearance: base-select; }
   select::picker(select) {
-    margin-block: 4px; padding: 4px; background: var(--raised); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop);
+    margin-block: var(--space-2); padding: var(--menu-inset); background: var(--raised); color: var(--text);
+    border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
     max-height: min(320px, 100vh - 16px); max-width: calc(100vw - 16px);
   }
   select:open::picker-icon { transform: rotate(180deg); }
-  select option { min-height: 32px; padding: 5px 8px; border-radius: 6px; font-size: var(--fs-sm); font-weight: 500; }
   select option:checked { background: var(--selected); color: var(--text); }
   select option::checkmark { order: 1; margin-left: auto; color: var(--navigation); }
   select option:enabled:hover { background: var(--hover); }

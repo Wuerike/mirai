@@ -52,6 +52,27 @@ e de seleção, o envio e a interrupção do compositor mantêm controles própr
 por causa da semântica, eventos ou conteúdo interno. Reavalie ao mudar
 essas interações. Preserve os eventos da janela e os atalhos dos editores.
 
+### Densidade e seletores de valor
+
+Declare a densidade no grupo que reúne os controles. A biblioteca aplica
+as medidas de cada densidade sem depender das classes das telas. No cabeçalho
+de abas, o menu usa 28 px e a ação de fechar usa 24 px com a marca de edição.
+O intervalo entre ações vem de `--control-gap`. Para o espaço interno entre
+ícone e texto use `--button-content-gap`. Nos menus, `--menu-inset` define o
+recuo do painel, `--menu-item-padding` o preenchimento de cada opção e
+`--menu-item-gap` a separação entre seus elementos. Esses papéis são iguais
+nas seis paletas.
+
+Use `SegmentedControl` para escolher um valor entre opções visíveis, como
+no uso da assinatura e no painel MCP. O grupo recebe `label`, `value`,
+`options` e `onChange`. Cada opção oferece um nome visível, valor, dica
+opcional (`title`), ícone opcional e estado `disabled`. Tab percorre os
+botões disponíveis. Enter ou Espaço escolhe o valor indicado por
+`aria-pressed`. Use `wrap` para permitir mais de uma linha e `fit` nas
+barras de arquivos e diff. No contêiner `diff` de até 440 px, a opção
+com ícone mantém o nome acessível e a dica ao ocultar o texto.
+Confira a história **Segmentos** nas duas larguras.
+
 ## Comportamento das composições
 
 - Na [barra de título](../../apps/ui/src/WindowTitleBar.tsx), a marca é uma

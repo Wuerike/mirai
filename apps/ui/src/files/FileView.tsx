@@ -1,4 +1,4 @@
-import { MenuItem, Button, ContextMenu } from '../ui'
+import { MenuItem, Button, ContextMenu, SegmentedControl } from '../ui'
 import type { Session } from '../navigation'
 import { markdownSnippet, type Snippet } from './snippets'
 import { shortcut } from '../settings/keyboard'
@@ -143,9 +143,8 @@ export function FileView({file,editorRef,saveRef,destinations:getDestinations,on
       <nav className="file-crumbs" aria-label={t('filePath')} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
-      {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">{t('viewMode')}</legend>
-        {views.map(item=><Button key={item} aria-pressed={item===mode} title={t('viewSwitchShortcutHint', viewName(item),shortcut("file.mode","Mod+Shift+V"))} onClick={()=>show(item)}>{viewName(item)}</Button>)}
-      </fieldset>}
+      {views.length>1 && <SegmentedControl fit label={t('viewMode')} value={mode} onChange={show}
+        options={views.map(item=>({value:item,label:viewName(item),title:t('viewSwitchShortcutHint',viewName(item),shortcut('file.mode','Mod+Shift+V'))}))}/>}
     </div>
     <div className="file-body">
       {unsupported ? <div className="file-no-preview">

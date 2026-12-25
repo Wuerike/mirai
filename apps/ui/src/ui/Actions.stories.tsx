@@ -26,15 +26,21 @@ export function Comentarios(){
 }
 
 export function Segmentos(){
+  const [layout,setLayout]=useState<'unified'|'split'>('unified')
   const [view,setView]=useState<'rows'|'schema'>('rows')
   const [available,setAvailable]=useState(false)
   const en=locale()==='en'
-  return <Toolbar wrap label={en?'Query':'Consulta'}>
+  return <div className="stack" style={{container:'diff / inline-size'}}>
+    <SegmentedControl fit label={t('diffLayout')} value={layout} onChange={setLayout} options={[
+      {value:'unified',label:t('unified'),icon:'unified'},{value:'split',label:t('sideBySide'),icon:'split'},
+    ]}/>
+    <Toolbar wrap label={en?'Query':'Consulta'}>
     <Button variant="primary" onClick={()=>setAvailable(true)}>{t('runQueryAction')}</Button>
-    <SegmentedControl label={t('show')} value={view} onChange={setView} options={[
+    <SegmentedControl wrap label={t('show')} value={view} onChange={setView} options={[
       {value:'rows',label:t('result')},{value:'schema',label:t('schema'),disabled:!available},
     ]}/>
-  </Toolbar>
+    </Toolbar>
+  </div>
 }
 
 export function Variantes(){

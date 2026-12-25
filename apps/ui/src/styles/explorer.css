@@ -44,7 +44,6 @@
 .explorer-note { padding: 6px 12px; color: var(--muted); }
 .explorer-error { padding: 6px 12px; color: var(--danger); overflow-wrap: anywhere; }
 .explorer-empty { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; color: var(--muted); text-wrap: pretty; }
-.explorer-empty button { min-height: var(--h-sm); padding: 3px 10px; font-size: var(--fs-xs); }
 .explorer-count { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
 /* One scroll area for every root, so the roots read as one tree */
@@ -123,7 +122,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-row.cut { opacity: .5; }
 .tree-row > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
 .tree-row[aria-expanded] > .icon { color: color-mix(in oklch, var(--accent) 55%, var(--faint)); }
-:is(.tree-row, .change-file).kind-code > .icon { color: oklch(0.76 0.08 245); }
+:is(.tree-row, .change-file).kind-code > .icon { color: var(--file-code-icon); }
 :is(.tree-row, .change-file).kind-text > .icon { color: var(--muted); }
 :is(.tree-row, .change-file).kind-data > .icon { color: var(--syntax-number); }
 :is(.tree-row, .change-file).kind-image > .icon { color: var(--syntax-keyword); }
@@ -168,15 +167,13 @@ code.tree-head-detail { font-family: var(--mono); }
 .changes-sync > .icon { width: 14px; height: 14px; color: var(--faint); }
 .changes-upstream { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .changes-counts { flex: none; font-variant-numeric: tabular-nums; }
-.changes-sync-actions { display: flex; align-items: center; margin-left: auto; gap: 2px; }
+.changes-sync-actions { display: flex; align-items: center; margin-left: auto; gap: var(--control-gap); }
 .changes-sync-actions .icon-button[aria-current] { background: var(--selected); color: var(--navigation); }
 .changes-commit { display: grid; gap: 5px; margin: 0 10px 8px; }
 .changes-commit textarea {
   field-sizing: content; min-height: 30px; max-height: 10em; padding: 5px 8px; font-size: var(--fs-sm); line-height: 18px;
   border-radius: var(--r-sm); resize: vertical;
 }
-.changes-commit button { gap: 5px; min-height: var(--control-height); padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
-.changes-commit .icon { width: var(--control-icon); height: var(--control-icon); }
 .change-group-head { position: relative; display: flex; align-items: center; padding-right: 9px; }
 .change-group-head .icon-button { position: absolute; right: 31px; }
 .change-group-toggle {
@@ -217,7 +214,6 @@ code.tree-head-detail { font-family: var(--mono); }
 .pr-number { color: var(--text); font: 600 var(--fs-sm) var(--mono); text-decoration: none; }
 .pr-number:hover { color: var(--accent-ink); }
 .pr-head .icon-button { margin-left: auto; }
-.pr-head .icon { width: 14px; height: 14px; }
 .pr-state { padding: 1px 8px; border: 1px solid var(--accent-line); border-radius: var(--r-pill); color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .pr-state.draft, .pr-state.closed { border-color: var(--line); color: var(--muted); }
 .pr-state.merged { border-color: color-mix(in oklch, var(--syntax-keyword) 45%, transparent); color: var(--syntax-keyword); }

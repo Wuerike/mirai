@@ -81,7 +81,7 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
     </span>
     </li>
   }
-  return <section className="queue" aria-label={t('queue')}>
+  return <section className="queue" data-density="compact" aria-label={t('queue')}>
     <header className="queue-head">
       <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
         {items.length} {t('inQueue')}<Icon name="chevron"/></button>

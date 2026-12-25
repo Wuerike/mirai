@@ -48,7 +48,7 @@ export function Changes({ target, project, entry, archived, open, active, onStat
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
   const writable = !archived
   const remote = status.upstream || (status.branch ? t('noRemoteBranch') : t('detachedHead'))
-  return <div className="changes">
+  return <div className="changes" data-density="compact">
     <div className="changes-sync">
       <Icon name="branch"/>
       <span className="changes-upstream" title={remote}>{remote}</span>
@@ -74,7 +74,7 @@ export function Changes({ target, project, entry, archived, open, active, onStat
       <Button variant="primary" type="submit" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</Button>
     </form>}
     {error && <p className="explorer-error" role="alert">{error}</p>}
-    {empty && <div className="explorer-empty"><p><strong>{t('noChanges')}</strong></p>
+    {empty && <div className="explorer-empty" data-density="header"><p><strong>{t('noChanges')}</strong></p>
       <p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p></div>}
     <ChangeGroup title={t('conflicts')} changes={status.conflicts} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
       each={writable ? [{label:t('addToIndex'),icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>

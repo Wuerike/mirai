@@ -38,17 +38,17 @@ export function Checks({ info, refresh,project }: { project:()=>void; info?: Pul
   if(info.error){
     const remote=info.reason==='githubOriginMissing'||info.reason==='theOriginRemoteIsNotOnGithub'
     const setup=info.reason==='githubSignIn'||info.reason==='installTheGithubCliGhToSeePull'
-    return <div className="explorer-empty"><p role="alert">{info.error}</p>
+    return <div className="explorer-empty" data-density="header"><p role="alert">{info.error}</p>
       {remote?<Button onClick={project}>{t('viewProjectSetup')}</Button>:
         !setup&&<Button onClick={refresh}><Icon name="refresh"/>{t('retryQuery')}</Button>}
     </div>
   }
-  if (!info.pr) return <div className="explorer-empty"><p>{info.branch ? t('noPullRequestForBranch', info.branch) : t('theCheckoutIsNotOnABranch')}</p></div>
+  if (!info.pr) return <div className="explorer-empty" data-density="header"><p>{info.branch ? t('noPullRequestForBranch', info.branch) : t('theCheckoutIsNotOnABranch')}</p></div>
   const { pr } = info, checks = sortChecks(info.checks ?? []), comments = info.comments ?? []
   const people = comments.filter(c => !c.bot).length, bots = comments.length - people
   const shown = comments.filter(c => filter === 'all' || (filter === 'bots') === c.bot)
   return <div className="checks">
-    <header className="pr-head">
+    <header className="pr-head" data-density="compact">
       <a href={pr.url} target="_blank" rel="noreferrer" className="pr-number">#{pr.number}</a>
       <span className={`pr-state ${pr.state.toLowerCase()}${pr.draft ? ' draft' : ''}`}>{prStateLabel(pr)}</span>
       <a href={pr.url} target="_blank" rel="noreferrer" className="icon-button" aria-label={t('openPullRequestOnGitHub')} title={t('openOnGithub')}><Icon name="external"/></a>
@@ -60,7 +60,7 @@ export function Checks({ info, refresh,project }: { project:()=>void; info?: Pul
       <ul>{checks.map(check => {
         const state = checkState(check)
         const took = check.startedAt && check.completedAt ? duration(check.completedAt - check.startedAt) : undefined
-        return <li key={`${check.name}-${check.url}`} className={`check-row state-${state}`}>
+        return <li key={`${check.name}-${check.url}`} data-density="compact" className={`check-row state-${state}`}>
           <span className="check-icon" title={stateNames[state]}><Icon name={stateIcons[state]}/><span className="sr-only">{stateNames[state]}</span></span>
           <span className="tree-name">{check.name}</span>
           {took && <span className="tree-dir">{took}</span>}

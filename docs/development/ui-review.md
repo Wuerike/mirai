@@ -41,6 +41,13 @@ Nos ajustes, restaure agente, modelo e esforço.
 Confira a persistência dos padrões ao reabrir e o descarte de uma escolha
 pendente no compositor com Escape.
 
+Na história **Segmentos**, alterne a visualização com teclado, confira o
+nome acessível quando o texto estiver oculto e teste o bloqueio antes de
+executar a consulta. Compare a troca de modo no editor, no diff, no uso da
+assinatura e em MCP. Em **Trabalho**, meça o fechamento de aba com e sem
+edição e os gatilhos dos menus. Em **Menus**, varie apenas o recuo do
+painel e confirme que a altura das opções permanece estável.
+
 ## Escolha do alcance
 
 Reconstrua a tarefa e o resultado esperado a partir do pedido, das decisões

@@ -9,7 +9,7 @@ export function InlineName({name,label,disabled,rename,finish,errorHost}:{name:s
   const {busy,error,setError,run}=useAction()
   const input=useRef<HTMLInputElement>(null)
   useLayoutEffect(()=>{input.current?.focus();input.current?.select()},[])
-  return <form className="session-rename" onSubmit={async event=>{
+  return <form className="session-rename" data-density="compact" onSubmit={async event=>{
     event.preventDefault()
     if(busy||disabled||!draft.trim())return
     if(await run(async()=>{await rename(draft.trim());return true}))finish()
@@ -43,7 +43,7 @@ export function ActivityItemRow({kind,name,disabled,children,rename,end}:Props) 
   }
   const kindName=kind==='terminal' ? kind : t('sessionNoun')
   return <div className="session-row" ref={row}>{editing&&rename ? <InlineName name={name} label={kind==='terminal'?t('terminalName'):t('sessionName')}
-    disabled={disabled} rename={rename} finish={finish}/> : <>{children}{(rename || end) && <div className="session-row-tools">
+    disabled={disabled} rename={rename} finish={finish}/> : <>{children}{(rename || end) && <div className="session-row-tools" data-density="compact">
       {rename && <IconButton icon="edit" data-rename-item disabled={busy || disabled} onClick={start} label={t('renameItemOfType', kindName, name)} title={t('renameNamedItem', kindName)}/>}
       {end && <IconButton icon="stop" data-end-session disabled={busy || disabled} onClick={()=>void run(end)} label={t('endItemOfType', kindName, name)} title={t('endNamedItem', kindName)}/>}
     </div>}</>}

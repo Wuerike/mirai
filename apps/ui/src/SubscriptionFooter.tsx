@@ -1,4 +1,4 @@
-import { AnchoredPanel, Button, IconButton, DialogFooter } from './ui'
+import { SegmentedControl, AnchoredPanel, Button, IconButton, DialogFooter } from './ui'
 import { formats } from './ui/format'
 import {locale,useLocale} from './settings/locale'
 import { t } from './settings/text'
@@ -128,7 +128,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     ...(count>1?['+'+(count-1)]:[]),...(!count?[busy?'···':empty]:[])].join(' ')
   function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
-    {environmentId&&<Button ref={trigger} aria-label={visibleLabel+' · '+t(open?'closeSubscriptionUsage':'openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
+    {environmentId&&<Button size="sm" ref={trigger} aria-label={visibleLabel+' · '+t(open?'closeSubscriptionUsage':'openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
         <Icon name={marks[r.provider]}/><span className="usage-name">{providerNames[r.provider]} </span>
@@ -148,10 +148,9 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     {environmentId&&open&&<AnchoredPanel trigger={trigger} id="subscription-usage" label={t('subscriptionUsage')} className="subscription-detail"
       onDismiss={reason=>reason==='outside'?setOpen(false):close()}>
       <header><h2>{t('subscriptionUsage')}</h2><IconButton icon="close" data-panel-focus label={t('close')} onClick={close}/></header>
-      {rows.some(row=>row.windows.length>0)&&<div className="usage-switch">
-        <Button aria-pressed={!remaining} onClick={()=>setRemaining(false)}>{t('usageUsed')}</Button>
-        <Button aria-pressed={remaining} onClick={()=>setRemaining(true)}>{t('usageRemaining')}</Button>
-      </div>}
+      {rows.some(row=>row.windows.length>0)&&<SegmentedControl label={t('subscriptionUsage')}
+        value={remaining?'remaining':'used'} onChange={value=>setRemaining(value==='remaining')}
+        options={[{value:'used',label:t('usageUsed')},{value:'remaining',label:t('usageRemaining')}]}/>}
       {rows.map(row=>details(row,remaining,now))}
       {login.map(client=><section key={client.id} data-provider={client.id} aria-label={providerNames[client.id]}>
         <h3>{providerNames[client.id]}</h3><p>{t('agentSetupLoginPending')}</p>

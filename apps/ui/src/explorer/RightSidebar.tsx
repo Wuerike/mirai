@@ -221,7 +221,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
         </>}
 
         {view.tab !== 'files' && (!projects ? <p className="explorer-note">{t('loadingProjects')}</p> : !ready.length
-          ? <div className="explorer-empty"><p>{projects.length ? t('noReadyProjects') : t('noProjectsInThisActivity')}</p>
+          ? <div className="explorer-empty" data-density="header"><p>{projects.length ? t('noReadyProjects') : t('noProjectsInThisActivity')}</p>
             {!activity.archived && !projects.length && <Button variant="link" onClick={onManage}>{t('addProject')}</Button>}</div>
           : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
@@ -235,7 +235,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
     </div>
 
     <output className="sr-only">{notice && !notice.error ? notice.text : ''}</output>
-    {notice && <p className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
+    {notice && <p data-density="compact" className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
       <span>{notice.text}</span><IconButton icon="close" label={t('closeNotice')} onClick={() => setNotice(undefined)}/></p>}
   </div>
 }
@@ -291,7 +291,7 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
       {project.state === 'Falhou' || waiting ? null : <p>{t('preparingProjectCheckout')}</p>}
       {project.error && <p role="alert">{project.error}</p>}
       {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code title={project.localCommit}>{project.localCommit.slice(0,8)}<span className="sr-only">{project.localCommit.slice(8)}</span></code></p>}
-      {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions">
+      {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions" data-density="compact">
         {waiting && <Button disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</Button>}
         <Button disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</Button>
       </div>}

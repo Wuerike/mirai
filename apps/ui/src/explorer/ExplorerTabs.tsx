@@ -22,7 +22,7 @@ export function ExplorerTabs({selected, select, changed, dot, find, collapseFold
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const [menu,setMenu] = useState<{x:number; y:number}>()
-  return <header className="explorer-heading">
+  return <header className="explorer-heading" data-density="header">
     <div role="tablist" aria-label={t('activityPanel')} className="explorer-tabs">
       {tabs.map(({id, icon}, i) => {
         const label = t(id)

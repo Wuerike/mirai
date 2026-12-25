@@ -91,7 +91,7 @@ function ContentFind({root,input,close,query,setQuery,searchReady}:{root:RefObje
     return ()=>style.remove()
   },[id])
   function move(step:number){if(matches.length)setIndex((active+step+matches.length)%matches.length)}
-  return <div className="content-find">
+  return <div className="content-find" data-density="compact">
     <Input ref={input} type="search" aria-label={t('findInContent')} placeholder={t('findInContent')} value={query}
       onChange={event=>{setQuery(event.target.value);setIndex(0)}} onKeyDown={event=>{
         if(event.key==='Enter'){event.preventDefault();move(event.shiftKey?-1:1)}

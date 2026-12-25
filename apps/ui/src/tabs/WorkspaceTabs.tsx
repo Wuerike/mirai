@@ -82,7 +82,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
   })
   // Close buttons and the inline editor share the scrolling surface but are not tabs.
   const ownedTabs=items.map(item=>item.id).filter(key=>key!==editing).map(tabButtonId).join(' ')
-  return <div ref={strip} className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
+  return <div ref={strip} className="workspace-tabs" data-density="header" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
     onPointerDownCapture={focus} onFocusCapture={focus}>
     {ownedTabs&&<div className="sr-only" role="tablist" aria-label={label} aria-owns={ownedTabs}/>}
     <div className="tab-viewport">
@@ -103,7 +103,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
               if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
               if(event.key==='Delete'){event.preventDefault();close(id)}
             }} title={tab.kind==='file'?tab.path+(modified?t('unsavedTabSuffix'):''):tab.kind==='untitled'?t('untitledFileName',tab.number)+(modified?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={icon}/><span>{title}</span></button>
-          <button type="button" className="icon-button tab-close" data-size="sm" aria-label={closeLabel} title={closeTitle}
+          <button type="button" className="icon-button tab-close" data-size="xs" aria-label={closeLabel} title={closeTitle}
             onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button></>}
           {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
             style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>

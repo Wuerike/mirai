@@ -1,9 +1,8 @@
-import { Button } from '../ui'
+import { SegmentedControl } from '../ui'
 import { t } from '../settings/text'
 import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
 import { readTabView,writeTabView } from '../tabs/tabViewState'
-import { Icon } from '../Icon'
 import type { DiffMode } from '../chat/diff'
 
 export const changeLabel=(staged:boolean)=>staged?t('inIndex'):t('localChanges')
@@ -32,8 +31,7 @@ export function ModePicker({mode,compact=false}:{mode:DiffMode;compact?:boolean}
     {value:'unified',label:t('unified'),icon:'unified'},
     {value:'split',label:t('sideBySide'),icon:'split'},
   ] as const
-  return <fieldset className={compact?'segmented file-views':'diff-modes'}><legend className="sr-only">{t('diffLayout')}</legend>
-    {choices.map(({value,label,icon})=><Button key={value} data-diff-mode={value} title={label} aria-label={label} aria-pressed={mode===value} onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
-      {compact && <Icon name={icon}/>}<span>{label}</span></Button>)}
-  </fieldset>
+  return <SegmentedControl label={t('diffLayout')} value={mode} fit={compact}
+    options={choices.map(({value,label,icon})=>({value,label,icon:compact?icon:undefined}))}
+    onChange={value=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}/>
 }

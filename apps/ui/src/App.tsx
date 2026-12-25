@@ -410,7 +410,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           <span className="nav-activity-title">{a.title}{a.identifier&&<small>{a.identifier}</small>}
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}
           </span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
-        <div className="nav-activity-tools">
+        <div className="nav-activity-tools" data-density="compact">
           {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
           {pencil}
           <IconButton icon="settings" data-activity-manage disabled={!env?.connected} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>

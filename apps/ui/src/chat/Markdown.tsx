@@ -66,7 +66,7 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
     try{await runCommand(content,intent)}catch(error){setStatus(errorText(error))}
   }
   const html=!open && language.toLowerCase()==='html'
-  const view=<div className="code-block"><div className="code-controls"><span>{language}</span>
+  const view=<div className="code-block"><div className="code-controls" data-density="compact"><span>{language}</span>
     {html && <Button variant="ghost" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? t('viewCode') : t('preview')}</Button>}
     <IconButton icon="copy" label={t('copy')} title={t('copy')} onClick={()=>void copy()}/>
     {languages.includes(language.toLowerCase()) && <>

@@ -55,13 +55,15 @@ export function Toolbar({label,wrap,children}:{label:string;wrap?:boolean;childr
 }
 
 /** Um valor ativo entre opções visíveis, com tabulação nativa. */
-export function SegmentedControl<T extends string>({label,value,options,onChange}:{
-  label:string;value:T;options:readonly {value:T;label:string;disabled?:boolean}[];onChange:(value:T)=>void
+export function SegmentedControl<T extends string>({label,value,options,onChange,fit,wrap}:{
+  label:string;value:T;fit?:boolean;wrap?:boolean;options:readonly {value:T;label:string;disabled?:boolean;title?:string;icon?:ComponentProps<typeof Icon>['name']}[];onChange:(value:T)=>void
 }) {
-  return <fieldset className="segmented" data-density="compact">
+  return <fieldset className="segmented" data-fit={fit||undefined} data-wrap={wrap||undefined} data-density="compact">
     <legend className="sr-only">{label}</legend>
-    {options.map(option=><Button key={option.value} aria-pressed={value===option.value}
-      disabled={option.disabled} onClick={()=>onChange(option.value)}>{option.label}</Button>)}
+    {options.map(option=><Button key={option.value} title={option.title??(option.icon?option.label:undefined)} aria-label={option.icon?option.label:undefined} aria-pressed={value===option.value}
+      disabled={option.disabled} onClick={()=>onChange(option.value)}>
+      {option.icon?<><Icon name={option.icon}/><span>{option.label}</span></>:option.label}
+    </Button>)}
   </fieldset>
 }
 

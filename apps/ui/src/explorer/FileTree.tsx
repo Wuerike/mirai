@@ -512,7 +512,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
         </button>
       </h3>
       {head.meta}
-      <span className="tree-head-tools">
+      <span className="tree-head-tools" data-density="compact">
         {!host.archived && <>
           <IconButton icon="newFile" label={t('newFileInFolder', head.title)} title={t('newFile')} onClick={() => startCreate('file')}/>
           <IconButton icon="newFolder" label={t('newFolderInFolder', head.title)} title={t('newFolder')} onClick={() => startCreate('folder')}/>
