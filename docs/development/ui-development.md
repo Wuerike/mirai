@@ -29,7 +29,7 @@ e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) c
 
 ## Como manter
 
-Ao alterar interações compartilhadas, atualize o contrato, a história e o
+Ao alterar o comportamento da interface, atualize o contrato, a história e o
 roteiro de revisão conforme os [critérios de evolução da API](design-system.md#evolução-da-api).
 Antes de retirar uma API, migre os consumidores e histórias e remova
 as regras substituídas.

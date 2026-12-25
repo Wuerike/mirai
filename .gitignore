@@ -5,4 +5,6 @@ dist/
 .agents/*
 !.agents/skills/
 .agents/skills/*
+!.agents/skills/mirai-database-migrations/
+!.agents/skills/mirai-ui-development/
 !.agents/skills/mirai-ui-review/
