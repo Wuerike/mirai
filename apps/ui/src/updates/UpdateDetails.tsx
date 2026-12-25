@@ -1,4 +1,4 @@
-import { Button, IconButton } from '../ui'
+import { MiraiMark, Button, IconButton } from '../ui'
 import {useRetryDeadline} from './useRetryDeadline'
 import type { UpdateSnapshot } from '@mirai/contracts'
 import { useState } from 'react'
@@ -36,7 +36,7 @@ export function UpdateDetails({state,dismiss,panel}:Props) {
   })
   return <div className="update-details">
     <header>
-      <img src="./mirai.svg" width="40" height="40" alt=""/>
+      <MiraiMark size={40}/>
       <div><h2 aria-live="polite">{view.title}</h2>{panel && <p>{view.installed}</p>}</div>
       {panel && <IconButton data-panel-focus icon="close" label={t('close')} onClick={dismiss}/>}
     </header>

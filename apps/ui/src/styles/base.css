@@ -321,3 +321,14 @@ kbd {
 .request-option[aria-pressed=true] { border-color: var(--navigation); background: var(--selected); }
 .request-option > span:last-child { display: grid; gap: 2px; }
 .request-option small { color: var(--faint); font-size: var(--fs-xs); }
+
+.mirai-mark {
+  display: inline-block;
+  flex: none;
+  background-color: var(--accent);
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  .mirai-mark { forced-color-adjust: none; background-color: CanvasText; }
+}

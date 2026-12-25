@@ -8,7 +8,7 @@ import { Checks } from '../explorer/Checks'
 import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
 import { ExplorerSearch } from '../explorer/ExplorerSearch'
 import {useRef,useState} from 'react'
-import { LoadingStatus, SegmentedControl, Toolbar, Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
+import { MiraiMark, LoadingStatus, SegmentedControl, Toolbar, Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
 import {t} from '../settings/text'
 import {locale} from '../settings/locale'
 
@@ -297,4 +297,10 @@ function DividerExample({rows}:{rows:boolean}){
 
 export function Divisores(){
   return <div className="stack"><DividerExample rows={false}/><DividerExample rows/></div>
+}
+
+export function Marca(){
+  return <div style={{display:'flex',alignItems:'center',gap:'var(--panel-gap)'}}>
+    {[22,30,40,48].map(size=><MiraiMark key={size} size={size}/>)}
+  </div>
 }

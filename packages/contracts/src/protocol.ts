@@ -126,7 +126,7 @@ export type FirstUseDisposition='pending'|'existing'|'skipped'|'completed'
 export type FirstUseState={status:FirstUseDisposition;autoOpen:boolean}
 
 export interface DesktopApi {
-  setTitleBarColors?: (background:string, foreground:string) => Promise<void>
+  setTitleBarColors?: (background:string, foreground:string, accent:string) => Promise<void>
   firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
   finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>
   writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>

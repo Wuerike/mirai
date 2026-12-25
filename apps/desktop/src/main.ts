@@ -1,3 +1,4 @@
+import { iconPath, updateWindowIcon } from './windowIcon'
 import {Preferences} from "./preferences"
 import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
@@ -24,7 +25,8 @@ let quitting = false
 let prepared = false
 let updates:Awaited<ReturnType<typeof desktopUpdates>>|undefined
 if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
-if (process.platform === 'win32') app.setAppUserModelId('dev.mirai.desktop')
+// Keep electron . separate from the installed shortcut and its taskbar icon.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.mirai.desktop' : 'dev.mirai.desktop.development')
 app.on('before-quit', event => {
   if (!prepared && updates?.controller.snapshot().preparing) return event.preventDefault()
   quitting = true
@@ -39,7 +41,7 @@ function verified(event: IpcMainInvokeEvent) {
 function openWindow() {
   const window = new BrowserWindow({
     ...windowOptions(join(__dirname, 'preload.cjs'), language.value, language.defaultLocale),
-    icon: join(__dirname, '../ui/mirai.png'),
+    icon: iconPath,
   })
   // Keep the application menu hidden while preserving its keyboard shortcuts.
   window.setMenuBarVisibility(false)
@@ -145,10 +147,13 @@ app.whenReady().then(async () => {
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   ipcMain.handle("preferences:pair",(event,base,next)=>{verified(event);return preferences.savePair(base,next)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
-  if (process.platform !== 'darwin') ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor) => {
+  if (process.platform !== 'darwin') ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor, accent) => {
     verified(event)
-    if (![color, symbolColor].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
-    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({ color, symbolColor })
+    if (![color, symbolColor, accent].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return
+    window.setTitleBarOverlay({ color, symbolColor })
+    updateWindowIcon(window, accent)
   })
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})

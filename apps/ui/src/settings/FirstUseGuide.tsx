@@ -1,4 +1,4 @@
-import { Select, Check, Button, DialogFooter, Dialog } from '../ui'
+import { MiraiMark, Select, Check, Button, DialogFooter, Dialog } from '../ui'
 import {useEffect,useLayoutEffect,useState,useRef} from 'react'
 import {accessModes,providerNames,resolveLocale,supportedLocales} from '@mirai/contracts'
 import {Icon} from '../Icon'
@@ -86,7 +86,7 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
   }
   return <Dialog label={t('firstUseTitle')} className="first-use-guide" onClose={()=>{if(!projectForm.busy&&!finishing)onClose('skipped')}}>
     <aside className="first-use-sidebar">
-      <div className="first-use-brand"><img src="./mirai.svg" alt="" width="30" height="30"/>Mirai</div>
+      <div className="first-use-brand"><MiraiMark size={30}/>Mirai</div>
       <p>{t('firstUseTitle')}</p>
       <ol className="first-use-steps" aria-label={t('firstUseTitle')}>
         {steps.map((label,index)=>{

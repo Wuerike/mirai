@@ -380,6 +380,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   margin-left: calc(var(--window-left) + var(--panel-gap, 0px)); width: var(--rail-w);
   display: grid; place-items: center; pointer-events: none;
 }
+/* Optical center of the 22px swallow, including its tapered tail. */
+.window-brand > .mirai-mark { translate: -1px 1px; }
 .window-actions {
   display: flex; gap: var(--space-1); justify-self: end;
   margin-right: calc(var(--window-right) + var(--control-gap));

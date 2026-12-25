@@ -74,11 +74,16 @@ barras de arquivos e diff. No contêiner `diff` de até 440 px, a opção
 com ícone mantém o nome acessível e a dica ao ocultar o texto.
 Confira a história **Segmentos** nas duas larguras.
 
+Na história **Ações → Marca**, confira a andorinha monocromática nos seis temas.
+Corpo e pena usam `--accent` e, em cores forçadas, `CanvasText`. Preserve os tamanhos
+de 22 px na barra, 30 px no guia, 40 px nas atualizações e 48 px na página inicial.
+
 ## Comportamento das composições
 
-- Na [barra de título](../../apps/ui/src/WindowTitleBar.tsx), a marca é uma
-  imagem estática, centralizada na altura da barra e alinhada à coluna
-  de ícones. Não recebe foco, dica ou realce ao passar o ponteiro.
+- Na [barra de título](../../apps/ui/src/WindowTitleBar.tsx), a marca usa
+  [MiraiMark](../../apps/ui/src/ui/MiraiMark.tsx) em 22 px, centralizada na altura da barra e alinhada à coluna
+  de ícones. A compensação óptica de 1 px para baixo e para a esquerda vale só na barra.
+  Não recebe foco, dica ou realce ao passar o ponteiro.
   O título central é sempre **Mirai**. O fundo acompanha
   `--rail`. Arraste pelo título ou pelos espaços livres. Os dois botões
   antes dos controles da janela alternam a navegação e o explorador.

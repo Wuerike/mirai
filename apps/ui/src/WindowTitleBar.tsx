@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 import { colorOf, onAppearance } from './settings/appearance'
 import { shortcut } from './settings/keyboard'
 import { t } from './settings/text'
-import { IconButton } from './ui'
+import { MiraiMark, IconButton } from './ui'
 
 type Props = {
   resetLayout: () => void
@@ -17,7 +17,7 @@ export function WindowTitleBar({resetLayout, navigationVisible, toggleNavigation
     const setColors = window.mirai?.setTitleBarColors
     if (!setColors) return
     const sync = () => {
-      void setColors(colorOf('--rail').slice(0,7), colorOf('--text').slice(0,7))
+      void setColors(colorOf('--rail').slice(0,7), colorOf('--text').slice(0,7), colorOf('--accent').slice(0,7))
     }
     sync()
     return onAppearance(sync)
@@ -27,7 +27,7 @@ export function WindowTitleBar({resetLayout, navigationVisible, toggleNavigation
   const explorerLabel = t(explorerVisible ? 'collapseRightSidebar' : 'showRightSidebar')
   return <div className="window-titlebar" data-density="header">
     <div className="window-brand">
-      <img src="./mirai.svg" width="22" height="22" alt="" draggable={false}/>
+      <MiraiMark size={22}/>
     </div>
     <span className="window-caption">Mirai</span>
     <div className="window-actions">
