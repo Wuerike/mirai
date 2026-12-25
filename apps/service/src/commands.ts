@@ -64,9 +64,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return environmentCatalog(chatsFor(store),request)
     case 'providers.status':
     case 'providers.detect':
-    case 'providers.cancelInstall':
-    case 'providers.installPreview':
-    case 'providers.install':
     case 'providers.login':
     case 'providers.loginRead':
     case 'providers.loginWrite':

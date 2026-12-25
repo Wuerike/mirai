@@ -46,7 +46,7 @@ test('Uma falha tardia do Copilot preserva o catálogo do Codex no guia e nos aj
   await waitFor(`.session-models:has(${selectedCodex}) .default-model-catalog [data-model=default]`)
   await click('[data-filter=copilot]:enabled')
   await waitFor('[data-agent-status=failed]')
-  assert.equal(await app.evaluate('!!document.querySelector("[data-install-agent=copilot]")'),false)
+  assert.equal(await app.evaluate('!!document.querySelector("[data-agent-provider=copilot] button")'),false)
   await click('[data-filter=codex]:enabled')
   await waitFor('.default-model-catalog [data-model=default]')
   await click('[data-filter=copilot]:enabled')

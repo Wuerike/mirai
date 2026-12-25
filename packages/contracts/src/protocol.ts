@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 31
+export const SERVICE_API_REVISION = 32
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -242,15 +242,6 @@ export interface AgentInventoryState {
   generation: number
   status: 'checking' | 'checked' | 'failed'
   clients: AgentClient[]
-}
-export interface AgentInstallation {
-  operationId: string
-  environmentId: string
-  provider: ProviderName
-  status: 'installing' | 'installed' | 'failed'
-  client?: AgentClient
-  reused?: boolean
-  issue?: Message
 }
 export interface AgentLoginView {
   status: 'running' | 'complete' | 'failed'

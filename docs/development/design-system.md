@@ -108,8 +108,9 @@ O [catálogo de preferências](../../apps/ui/src/settings/DefaultModelCatalog.ts
 usa a busca, as linhas e os níveis de esforço do compositor.
 O [seletor de agente](../../apps/ui/src/settings/SessionCatalog.tsx) agrupa os instalados
 antes dos demais e ordena cada grupo pelo nome. Em painéis estreitos a lista
-vira um menu. A escolha de um agente indisponível exibe a instalação ou o
-login e preserva o padrão salvo até que o agente esteja pronto.
+vira um menu. Ao selecionar um agente ausente, mostre apenas o estado de
+detecção. Ofereça login quando o cliente exigir autenticação. Preserve o
+padrão salvo até que o agente esteja pronto.
 Na primeira detecção, mostre o carregamento até concluir a consulta. Ao
 detectar novamente, mantenha a lista e o catálogo anteriores, com a seleção
 bloqueada e o progresso no botão. Atualize os grupos juntos ao concluir.

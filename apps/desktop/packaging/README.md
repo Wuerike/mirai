@@ -13,7 +13,7 @@ Para gerar o AppImage em Linux x64, execute `npm run installer:appimage`. O buil
 
 O ícone do aplicativo usa o Giro em Maré. O build do Windows incorpora o ICO no executável e no instalador. O macOS usa ICNS no bundle. Os builds locais do macOS usam assinatura ad hoc. Publicação com Developer ID e notarização Apple, ou assinatura Authenticode no Windows, exige credenciais do distribuidor.
 
-Instale Git e o VS Code no ambiente em que pretende usá-los. Em **Configurações → Sessões → Configurar agentes**, detecte ou instale o cliente oficial e siga a autenticação oferecida. O pacote inclui Node, PTY e DuckDB. O serviço aceita os caminhos absolutos `MIRAI_CODEX_PATH`, `MIRAI_CLAUDE_PATH`, `MIRAI_COPILOT_PATH`, `MIRAI_OPENCODE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
+Instale Git e o VS Code no ambiente em que pretende usá-los. Instale o cliente oficial separadamente. Em **Configurações → Sessões**, use **Detectar novamente** e faça login se necessário. O pacote inclui Node, PTY e DuckDB. O serviço aceita os caminhos absolutos `MIRAI_CODEX_PATH`, `MIRAI_CLAUDE_PATH`, `MIRAI_COPILOT_PATH`, `MIRAI_OPENCODE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 
 O empacotador confere formato e arquitetura dos binários, procura clientes e SDKs embutidos na árvore e executa o serviço, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os cinco artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
 
@@ -35,7 +35,7 @@ Instale o artefato candidato do destino em uma máquina descartável. Use o cami
 npm run test:installed -- "<executável instalado>" --pack "<instalador candidato>" --out dist/pack-evidence/installed
 ```
 
-Para cada um de `codex`, `claude`, `copilot` e `opencode`, use um ambiente descartável e uma conta de teste autorizada. Comece com a detecção vazia, instale o cliente oficial pela interface, conclua o login e confira seu retorno às listas. Feche o desktop antes do ensaio automatizado. Ele inicia o serviço da instalação, abre uma conversa com o cliente escolhido, reinicia o serviço e pede que o cliente recupere um texto da primeira conversa pelo mesmo ID nativo. O teste pode consumir cota. Os registros guardam hashes de identificação e de respostas, sem texto de conversa ou credenciais.
+Para cada um de `codex`, `claude`, `copilot` e `opencode`, use um ambiente descartável e uma conta de teste autorizada. Comece com a detecção vazia, instale o cliente oficial fora do Mirai, use **Detectar novamente**, conclua o login e confira seu retorno às listas. Feche o desktop antes do ensaio automatizado. Ele inicia o serviço da instalação, abre uma conversa com o cliente escolhido, reinicia o serviço e pede que o cliente recupere um texto da primeira conversa pelo mesmo ID nativo. O teste pode consumir cota. Os registros guardam hashes de identificação e de respostas, sem texto de conversa ou credenciais.
 
 ```sh
 npm run test:pack-agents -- --disposable --agent codex \

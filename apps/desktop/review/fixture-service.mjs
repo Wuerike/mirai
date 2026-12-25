@@ -1,6 +1,6 @@
 import {usageFixtures} from './usage-fixtures.mjs'
 import {controlledAgents} from '../../service/test/fixtures/agents.ts'
-import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -447,19 +447,6 @@ const close=await serve(env.environmentId,dir,agents,
       if((setup||picker)&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
       const status=!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'
       return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}-${id==='claude'?catalogProfile():'original'}`}:{}}
-    },
-    async install(id,environment,_approved,signal){
-      appendFileSync(join(dir,'agent-installs.jsonl'),JSON.stringify({id,environment:environment.id})+'\n')
-      while(existsSync(join(dir,'agent-install-pause')))await delay(25,undefined,{signal})
-      const failure=join(dir,'agent-install-fail')
-      if(existsSync(failure))throw appError(readFileSync(failure,'utf8')==='integrity'?
-        'agentInstallIntegrityFailed':'agentInstallUnusable')
-      appendFileSync(join(dir,'agent-present-'+id),'installed\n')
-      if(existsSync(join(dir,'agent-install-login'))){
-        writeFileSync(agentStatus(id),'login')
-        return {client:{id,status:'login'},reused:false}
-      }
-      return {client:{id,status:'ready'},reused:false}
     },
     async resolveLogin(id,cwd){
       return fixtureProgram({cwd},id,'desktop-login',join(dir,'agent-login.log'),agentStatus(id))

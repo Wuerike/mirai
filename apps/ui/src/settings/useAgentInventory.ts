@@ -1,4 +1,4 @@
-import {command,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type ProviderName,type Target} from '@mirai/contracts'
+import {command,providerNames,type AgentClient,type AgentInventoryState,type ProviderName,type Target} from '@mirai/contracts'
 import {useCallback,useEffect,useEffectEvent,useMemo,useState} from 'react'
 import {errorText} from '../ui/useAction'
 import {t} from './text'
@@ -8,7 +8,6 @@ interface Snapshot {
   scope: {key:string}
   inventory?: AgentInventoryState
   completed?: {inventory:AgentInventoryState;catalogRevisions?:CatalogRevisions}
-  installations: AgentInstallation[]
   checking: boolean
   catalogRevisions?: CatalogRevisions
   error?: unknown
@@ -23,7 +22,7 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
   const detect=useCallback(async()=>{
     if(!scope||!target)return
     setState(previous=>({
-      ...(previous?.scope===scope?previous:{scope,installations:[]}),checking:true,error:undefined,
+      ...(previous?.scope===scope?previous:{scope}),checking:true,error:undefined,
     }))
     try{
       const reply=await window.mirai!.command(command('providers.detect',target))
@@ -41,8 +40,7 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
   const detectOnEntry=useEffectEvent(detect)
   useEffect(()=>{if(scope)void detectOnEntry()},[scope])
 
-  const interval=watch||current?.checking||current?.inventory?.status==='checking'||
-    current?.installations.some(operation=>operation.status==='installing')?260:1000
+  const interval=watch||current?.checking||current?.inventory?.status==='checking'?260:1000
   useEffect(()=>{
     if(!scope||!target)return
     let active=true,timer:ReturnType<typeof setTimeout>
@@ -51,18 +49,15 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
         const reply=await window.mirai!.command(command('providers.status',target))
         if(!active)return
         const snapshot=reply.inventory as AgentInventoryState|null
-        const installations=reply.installations as AgentInstallation[]
         setState(previous=>{
           if(previous?.scope!==scope)return previous
           if(snapshot&&older(previous.inventory,snapshot))return previous
           const inventory=snapshot&&(!previous.inventory||snapshot.generation!==previous.inventory.generation||
             snapshot.status!==previous.inventory.status||snapshot.clients.length!==previous.inventory.clients.length)?snapshot:previous.inventory
           const catalogRevisions=revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)
-          const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
-            item.operationId===installations[index].operationId&&item.status===installations[index].status)
-          if(inventory===previous.inventory&&sameOperations&&catalogRevisions===previous.catalogRevisions)return previous
+          if(inventory===previous.inventory&&catalogRevisions===previous.catalogRevisions)return previous
           const completed=inventory&&inventory.status!=='checking'?{inventory,catalogRevisions}:previous.completed
-          return {...previous,installations,inventory,completed,catalogRevisions,error:inventory!==previous.inventory?undefined:previous.error}
+          return {...previous,inventory,completed,catalogRevisions,error:inventory!==previous.inventory?undefined:previous.error}
         })
       }catch{}
       if(active)timer=setTimeout(()=>void refresh(),interval)
@@ -71,13 +66,8 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
     return ()=>{active=false;clearTimeout(timer)}
   },[scope,target,interval])
 
-  function acceptInstallation(entry:AgentInstallation){
-    setState(previous=>previous&&previous.scope===scope?{
-      ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
-    }:previous)
-  }
   return {target,completed:current?.error?undefined:current?.completed,
-    inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
+    inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,detect,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
 }

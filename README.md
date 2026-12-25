@@ -27,7 +27,10 @@ You can work with Claude Code, Codex, OpenCode, GitHub Copilot, or Google Antigr
 a conversation over to another agent, you can review the handoff first and
 keep both agents' replies in the same chat.
 
-For Antigravity, install and sign in to the official `agy` CLI in Agent settings.
+Install the agent’s CLI separately in the environment where you work. In
+Settings → Sessions, select **Detect again** and sign in if prompted.
+
+For Antigravity, use the official `agy` CLI.
 Local CLI rules can skip approval requests, so Mirai requires full access to
 send messages. Use history for handoffs from Antigravity, since automatic
 summaries run with restricted access.

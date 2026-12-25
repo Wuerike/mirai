@@ -97,7 +97,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .agent-setup { width: min(610px, calc(100vw - 28px)); }
 .agent-setup-list { display: grid; padding: 0; margin: 0; list-style: none; }
 .agent-setup-client { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-.agent-setup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .agent-setup-terminal { background: var(--terminal-bg); border-radius: var(--r-md); overflow: auto; padding: 6px; }
 .terminal-host { flex: 1; min-height: 240px; padding: 6px; border-radius: var(--r-md); background: var(--terminal-bg); overflow: hidden; }
 .terminal-view > [role=status] { color: var(--muted); font-size: var(--fs-sm); }
@@ -509,7 +508,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .session-picker [data-installed=true] + [data-installed=false] { margin-top:6px; }
 .session-agent-detail { min-width:0; overflow:auto; padding:16px; align-content:center; text-align:center; overflow-wrap:anywhere; }
 .session-agent-detail .agent-setup-client { display:grid; justify-content:center; gap:14px; border:0; }
-.session-agent-detail .agent-setup-actions,.session-agent-detail strong { display:flex; justify-content:center; align-items:center; gap:6px; }
+.session-agent-detail strong { display:flex; justify-content:center; align-items:center; gap:6px; }
 .session-agent-detail p { margin:6px 0 0; color:var(--muted); }
 @container session-picker (max-width:509px) {
   .session-picker-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }

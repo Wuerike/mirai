@@ -36,7 +36,9 @@ e os ajustes de sessão. Pesquise e altere o esforço pelas setas. Verifique
 os favoritos no compositor. No guia e nos ajustes, confira a busca sem estrelas
 e a seleção direta na página. Confira as três etapas do guia, a ordem alfabética
 em cada grupo de agentes e a troca da lista pelo menu em largura reduzida.
-Abra a instalação, cancele e confira se o agente padrão foi preservado.
+Selecione um agente ausente e confira se o padrão foi preservado e se o
+painel informa a ausência sem oferecer instalação. Confira o login de um
+cliente detectado e a nova detecção após uma instalação externa.
 Atrase dois agentes na primeira detecção e na repetição. Confira o carregamento
 inicial e, na repetição, a ordem estável até a última resposta.
 Simule uma falha de outro agente após o Codex ficar pronto. Confira se o

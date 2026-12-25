@@ -202,7 +202,7 @@ export function CatalogoDePreferencias(){
       disabled={false} loading={false} onEffort={setEffort} onModel={value=>{
         setModel(value)
         if(value==='plain')setEffort('default')
-      }}/>:<div className="session-agent-detail">{agent==='copilot'?<p role="status">{t('agentSetupCheckFailed')}</p>:<Button onClick={()=>setAgent('codex')}>{t(agent==='claude'?'agentSignInShort':'agentInstallShort')}</Button>}</div>}
+      }}/>:<div className="session-agent-detail">{agent==='claude'?<Button onClick={()=>setAgent('codex')}>{t('agentSignInShort')}</Button>:<p role="status">{t(agent==='copilot'?'agentSetupCheckFailed':'agentSetupMissing')}</p>}</div>}
     </AgentPicker>
   </div>
 }

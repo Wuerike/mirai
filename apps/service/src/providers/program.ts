@@ -28,9 +28,10 @@ export interface AgentProgram {
   distribution?:string
 }
 
-export const managedAgentRoot=(home:string)=>join(home,'.local','share','mirai','agents')
+// Keep detecting clients installed by earlier Mirai versions.
+const managedAgentRoot=(home:string)=>join(home,'.local','share','mirai','agents')
 const executableName=(id:ProviderId)=>id==='antigravity'?'agy':id
-export const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+executableName(id)+(platform==='win32'?'.exe':'')
+const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+executableName(id)+(platform==='win32'?'.exe':'')
 export const wslLocation=(cwd:string)=>process.platform==='win32'?wslPath(cwd):null
 
 // Ask the guest user's login profile for PATH. Its banner must stay off the RPC stream.

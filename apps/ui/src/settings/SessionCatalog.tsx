@@ -23,7 +23,7 @@ export function AgentPicker({options,current,selected,disabled,choose,reset,chil
     return <>
       <PickerAgentMark provider={agent.id}/>
       <span className="picker-agent-label">{providerNames[agent.id]}</span>
-      {agent.status==='failed'?<Icon name="alert"/>:agent.status==='missing'?<Icon name="download"/>:agent.status==='login'?<Icon name="lock"/>:
+      {agent.status==='failed'?<Icon name="alert"/>:agent.status==='login'?<Icon name="lock"/>:
         agent.id===current&&agent.status==='ready'?<Icon name="check"/>:null}
     </>
   }
