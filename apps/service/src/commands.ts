@@ -132,7 +132,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'files.watch': return watchFiles(store, request)
     case 'base.guide': return guide(chatsFor(store),request)
     case 'base.read': case 'base.resolve': return conflictCommand(store,request)
-    case 'base.start': case 'base.pending': case 'base.resume': case 'base.finish': case 'base.abort': return integrationCommand(store,request)
+    case 'base.preserve': case 'base.start': case 'base.pending': case 'base.resume': case 'base.finish': case 'base.abort': return integrationCommand(store,request)
     case 'base.preview': {const {path,reference}=baseTarget(store,request.target);return {...await previewBase(path,reference)}}
     case 'base.check': {const {path,reference}=baseTarget(store,request.target);return {...await checkBase(path,reference,request.payload.remote)}}
     case 'git.status': return checkoutGit(store,request)

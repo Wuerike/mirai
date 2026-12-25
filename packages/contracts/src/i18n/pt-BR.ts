@@ -380,6 +380,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    baseRecovery: "A restauração não pôde ser confirmada. O trabalho continua no stash abaixo. Confira os arquivos antes de recuperar o conteúdo manualmente. Para listar arquivos novos guardados, use git stash show -u seguido do identificador.",
+    basePreserve: "Encerrar e manter stash",
     baseOne: "1 novo commit",
     baseAI: "Resolver com IA",
     baseScope: "O agente recebe as versões do arquivo e sugere mudanças. Você decide o que aplicar.",

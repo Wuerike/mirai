@@ -4,7 +4,7 @@ import {command,type BasePreviewData,type Target} from '@mirai/contracts'
 import {Button,Dialog,DialogFooter} from '../ui'
 import {useAction} from '../ui/useAction'
 import {t} from '../settings/text'
-import {previewChoices} from './previewChoices'
+import {previewChoices,selectPreview} from './previewChoices'
 
 export function BasePreview({target,integrate}:{target:Target;integrate?:(data:BasePreviewData)=>Promise<void>}){
  const [data,set]=useState<BasePreviewData>()
@@ -27,10 +27,12 @@ export function BasePreview({target,integrate}:{target:Target;integrate?:(data:B
    {error&&<p role="alert">{error}</p>}
    <DialogFooter>
     {previewChoices(data.dirty).map(choice=>{
-     if(choice==='cancel')return <Button key={choice} disabled={busy} onClick={close}>{t('cancel')}</Button>
-     if(choice==='commit')return <Button key={choice} disabled={busy} onClick={()=>{close();requestAnimationFrame(()=>document.getElementById('commit-'+target.worktreeId)?.focus())}}>Commit</Button>
-     return <Button key={choice} variant="primary" loading={busy} disabled={!integrate||!data.commits.length}
-      onClick={()=>void run(async()=>{await integrate?.(data);set(undefined)})}>{choice==='stash'?t('baseStash'):t('baseUpdate')}</Button>
+     const submit=choice==='stash'||choice==='update'
+     return <Button key={choice} variant={submit?'primary':undefined} loading={submit&&busy} disabled={busy||(submit&&(!integrate||!data.commits.length))}
+      onClick={()=>selectPreview(choice,close,()=>requestAnimationFrame(()=>document.getElementById('commit-'+target.worktreeId)?.focus()),
+       ()=>void run(async()=>{await integrate?.(data);set(undefined)}))}>
+      {choice==='cancel'?t('cancel'):choice==='commit'?'Commit':choice==='stash'?t('baseStash'):t('baseUpdate')}
+     </Button>
     })}
    </DialogFooter>
   </Dialog>,document.body)}

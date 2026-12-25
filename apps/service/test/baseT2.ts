@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {boundProject} from './fixtures/boundProject'
 import {repo} from './fixtures/baseRepo'
 import {checkBase,shareFetch} from '../src/worktrees/checkBase'
 import {monitorBase} from '../../ui/src/explorer/baseMonitor'
@@ -15,6 +16,17 @@ test('BASE T2 C4 Ativação consulta a origem em projetos novos e existentes com
  const r=remote(t)
  assert.equal((await checkBase(r.dir,'develop')).label,'origin/develop')
  assert.equal(r.git('rev-parse','--abbrev-ref','@{u}'),'published')
+ const other=repo(t)
+ const a=await boundProject(t,r), b=await boundProject(t,other)
+ for(const project of [a,b,a]){
+  const first=await new Promise<string>((resolve,reject)=>{
+   const monitor=monitorBase(()=>project.call('base.check'),s=>{
+    if(s.error)reject(Error(s.error))
+    if(s.value){monitor.stop();resolve(String(s.value.label))}
+   })
+  })
+  assert.equal(first,project===a?'origin/develop':'develop')
+ }
 })
 test('BASE T2 C6 Relógio de cinco minutos consulta só a atividade ativa',async t=>{
  t.mock.timers.enable({apis:['setInterval']})
@@ -29,8 +41,12 @@ test('BASE T2 C6 Relógio de cinco minutos consulta só a atividade ativa',async
 })
 test('BASE T2 C7 Verificação manual indica espera apenas no projeto selecionado',async t=>{
  const states:unknown[]=[]
+ const untouched:unknown[]=[]
+ const neighbor=monitorBase(async()=>2,s=>untouched.push(s))
  const m=monitorBase(async()=>1,v=>states.push(v))
  await m.read()
+ assert.deepEqual(untouched,[{busy:true},{value:2}])
+ neighbor.stop()
  assert.deepEqual(states,[{busy:true},{busy:true},{value:1}])
  m.stop()
 })
@@ -39,22 +55,28 @@ test('BASE T2 C8 Contagem mostra três commits exclusivos e depois zero com a or
  r.git('checkout','develop')
  for(let i=0;i<3;i++)r.git('commit','--allow-empty','-m','next')
  r.git('checkout','feature')
- assert.equal((await checkBase(r.dir,'develop')).count,3)
+ const initial=await checkBase(r.dir,'develop')
+ assert.equal(initial.label,'origin/develop')
+ assert.equal(initial.count,3)
  r.git('merge','--ff-only','develop')
- assert.equal((await checkBase(r.dir,'develop')).count,0)
+ const updated=await checkBase(r.dir,'develop')
+ assert.equal(updated.label,'origin/develop')
+ assert.equal(updated.count,0)
 })
 test('BASE T2 C9 Projeto local mostra base local sem consulta ou ação remota',async t=>{
  assert.deepEqual(await checkBase(repo(t).dir,'develop'),{local:true,label:'develop'})
 })
 test('BASE T2 C10 Rede, credencial ou referência inválida permitem repetir e invalidam o resultado antigo',async t=>{
  const states:unknown[]=[]
- let fail=false
- const m=monitorBase(async()=>{if(fail)throw Error('offline');return 3},s=>states.push(s))
+ let fail=''
+ const m=monitorBase(async()=>{if(fail)throw Error(fail);return 3},s=>states.push(s))
  await m.read()
- fail=true
- await m.read()
- assert.deepEqual(states.at(-1),{error:'offline'})
- fail=false
+ for(const reason of ['offline','authentication failed','missing ref']){
+  fail=reason
+  await m.read()
+  assert.deepEqual(states.at(-1),{error:reason})
+ }
+ fail=''
  await m.read()
  assert.deepEqual(states.at(-1),{value:3})
  m.stop()
@@ -82,5 +104,7 @@ test('BASE T2 C12 Pull continua restrito a avanço direto do upstream',async t=>
  const before=r.git('rev-parse','HEAD')
  await checkBase(r.dir,'develop')
  assert.throws(()=>r.git('pull','--ff-only'))
+ const project=await boundProject(t,r)
+ await assert.rejects(project.call('git.pull'),(e:any)=>e.issue.code==='gitPull')
  assert.equal(r.git('rev-parse','HEAD'),before)
 })

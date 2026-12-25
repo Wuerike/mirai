@@ -18,6 +18,10 @@ test('BASE T9 C39 Aprovação individual e em lote reflete apenas trechos válid
  assert.equal(batch.stale,1)
 })
 test('BASE T9 C40 Proposta obsoleta exige revisão sem substituir edição manual',async t=>{
+ const doubled=marker(0)+marker(0)
+ const first=review(doubled,{...advice,proposals:[advice.proposals[0]]})
+ const edited=doubled.replace("local0","manual")
+ assert.deepEqual(approve(edited,first),{text:edited,stale:1})
  const changed=text.replace('local0','edit')
  assert.deepEqual(approve(changed,[proposals[0]]),{text:changed,stale:1})
 })

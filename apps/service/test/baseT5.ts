@@ -1,3 +1,7 @@
+import {join} from 'node:path'
+import {writeFileSync,mkdirSync} from 'node:fs'
+import {protect} from '../src/git/baseStash'
+import {readConflict} from '../src/git/baseConflict'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {repo} from './fixtures/baseRepo'
@@ -18,7 +22,15 @@ async function setup(t:import('node:test').TestContext,mode='conflict',dirty=fal
 }
 test('BASE T5 C18 Edição não salva, proteção falha ou prévia obsoleta bloqueiam a execução e indicam revisão',async t=>{
  const r=await setup(t)
- await assert.rejects(start(r.dir,'develop',r.p,true))
+ await assert.rejects(start(r.dir,'develop',r.p,true),{issue:{code:'baseStale',args:[]}})
+ const changed=await setup(t,'ff')
+ changed.git('update-ref','refs/heads/develop',changed.head)
+ await assert.rejects(changed.begin(),{issue:{code:'baseStale',args:[]}})
+ const blocked=await setup(t,'ff',true)
+ writeFileSync(join(blocked.dir,'.git','refs','stash.lock'),'busy')
+ await assert.rejects(blocked.begin())
+ assert.equal(blocked.read(),'pending')
+ assert.equal(blocked.git('rev-parse','HEAD'),blocked.p.head)
  r.write('changed')
  await assert.rejects(r.begin())
  assert.equal(r.read(),'changed')
@@ -43,10 +55,18 @@ test('BASE T5 C21 Conflito abre resolução pendente sem conclusão automática'
 })
 test('BASE T5 C22 Integração preserva remoto, clone principal e outra worktree',async t=>{
  const r=await setup(t,'clean')
- r.git('branch','untouched',r.p.head)
+ const separate=repo(t)
+ separate.git('fetch',r.dir,'develop')
+ separate.git('update-ref','refs/heads/develop',r.p.commit)
+ r.git('remote','set-url','origin',separate.dir)
+ const path=join(r.dir,'.git','other-tree')
+ r.git('worktree','add','-b','untouched',path,r.p.head)
+ const before=separate.git('show-ref')
  await r.begin()
  assert.equal(r.git('rev-parse','develop'),r.p.commit)
  assert.equal(r.git('rev-parse','untouched'),r.p.head)
+ assert.equal(r.git('-C',path,'status','--porcelain'),'')
+ assert.equal(separate.git('show-ref'),before)
 })
 test('BASE T5 C29 Confirmação após última resolução cria merge com a árvore revisada',async t=>{
  const r=await setup(t)
@@ -68,6 +88,9 @@ test('BASE T5 C33 Concluir restauração mantém trabalho local sem commit extra
  const r=await setup(t,'ff',true)
  const op=await r.begin()
  assert.equal(op?.stage,'restoreConflict')
+ const sides=await readConflict(r.dir,op!.id,'a')
+ assert.equal(sides.mine,'incoming')
+ assert.equal(sides.incoming,'pending')
  r.write('combined');r.git('add','a')
  await advance(r.dir,op!.id,'finish')
  assert.equal(r.git('rev-parse','HEAD'),r.p.commit)
@@ -83,10 +106,54 @@ test('BASE T5 C35 Reabertura retoma a etapa salva sem duplicar commit ou restaur
  await assert.rejects(advance(r.dir,op!.id,'finish'))
  assert.equal(r.read('new'),'pending')
  assert.equal(r.git('rev-list','--count','HEAD'),'4')
+ for(const applied of [false,true]){
+  const local=repo(t)
+  local.write('saved')
+  const stash=await protect(local.dir,'resume')
+  const log=join(local.dir,'.git','mirai-integration.json')
+  writeFileSync(log,JSON.stringify({stage:'applying',id:'resume',branch:'develop',integrated:local.head,stash}))
+  if(applied)local.git('stash','apply','--index',stash)
+  assert.equal((await advance(local.dir,'resume','resume'))?.stage,'recovery')
+  await advance(local.dir,'resume','preserve')
+  assert.equal(local.read(),applied?'saved':'base\n')
+  assert.equal(local.git('rev-parse','stash'),stash)
+  assert.equal(await pendingOperation(local.dir),null)
+ }
 })
 test('BASE T5 C44 Operação incompatível ou duplicada bloqueia a segunda integração e identifica a primeira',async t=>{
  const r=await setup(t)
  const op=await r.begin()
- await assert.rejects(r.begin())
+ await assert.rejects(r.begin(),{issue:{code:'baseInProgress',args:[]}})
+ const external=await setup(t)
+ mkdirSync(join(external.dir,'.git','rebase-merge'))
+ await assert.rejects(external.begin(),{issue:{code:'baseInProgress',args:[]}})
+ assert.equal(await pendingOperation(external.dir),null)
  assert.equal((await pendingOperation(r.dir))?.id,op?.id)
+})
+test('BASE T5 recuperação preserva o terceiro pai em colisões simples e mistas',async t=>{
+ for(const mixed of [false,true]){
+  const r=repo(t)
+  r.git('branch','feature')
+  r.write('remote','b')
+  r.write('incoming')
+  r.git('add','.')
+  r.git('commit','-m','upstream')
+  r.git('checkout','feature')
+  r.git('remote','add','origin',r.dir)
+  r.write('unrelated')
+  r.git('stash','push','-m','other')
+  const unrelated=r.git('rev-parse','stash')
+  if(mixed)r.write('local')
+  r.write('precious','b')
+  const p=await preview(r.dir,'develop')
+  const op=await start(r.dir,'develop',p)
+  assert.equal(op?.stage,'recovery')
+  assert.equal(r.read('b'),'remote')
+  assert.equal(r.git('show',op!.stash+'^3:b'),'precious')
+  await advance(r.dir,op!.id,'preserve')
+  assert.equal(await pendingOperation(r.dir),null)
+  assert.equal(r.git('show','stash^3:b'),'precious')
+  assert.equal(r.git('rev-parse','stash@{1}'),unrelated)
+  if(mixed)assert.equal(r.git('show','stash:a'),'local')
+ }
 })

@@ -81,7 +81,12 @@ export function BaseConflictEditor({target,operation}:{target:Target;operation:B
   </header>
   {error&&<p role="alert">{error}</p>}
   {!view&&busy&&<p role="status">{t('loading')}</p>}
-  {!view&&!busy&&<Button onClick={()=>advance('resume')}>{t('baseResume')}</Button>}
+  {op.stage==='recovery'?<>
+   <p role="alert">{t('baseRecovery')}</p>
+   <code>{op.stash}</code>
+   {op.collisions?.map(file=><p key={file}>{file}</p>)}
+   <Button disabled={busy} onClick={()=>advance('preserve')}>{t('basePreserve')}</Button>
+  </>:!view&&!busy&&<Button onClick={()=>advance('resume')}>{t('baseResume')}</Button>}
   {view&&<>
    <div className="base-row">
     <span>{t('baseRemaining',view.files.length)}</span>

@@ -29,10 +29,18 @@ function DiffView(item:CheckoutTool) {
   const mode=useDiffMode()
   const {wrap,onKeyDownCapture}=useWordWrap(tab)
   const [revision,refresh] = useState(0)
+  useEffect(()=>{
+    function updated(event:Event){
+      if((event as CustomEvent).detail===target.worktreeId)refresh(n=>n+1)
+    }
+    window.addEventListener('mirai-base',updated)
+    return ()=>window.removeEventListener('mirai-base',updated)
+  },[target.worktreeId])
   const [sections,setSections] = useState<Section[]>()
   const [error,setError] = useState('')
   useEffect(()=>{
     let active=true
+    setSections(undefined)
     setError('')
     void window.mirai!.command(command('worktree.diff',target,{revision,...(file===undefined ? {} : {file,staged:!!staged})})).then(data=>{
       if (!active) return

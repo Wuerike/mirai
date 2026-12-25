@@ -1,3 +1,5 @@
+import {lstat} from 'node:fs/promises'
+import {resolveInside} from '../files/files'
 import {git} from './actions'
 import {git as ref} from '../worktrees/resolveBase'
 
@@ -51,4 +53,24 @@ export async function restore(path:string,oid:string){
   }
   throw Error('Stash '+oid+' · '+String(error))
  }
+}
+
+// Git may report text conflicts even when it also failed to restore an untracked file.
+// Verify every third-parent blob before allowing the stash to be dropped.
+export async function untrackedRisk(path:string,oid:string,before:boolean){
+ const entries=await git(path,['ls-tree','-rz',oid+'^3'])
+ const risk:string[]=[]
+ for(const entry of entries.split('\0').filter(Boolean)){
+  const tab=entry.indexOf('\t')
+  const file=entry.slice(tab+1)
+  const [mode,,hash]=entry.slice(0,tab).split(' ')
+  try{
+   const {full}=await resolveInside({base:path,project:true},file,'new')
+   const info=await lstat(full)
+   if(before||!info.isFile()||mode==='120000'||await ref(path,'hash-object','--',file)!==hash)risk.push(file)
+  }catch(err){
+   if(!before||(err as NodeJS.ErrnoException).code!=='ENOENT')risk.push(file)
+  }
+ }
+ return risk
 }

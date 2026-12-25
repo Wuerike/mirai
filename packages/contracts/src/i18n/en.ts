@@ -378,6 +378,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    baseRecovery: "Restore could not be confirmed. Your work is still in the stash below. Review the files before manual recovery. To list stashed new files, run git stash show -u followed by the ID.",
+    basePreserve: "Close and keep stash",
     baseOne: "1 incoming commit",
     baseAI: "Resolve with AI",
     baseScope: "The agent receives file versions and suggests changes. You decide what to apply.",

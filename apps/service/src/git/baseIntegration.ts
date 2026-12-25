@@ -8,7 +8,7 @@ import {assertWritable} from '../files/manage'
 import {baseTarget,checkBase} from '../worktrees/checkBase'
 import {git} from '../worktrees/resolveBase'
 import {workState} from './basePreview'
-import {findStash,protect,release,restore} from './baseStash'
+import {findStash,protect,release,restore,untrackedRisk} from './baseStash'
 
 const running=new Set<string>()
 export async function exclusive<T>(path:string,fn:()=>Promise<T>){
@@ -52,7 +52,7 @@ export function start(path:string,reference:string,p:BasePreviewData,draft=false
  })
 }
 
-export function advance(path:string,id:string,action:'resume'|'finish'|'abort'){
+export function advance(path:string,id:string,action:'resume'|'finish'|'abort'|'preserve'){
  return exclusive(path,async()=>{
   const op=await pendingOperation(path)
   if(!op||op.id!==id)throw stale()
@@ -60,7 +60,7 @@ export function advance(path:string,id:string,action:'resume'|'finish'|'abort'){
  })
 }
 
-async function proceed(path:string,op:BaseOperation,action:'resume'|'finish'|'abort'):Promise<BaseOperation|null>{
+async function proceed(path:string,op:BaseOperation,action:'resume'|'finish'|'abort'|'preserve'):Promise<BaseOperation|null>{
  if(await git(path,'branch','--show-current')!==op.branch)throw stale()
  if(action==='abort'&&op.stage!=='merge')throw stale()
  if(op.stage==='protect'){
@@ -111,14 +111,31 @@ async function proceed(path:string,op:BaseOperation,action:'resume'|'finish'|'ab
   await save(path,op,'restore')
  }
  if(await head(path)!==op.integrated)throw stale()
+ if(op.stage==='recovery'){
+  if(action==='preserve'){
+   await rm(await journal(path))
+   return null
+  }
+  return op
+ }
  if(op.stage==='applying'){
-  if(!await unresolved(path))throw Error('Stash '+op.stash+' · '+stale().message)
+  if(!await unresolved(path)){await save(path,op,'recovery');return op}
   await save(path,op,'restoreConflict')
   return op
  }
  if(op.stage==='restore'&&op.stash){
+  op.collisions=await untrackedRisk(path,op.stash,true)
+  if(op.collisions.length){
+   await save(path,op,'recovery')
+   return op
+  }
   await save(path,op,'applying')
-  if(await restore(path,op.stash)==='restoreConflict'){
+  const restored=await restore(path,op.stash).catch(()=>null)
+  if(!restored){
+   await save(path,op,'recovery')
+   return op
+  }
+  if(restored==='restoreConflict'){
    await save(path,op,'restoreConflict')
    return op
   }
@@ -126,6 +143,13 @@ async function proceed(path:string,op:BaseOperation,action:'resume'|'finish'|'ab
  if(op.stage==='restoreConflict'){
   if(action!=='finish')return op
   if(await unresolved(path))throw appError('baseInProgress')
+ }
+ if(op.stash){
+  op.collisions=await untrackedRisk(path,op.stash,false)
+  if(op.collisions.length){
+   await save(path,op,'recovery')
+   return op
+  }
  }
  await save(path,op,'release')
  if(op.stash)await release(path,op.stash,op.id)
@@ -141,6 +165,6 @@ export async function integrationCommand(store:Store,req:Command){
   !!store.sql.prepare('SELECT 1 FROM file_drafts WHERE worktree_id=? AND content IS NOT NULL').get(req.target.worktreeId!)
  if(hasDraft)throw stale()
  if(req.action==='base.start')return {op:await start(path,reference,req.payload.preview as BasePreviewData)}
- const action=req.action==='base.abort'?'abort':req.action==='base.finish'?'finish':'resume'
+ const action=req.action==='base.preserve'?'preserve':req.action==='base.abort'?'abort':req.action==='base.finish'?'finish':'resume'
  return {op:await advance(path,String(req.payload.id),action)}
 }
