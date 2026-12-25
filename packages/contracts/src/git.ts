@@ -49,3 +49,5 @@ export type FileDiffVersions =
   | { kind:'text'; original:string|null; modified:string|null }
   | { kind:'binary' }
   | { kind:'unavailable' }
+
+export type BaseInfo={label:string;local?:boolean;choices?:string[];count?:number;commit?:string;head?:string}

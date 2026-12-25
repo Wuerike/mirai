@@ -376,6 +376,12 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    baseCheck: "Check for updates",
+    baseChoose: "Choose remote",
+    baseChecking: "Checking…",
+    baseCurrent: "Up to date",
+    baseIncoming: "{0} incoming commits",
+    baseFailed: "Couldn't check base. Check access and try again.",
     choiceCount: "Options · {0}",
     noChoicesFound: "No matching options.",
     filterChoices: "Filter options",

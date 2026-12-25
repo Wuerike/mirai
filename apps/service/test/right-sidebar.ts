@@ -1419,3 +1419,4 @@ test('ordens de sessões e terminais são independentes por atividade e sobreviv
   assert.deepEqual(refresh('terminals.1'),['a','c','b'])
   assert.deepEqual(refresh('sessions.2'),keys)
 })
+import './baseT2'

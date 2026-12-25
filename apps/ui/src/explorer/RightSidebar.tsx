@@ -1,3 +1,5 @@
+import {monitorBase,type BaseMonitor} from './baseMonitor'
+import type {BaseInfo} from '@mirai/contracts'
 import { ExplorerSearch } from './ExplorerSearch'
 import { MenuItem, IconButton, Button, MenuButton } from '../ui'
 import { ExplorerTabs } from './ExplorerTabs'
@@ -112,6 +114,19 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const { statuses, set: setStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
   const { pulls, read: readPulls } = usePulls(activity, projects ?? [], observing)
   const ready = (projects ?? []).filter(p => p.state === 'Pronta')
+  const [bases,setBases]=useState<Record<string,BaseMonitor>>({})
+  const baseKey=JSON.stringify(ready.map(p=>[p.projectId,p.worktreeId]))
+  const environmentId=activity.target.environmentId,workspaceId=activity.target.workspaceId
+  useEffect(()=>{
+    if(activity.archived)return
+    const monitors=(JSON.parse(baseKey) as string[][]).map(([projectId,worktreeId])=>{
+      const target={environmentId,workspaceId,projectId,worktreeId}
+      const monitor=monitorBase(async remote=>await window.mirai!.command(command('base.check',target,{remote})) as BaseInfo,
+        state=>setBases(prev=>({...prev,[projectId]:{...state,read:remote=>monitor.read(remote)}})))
+      return monitor
+    })
+    return ()=>monitors.forEach(m=>m.stop())
+  },[baseKey,environmentId,workspaceId,activity.archived])
   const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
   const dot = checksDot(ready.flatMap(p => pulls[p.projectId]?.checks ?? []))
 
@@ -226,7 +241,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
           : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
             {view.tab === 'changes'
-              ? <Changes target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
+              ? <Changes base={bases[p.projectId]} target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
                 active={activeDiff && sameFolder(activeDiff.target, checkoutTarget(activity,p)) ? activeDiff : undefined}
                 onStatus={status => setStatus(p.projectId, status)}/>
               : <Checks project={()=>onProject?onProject(p.projectId):onManage()} info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}

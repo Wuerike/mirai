@@ -378,6 +378,12 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    baseCheck: "Verificar atualizações",
+    baseChoose: "Escolher remoto",
+    baseChecking: "Verificando…",
+    baseCurrent: "Em dia",
+    baseIncoming: "{0} novos commits",
+    baseFailed: "Falha ao consultar a base. Confira o acesso e tente novamente.",
     choiceCount: "Opções · {0}",
     noChoicesFound: "Nenhuma opção encontrada.",
     filterChoices: "Filtrar opções",
