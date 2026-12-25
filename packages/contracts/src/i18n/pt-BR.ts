@@ -389,7 +389,6 @@ export const ptBR = {
     writeChecked: "Escrita verificada",
     jsonInvalidPosition: "JSONC inválido na linha {0}, coluna {1} de {2}.",
     jsonInvalidSymbol: "Símbolo inválido na linha {0}, coluna {1} de {2}.",
-    themeSaved: "Tema salvo",
     useDisk: "Usar arquivo",
     keepMirai: "Manter Mirai",
     fileSetting: "Arquivo",

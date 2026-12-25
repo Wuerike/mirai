@@ -59,6 +59,13 @@ Nos ajustes, restaure agente, modelo e esforço.
 Confira a persistência dos padrões ao reabrir e o descarte de uma escolha
 pendente no compositor com Escape.
 
+Em Configurações, execute `node --test apps/desktop/test/settings.mjs` após o build.
+Role Atalhos e busque “editor” na lateral. Troque a consulta por “terminal” e
+confira o topo e o foco. Em Editor e terminal, informe zero, saia do campo e
+volte ao tamanho de fonte original. Confira se o alerta desaparece e a descrição
+continua vinculada. Compare com o prazo de Arquivamento. Em Aparência e idioma,
+altere a posição da atividade e confira se Cores permanece no lugar.
+
 Na história **Segmentos**, alterne a visualização com teclado, confira o
 nome acessível quando o texto estiver oculto e teste o bloqueio antes de
 executar a consulta. Compare a troca de modo no editor, no diff, no uso da

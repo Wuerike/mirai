@@ -310,7 +310,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .settings-control-value .choice { min-width:0; }
 .settings-row-actions { display:flex; justify-content:flex-end; min-height:var(--h-md); }
 .settings-row-error { grid-column:1/-1; }
-.settings-group-notice { padding:0 18px 12px; color:var(--muted); font-size:var(--fs-sm); }
 .setting-state { color:var(--muted); font-size:var(--fs-xs); font-weight:500; }
 @container (max-width:32rem) {
  .settings-card > .settings-row { grid-template-columns:minmax(0,1fr); padding:12px 14px; }

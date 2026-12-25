@@ -8,7 +8,7 @@ import {Icon} from '../Icon'
 import {useSidebarOrder} from '../workspaces/OrderedSection'
 import {useActivitySwitch} from '../workspaces/useActivitySwitch'
 import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, SearchChoice} from './index'
-import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
+import {SettingsGroup,SettingsRow,settingDescription} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
 import {defaultTheme,presets} from '../settings/appearance'
@@ -29,7 +29,7 @@ export function Preferencias(){
     <Input type="search" value={filter} aria-label={en?'Filter preferences':'Filtrar preferências'} placeholder={en?'Filter preferences':'Filtrar preferências'} onChange={e=>search(e.target.value)}/>
     {show(0)||show(1)?<SettingsGroup title={en?'Appearance':'Aparência'}>
       {show(0)&&<SettingsRow id="workbench.colorTheme" title={rows[0]} description={en?'Palette for the workspace and editor.':'Paleta da área de trabalho e do editor.'}>
-        <Select id="workbench.colorTheme" data-preference="theme" value={preset} onChange={event=>select(event.target.value)}>
+        <Select aria-describedby={settingDescription('workbench.colorTheme')} id="workbench.colorTheme" data-preference="theme" value={preset} onChange={event=>select(event.target.value)}>
           {Object.entries(presets).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}
         </Select>
       </SettingsRow>}
@@ -40,8 +40,8 @@ export function Preferencias(){
       </SettingsRow>}
       {show(1)&&<SettingsRow id="font" title={rows[1]} description={en?'Adjust text in the integrated terminal without changing the editor or conversation.':'Ajuste o texto do terminal integrado sem alterar o tamanho da fonte do editor ou da conversa.'}
         actions={!invalid&&font!=='13'&&<IconButton data-restore="font" icon="restore" label={t('restorePreference')} onClick={()=>setFont('13')}/>}
-        error={invalid&&<p id="font-error" role="alert">{en?'Enter a positive integer.':'Informe um inteiro positivo.'}</p>}>
-        <Input id="font" type="number" aria-invalid={invalid} aria-describedby={invalid?'font-error':undefined} value={font} onChange={e=>setFont(e.target.value)}/>
+        error={invalid&&<p role="alert">{en?'Enter a positive integer.':'Informe um inteiro positivo.'}</p>}>
+        <Input id="font" type="number" aria-invalid={invalid} aria-describedby={settingDescription('font',invalid)} value={font} onChange={e=>setFont(e.target.value)}/>
       </SettingsRow>}
     </SettingsGroup>:<EmptyState level={2} title={en?'No results':'Nenhum resultado'}/>}
    </Page>

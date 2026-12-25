@@ -17,18 +17,22 @@ export function SettingsGroup({title,children,actions,group}:{title?:ReactNode;c
   <div className="settings-card">{children}</div>
  </section>
 }
+export function settingDescription(id:string,hasError=false){
+ return hasError ? `${id}-description ${id}-error` : `${id}-description`
+}
+
 export function SettingsRow({title,description,id,children,actions,readonly=false,technical,error}:{title:ReactNode;description?:ReactNode;id?:string;children:ReactNode;actions?:ReactNode;readonly?:boolean;technical?:string;error?:ReactNode}){
  return <div className="preference-row settings-row" data-setting-key={technical??id}>
   <div className="settings-row-copy">
    {id?<label htmlFor={id} title={technical}>{title}</label>:<strong title={technical}>{title}</strong>}
-   {description&&<p className="field-hint">{description}</p>}
+   {description&&<p id={id && settingDescription(id)} className="field-hint">{description}</p>}
    {readonly&&<small title={t('defaultsReadOnly')} className="setting-state"><Icon name="lock"/></small>}
   </div>
   <div className="preference-control settings-row-control">
    <div className="settings-control-value">{children}</div>
    <div className="settings-row-actions">{actions}</div>
   </div>
-  {error&&<div className="settings-row-error">{error}</div>}
+  {error&&<div id={id && id+"-error"} className="settings-row-error">{error}</div>}
  </div>
 }
 export type PreferenceKey=keyof typeof preferenceCatalog

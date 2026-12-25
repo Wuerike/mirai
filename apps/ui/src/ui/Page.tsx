@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 /** A management page: its title (the page's h1), an optional lede and actions, then the content. */
-export function Page({title,titleExtra,lede,actions,label,className,children}:{
-  title:ReactNode;titleExtra?:ReactNode;lede?:ReactNode;actions?:ReactNode;label?:string;className?:string;children?:ReactNode
+export function Page({ref,title,titleExtra,lede,actions,label,className,children}:{
+  ref?:Ref<HTMLElement>;title:ReactNode;titleExtra?:ReactNode;lede?:ReactNode;actions?:ReactNode;label?:string;className?:string;children?:ReactNode
 }) {
-  return <section className={className ? `page ${className}` : 'page'} aria-label={label ?? (typeof title==='string' ? title : undefined)}>
+  return <section ref={ref} className={className ? `page ${className}` : 'page'} aria-label={label ?? (typeof title==='string' ? title : undefined)}>
     <header className="page-header">
       <div className="page-title"><h1>{title}</h1>{titleExtra}</div>
       {lede && <p className="page-lede">{lede}</p>}

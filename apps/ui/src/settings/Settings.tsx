@@ -6,7 +6,7 @@ import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile,type PreferenceScope} from "./profile"
 import { t } from './text'
-import { useEffect,useState } from 'react'
+import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { AccessModePicker } from '../sessions/AccessModePicker'
 import { toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
@@ -17,7 +17,7 @@ import { Shortcuts,useShortcutActions } from './Shortcuts'
 import {matchesShortcut,type ShortcutFilters} from './shortcutView'
 import {useLocale} from './locale'
 import {slots,type Slot} from './appearance'
-import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
+import {PreferenceRow,SettingsGroup,SettingsRow,settingDescription} from './SettingsRow'
 import {Icon} from '../Icon'
 import {modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
 import type {useAgentInventory} from './useAgentInventory'
@@ -89,6 +89,11 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
   agents:ReturnType<typeof useAgentInventory>;openGuide?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
   const {diagnostics,autosaves}=useProfile()
+  const panel=useRef<HTMLElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset scroll only when the query or filter changes, never on autosave.
+  useLayoutEffect(()=>{
+    panel.current?.scrollTo({top:0,behavior:'instant'})
+  },[search.query,search.modified])
   const [shortcutFilters,setShortcutFilters]=useState<ShortcutFilters>({query:'',categories:[]})
   const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
   const results=useSettingResults(search),searching=activeSearch(search)
@@ -101,19 +106,18 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
    }
    window.addEventListener('keydown',keydown,true);return ()=>window.removeEventListener('keydown',keydown,true)
   },[searching,setSearch,focusSearch])
-  const automatic=searching||['preferences','archive','sessions','appearance'].includes(page)
   const visibleScopes=searching?[...results.keys()]:[page]
+  const automatic=visibleScopes.some(scope=>['preferences','archive','sessions','appearance'].includes(scope))
   const statuses=visibleScopes.flatMap(scope=>scope==='updates'?[]:autosaves[scope]?[autosaves[scope]!]:[])
   const autosave=statuses.find(status=>status.phase==='saving')??statuses.find(status=>status.phase==='failed')??statuses[0]
   const failed=autosave?.phase==='failed'
   const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(patch:Settings){void updateSettings(patch)}
-  return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
-    lede={page==='preferences'&&!searching?t('autosaveHint'):undefined}
+  return <Page ref={panel} title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
+    lede={automatic && <span role="status" className="save-status" data-save-state={autosave?.phase}>
+      {!autosave?t('autosaveHint'):autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?'✓ '+t('settingsSaved'):t('unsaved')}
+    </span>}
     titleExtra={<>
-      {automatic&&autosave&&(autosave.phase!=='saved'||page!=='appearance'||searching)&&<span role="status" className="save-status" data-save-state={autosave.phase}>
-        {autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?'✓ '+t('settingsSaved'):t('unsaved')}
-      </span>}
       {!searching&&(automatic||page==='shortcuts')&&<ResetAction keys={page==='shortcuts'?[]:preferenceKeys(page)} scope="page" shortcuts={page==='shortcuts'} menu/>}
     </>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
@@ -145,10 +149,10 @@ export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
-    <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({'mirai.sessions.accessMode':accessMode})}/></PreferenceRow>
+    <PreferenceRow name="mirai.sessions.accessMode" id="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker id="mirai.sessions.accessMode" aria-describedby={settingDescription('mirai.sessions.accessMode')} value={defaults.accessMode} onChange={accessMode=>apply({'mirai.sessions.accessMode':accessMode})}/></PreferenceRow>
    </SettingsGroup>}
    {show('mirai.sessions.toolCalls')&&<SettingsGroup group="display">
-    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><Select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({'mirai.sessions.toolCalls':e.target.value as ToolCalls})}>
+    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><Select id="mirai.sessions.toolCalls" aria-describedby={settingDescription('mirai.sessions.toolCalls')} value={defaults.toolCalls} onChange={e=>apply({'mirai.sessions.toolCalls':e.target.value as ToolCalls})}>
      {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </Select></PreferenceRow>
    </SettingsGroup>}
@@ -160,7 +164,7 @@ export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(pa
  const days=Number(text),valid=Number.isSafeInteger(days)&&days>0
  return <SettingsGroup group="retention">
   <PreferenceRow name="mirai.sessions.archiveDays" id="mirai.sessions.archiveDays" title={t('defaultDeletionPeriodDays')} description={t('defaultDeletionPeriodHint')} error={!valid&&<p role="alert">{t('invalidDeletionPeriod')}</p>}>
-   <Input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
+   <Input id="mirai.sessions.archiveDays" aria-invalid={!valid} aria-describedby={settingDescription('mirai.sessions.archiveDays',!valid)} type="number" inputMode="numeric" min={1} step={1} required value={text}
     onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({'mirai.sessions.archiveDays':value})}}/>
   </PreferenceRow>
  </SettingsGroup>

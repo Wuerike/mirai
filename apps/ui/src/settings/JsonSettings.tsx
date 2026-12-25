@@ -9,7 +9,7 @@ import {readConfig} from '../../../../packages/contracts/src/jsonc'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {choices,defaults,labels,preferenceCatalog,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
-import {PreferenceRow,SettingsGroup,SettingsSection,SettingsRow,type PreferenceKey} from './SettingsRow'
+import {PreferenceRow,SettingsGroup,SettingsSection,SettingsRow,settingDescription,type PreferenceKey} from './SettingsRow'
 const Editor=lazy(()=>import('../files/CodeEditor'))
 const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'editor.fontFamily':'fontEditor',
@@ -24,12 +24,15 @@ function Property({name,value}:{name:PreferenceKey,value:unknown}){
  const autosave=useProfile().autosaves.preferences
  const formatted=String(value)
  const [draft,setDraft]=useState(formatted)
- useEffect(()=>setDraft(formatted),[formatted])
+
  const locale=useLocale()
  const title=preferenceNames[name]?t(preferenceNames[name]):preferenceCatalog[name].title[locale]
  const font=isFontSize(name)
  const options=choices[name]??(typeof value==='boolean'?['true','false']:undefined)
  const [err,setErr]=useState('')
+ useEffect(()=>{setDraft(formatted);setErr('')},[formatted])
+ const failed=autosave?.phase==='failed'&&autosave.field===name
+ const describedBy=settingDescription(name,failed||!!err)
  function apply(){
   try{
    const input=typeof value==='number'?Number(draft):draft
@@ -38,14 +41,14 @@ function Property({name,value}:{name:PreferenceKey,value:unknown}){
    void updateSettings({[name]:input})
   }catch{setErr(t('invalidPreference',title))}
  }
- return <PreferenceRow name={name} id={name} title={title} error={<>
- {autosave?.phase==='failed'&&autosave.field===name&&<div className="save-failure" role="alert">
+ return <PreferenceRow name={name} id={name} title={title} error={(failed||!!err)&&<>
+ {failed&&<div className="save-failure" role="alert">
  {t('settingsSaveFailed')} <Button onClick={autosave.retry}>{t('retryProjectPreparation')}</Button></div>}
  {err&&<span role="alert">{err}</span>}
  </>}>
- {options?<Select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
+ {options?<Select aria-describedby={describedBy} id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
  {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</Select>:
- <Input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
+ <Input {...(font?fontSizeRange:{})} aria-describedby={describedBy} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>{setDraft(e.target.value);if(e.target.value===formatted)setErr('')}} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
  {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
  </PreferenceRow>
 }

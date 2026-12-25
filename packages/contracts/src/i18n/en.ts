@@ -387,7 +387,6 @@ export const en = {
     writeChecked: "Write access verified",
     jsonInvalidPosition: "Invalid JSONC at line {0}, column {1} in {2}.",
     jsonInvalidSymbol: "Invalid symbol at line {0}, column {1} in {2}.",
-    themeSaved: "Theme saved",
     useDisk: "Use file",
     keepMirai: "Keep Mirai changes",
     fileSetting: "File",
