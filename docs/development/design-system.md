@@ -4,29 +4,29 @@ Para implementar uma mudança, siga o [guia de desenvolvimento](desenvolvimento-
 
 ## Contratos e exemplos
 
-A [entrada pública](../apps/ui/src/ui/index.ts) reúne as primitivas do renderer. Na raiz,
+A [entrada pública](../../apps/ui/src/ui/index.ts) reúne as primitivas do renderer. Na raiz,
 `npm run storybook` abre o catálogo local na porta 6006. Escolha a paleta e o
 idioma na barra superior. Compare em largura normal e em 320 px. As histórias
-usam a [mesma entrada de estilos](../apps/ui/src/styles.ts) do aplicativo e dados locais.
+usam a [mesma entrada de estilos](../../apps/ui/src/styles.ts) do aplicativo e dados locais.
 Os exemplos de tela demonstram estrutura e estados. Integrações com Git,
 Monaco, xterm e o perfil exigem revisão no Electron.
 
 | Contrato e exemplo | Uso e verificação |
 |---|---|
-| [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
-| [Button e IconButton](../apps/ui/src/ui/Button.tsx) · [Variantes](../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
-| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. Use `wrap` no [editor Markdown](../apps/ui/src/files/MarkdownEditor.tsx) para quebrar a barra em linhas e preservar a ordem dos comandos. A [busca de arquivos](../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
-| [SegmentedControl](../apps/ui/src/ui/Button.tsx) · [Segmentos e Comentários](../apps/ui/src/ui/Actions.stories.tsx) | Para alternar a visualização de [consultas](../apps/ui/src/files/QueryView.tsx) ou filtrar [comentários](../apps/ui/src/explorer/Checks.tsx), passe um nome de grupo e opções de valor único. Um botão permanece pressionado. Tab pula opções desabilitadas. Enter e Espaço ativam a opção em foco. |
-| [Input](../apps/ui/src/ui/Input.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../apps/ui/src/files/SaveUntitledDialog.tsx). |
-| [Textarea](../apps/ui/src/ui/Input.tsx) · [Conversa](../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../apps/ui/src/explorer/Changes.tsx). |
-| [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
-| [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
-| [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
-| [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
-| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. Em janelas estreitas, o trilho de 48 px permanece visível. Cada ícone abre a seção em um painel flutuante sobre o conteúdo, sem deslocar as abas. Escape fecha o painel e devolve o foco ao acionador. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
-| [Dialog e ConfirmDialog](../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
-| [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
-| [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. Ao alterar o valor, mostre a ação lateral de restaurar sem acrescentar texto ou mudar a altura da linha. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
+| [Tokens](../../apps/ui/src/styles/tokens.css) · [Fundamentos](../../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Em controles pressionados, mantenha o texto legível sobre selected, com o estado indicado também pelo fundo e pelo papel acessível. Combine avisos com texto. Use sans para leitura e mono para código. Compare as seis paletas em Aparência. |
+| [Button e IconButton](../../apps/ui/src/ui/Button.tsx) · [Variantes](../../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
+| [Toolbar](../../apps/ui/src/ui/Button.tsx) · [Explorador](../../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. Use `wrap` no [editor Markdown](../../apps/ui/src/files/MarkdownEditor.tsx) para quebrar a barra em linhas e preservar a ordem dos comandos. A [busca de arquivos](../../apps/ui/src/explorer/ExplorerSearch.tsx) reúne o campo e o botão de fechar somente enquanto a busca está aberta. Confira a abertura pelo menu de contexto da aba Arquivos e pelo atalho de busca. |
+| [SegmentedControl](../../apps/ui/src/ui/Button.tsx) · [Segmentos e Comentários](../../apps/ui/src/ui/Actions.stories.tsx) | Para alternar a visualização de [consultas](../../apps/ui/src/files/QueryView.tsx) ou filtrar [comentários](../../apps/ui/src/explorer/Checks.tsx), passe um nome de grupo e opções de valor único. Um botão permanece pressionado. Tab pula opções desabilitadas. Enter e Espaço ativam a opção em foco. |
+| [Input](../../apps/ui/src/ui/Input.tsx) · [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../../apps/ui/src/files/SaveUntitledDialog.tsx). |
+| [Textarea](../../apps/ui/src/ui/Input.tsx) · [Conversa](../../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../../apps/ui/src/explorer/Changes.tsx). |
+| [Check e Select](../../apps/ui/src/ui/Input.tsx) · [Escolhas](../../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
+| [SearchChoice](../../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
+| [MenuButton](../../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../../apps/ui/src/ui/Menu.tsx) · [Menus](../../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
+| [AnchoredPanel](../../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
+| [RailAction](../../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. Em janelas estreitas, o trilho de 48 px permanece visível. Cada ícone abre a seção em um painel flutuante sobre o conteúdo, sem deslocar as abas. Escape fecha o painel e devolve o foco ao acionador. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
+| [Dialog e ConfirmDialog](../../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
+| [Page, EmptyState e Notice](../../apps/ui/src/ui/Page.tsx) · [Composições](../../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../../apps/ui/src/settings/Settings.tsx), [Conversa](../../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../../apps/ui/src/App.tsx). |
+| [SettingsGroup e SettingsRow](../../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. Ao alterar o valor, mostre a ação lateral de restaurar sem acrescentar texto ou mudar a altura da linha. As seções de Configurações abrem no topo e compartilham uma coluna central de até 768 px. A linha do título reserva no mínimo 32 px, com ou sem menu. Alterne entre Atalhos e Arquivamento e confira se o título e as bordas dos cartões continuam alinhados ao aparecer a barra de rolagem. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
 
 A história Explorador usa Toolbar via ExplorerSearch. A história Confirmação
 mostra Dialog e DialogFooter por meio de ConfirmDialog. Para a busca no
@@ -55,41 +55,41 @@ essas interações. Preserve os eventos da janela e os atalhos dos editores.
 
 ## Como testar as composições
 
-- Na [barra de título](../apps/ui/src/WindowTitleBar.tsx), a marca é uma
+- Na [barra de título](../../apps/ui/src/WindowTitleBar.tsx), a marca é uma
   imagem estática, centralizada na altura da barra e alinhada à coluna
   de ícones. Não recebe foco, dica ou realce ao passar o ponteiro.
   O título central é sempre **Mirai**. O fundo acompanha
   `--rail`. Arraste pelo título ou pelos espaços livres. Os dois botões
   antes dos controles da janela alternam a navegação e o explorador.
   O segundo fica desabilitado quando a tela não tem explorador. O desenho
-  e `aria-expanded` indicam qual painel está aberto. Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx),
+  e `aria-expanded` indicam qual painel está aberto. Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx),
   teste Tab, Enter e Espaço. No Electron, confira o espaço dos controles
   nativos com zoom, a volta do foco com Escape em janelas estreitas e
   a preservação da aba do explorador ao reabrir.
-- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), percorra as [abas reais](../apps/ui/src/tabs/WorkspaceTabs.tsx) com setas e feche todas com Delete. Reabra pelo navegador de arquivos. Redimensione o painel e atualize Git para ver espera e falha. Arraste, divisores e persistência dependem do Electron.
-- Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), envie uma mensagem. A primeira tentativa simula uma falha e mantém o texto. Tente novamente e acrescente mensagens até rolar o histórico. No aplicativo o compositor mantém o textarea próprio para menções, colagem de anexos, IME e histórico.
-- Em [Preferências](../apps/ui/src/ui/Layouts.stories.tsx), corrija o tamanho de fonte, filtre e remova o filtro. Em [Confirmação](../apps/ui/src/ui/Actions.stories.tsx), cancele, abra novamente e confirme duas vezes. A primeira resposta simula falha recuperável.
-- Em [Explorador](../apps/ui/src/ui/Actions.stories.tsx), compare busca aberta e fechada. O aplicativo devolve o foco à raiz da árvore e a história usa a aba Arquivos como destino. Compare a navegação de [Menus](../apps/ui/src/ui/Actions.stories.tsx) no gatilho e no contexto.
+- Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx), percorra as [abas reais](../../apps/ui/src/tabs/WorkspaceTabs.tsx) com setas e feche todas com Delete. Reabra pelo navegador de arquivos. Redimensione o painel e atualize Git para ver espera e falha. Arraste, divisores e persistência dependem do Electron.
+- Em [Conversa](../../apps/ui/src/ui/Layouts.stories.tsx), envie uma mensagem. A primeira tentativa simula uma falha e mantém o texto. Tente novamente e acrescente mensagens até rolar o histórico. No aplicativo o compositor mantém o textarea próprio para menções, colagem de anexos, IME e histórico.
+- Em [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx), corrija o tamanho de fonte, filtre e remova o filtro. Em [Confirmação](../../apps/ui/src/ui/Actions.stories.tsx), cancele, abra novamente e confirme duas vezes. A primeira resposta simula falha recuperável.
+- Em [Explorador](../../apps/ui/src/ui/Actions.stories.tsx), compare busca aberta e fechada. O aplicativo devolve o foco à raiz da árvore e a história usa a aba Arquivos como destino. Compare a navegação de [Menus](../../apps/ui/src/ui/Actions.stories.tsx) no gatilho e no contexto.
 
-Use controles nativos diretamente para cor, arquivo e a caixa de combinação ancorada de [projetos](../apps/ui/src/projects/Catalog.tsx). O seletor de formato de Markdown mantém botões próprios para mostrar negrito, itálico e outros estilos. Os editores e a grade virtual de dados têm métricas de linha próprias. As ações ao redor deles seguem a escala compartilhada.
+Use controles nativos diretamente para cor, arquivo e a caixa de combinação ancorada de [projetos](../../apps/ui/src/projects/Catalog.tsx). O seletor de formato de Markdown mantém botões próprios para mostrar negrito, itálico e outros estilos. Os editores e a grade virtual de dados têm métricas de linha próprias. As ações ao redor deles seguem a escala compartilhada.
 
-Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [Disclosure](../apps/ui/src/ui/Button.tsx) com `tool` reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
+Em [Controles da conversa](../../apps/ui/src/ui/Actions.stories.tsx), [Disclosure](../../apps/ui/src/ui/Button.tsx) com `tool` reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
 
-No [catálogo de modelos](../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
+No [catálogo de modelos](../../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas. Quando a altura disponível junto ao compositor não comporta a lista, o catálogo usa a área da janela e permite rolar o painel. A opção focada deve ficar inteiramente visível.
 
-Em [Catálogo](../apps/ui/src/ui/Actions.stories.tsx), pesquise Mini e escolha um
+Em [Catálogo](../../apps/ui/src/ui/Actions.stories.tsx), pesquise Mini e escolha um
 nível de esforço durante a detecção. O nome do modelo aparece na linha
 selecionada, sem se repetir no painel de esforço. Ao concluir a detecção,
 a busca, o filtro e a escolha continuam ativos. Limpe a busca e filtre por
 OpenCode. Escolha Plain e depois Fast para conferir os estados sem níveis
 e com níveis de esforço.
 
-A barra do [compositor](../apps/ui/src/chat/Composer.tsx) mantém uma linha.
+A barra do [compositor](../../apps/ui/src/chat/Composer.tsx) mantém uma linha.
 O modelo pode receber reticências. O nome acessível e o título preservam a seleção.
 À direita ficam acesso, contexto da sessão quando disponível e envio ou interrupção.
 Até 700 px de conversa, a marca substitui o nome do agente quando há modelo.
 Até 555 px o acesso mostra só o escudo com marca de aprovação ou alerta de acesso total.
-Até 415 px o esforço fica disponível no seletor. Confira em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx)
+Até 415 px o esforço fica disponível no seletor. Confira em [Conversa](../../apps/ui/src/ui/Layouts.stories.tsx)
 a troca de acesso e o retorno do foco com Escape.
 
 O menu acompanha as bordas esquerda e direita do compositor, inclusive ao
@@ -112,16 +112,16 @@ a espera e já permitem usar os resultados disponíveis.
 
 ## Composição de menus
 
-Use [MenuOption](../apps/ui/src/ui/Menu.tsx) dentro de MenuButton com a função padrão de
+Use [MenuOption](../../apps/ui/src/ui/Menu.tsx) dentro de MenuButton com a função padrão de
 lista. Passe selected para o valor atual. Use MenuItem para executar uma
-ação em um menu. Em [Menus](../apps/ui/src/ui/Actions.stories.tsx), escolha o limite com
+ação em um menu. Em [Menus](../../apps/ui/src/ui/Actions.stories.tsx), escolha o limite com
 as setas e Enter, reabra e confira o foco no valor escolhido. Compare com
-o [filtro de configurações](../apps/ui/src/settings/Settings.tsx), a origem de skills e o modo de acesso do chat.
+o [filtro de configurações](../../apps/ui/src/settings/Settings.tsx), a origem de skills e o modo de acesso do chat.
 Uma lista com busca usa SearchChoice. Para sugestões do compositor, o
 textarea mantém o foco e aponta para a lista e a opção ativa por
 aria-controls e aria-activedescendant enquanto a lista estiver aberta.
 
-A [superfície](../apps/ui/src/styles/base.css) usa raised, line e shadow-pop. Reserve
+A [superfície](../../apps/ui/src/styles/base.css) usa raised, line e shadow-pop. Reserve
 8 px até a borda da janela. Os itens comuns têm altura mínima de 32 px.
 Os grupos de contexto do explorador usam 28 px. Mantenha o ícone antes
 do rótulo, a descrição em small dentro do mesmo span e o atalho em kbd
@@ -182,7 +182,7 @@ a barra de ícones. O mínimo da conversa exclui as bordas.
 A janela mínima de 500 × 480 px deixa 440 px para uma coluna, 438 px
 úteis para a conversa e 414 px para o compositor. Duas colunas exigem
 944 px de janela com as duas laterais recolhidas. Em grupos empilhados,
-[usePaneSize](../apps/ui/src/tabs/paneSize.ts) também reserva em cada
+[usePaneSize](../../apps/ui/src/tabs/paneSize.ts) também reserva em cada
 coluna a largura medida da barra externa de rolagem. Com uma barra de
 10 px, por exemplo, o limite passa a 964 px. Esses valores se aplicam à
 área de sessões. Outras telas, como Preferências, têm sua própria reserva.
@@ -203,7 +203,7 @@ coluna a largura medida da barra externa de rolagem. Com uma barra de
    outra lateral ou reunir grupos e voltar a arrastar. Ocultar um painel
    libera o espaço sem aumentar sozinho o painel que estava em uso.
 
-Os [divisores laterais](../apps/ui/src/SidebarResizer.tsx) aceitam setas
+Os [divisores laterais](../../apps/ui/src/SidebarResizer.tsx) aceitam setas
 horizontais em passos de 16 px. Home move o divisor para a esquerda e End
 para a direita. Assim, Home amplia o explorador e reduz a navegação.
 Duplo clique solicita a largura inicial. Todos os caminhos respeitam o
@@ -211,7 +211,7 @@ mesmo limite, inclusive quando o valor inicial já não cabe. O foco de
 teclado permanece no divisor. O máximo anunciado por `aria-valuemax`
 corresponde ao máximo que o usuário consegue atingir naquele momento.
 
-O [divisor central](../apps/ui/src/tabs/PaneDivider.tsx) redistribui
+O [divisor central](../../apps/ui/src/tabs/PaneDivider.tsx) redistribui
 somente a área dos grupos. Uma proporção de 60/40 pode aparecer como
 50/50 no mínimo. Arrastar ou pressionar uma seta sem deslocamento visível
 preserva a proporção anterior. Um movimento efetivo grava a nova escolha.
@@ -301,7 +301,7 @@ temporários da janela compacta.
 
 #### Como verificar o contrato
 
-- Em [Ações → Redimensionamento](../apps/ui/src/ui/Actions.stories.tsx),
+- Em [Ações → Redimensionamento](../../apps/ui/src/ui/Actions.stories.tsx),
   pressione Home no divisor direito. O explorador para em 332 px. A
   conversa fica com 438 px úteis. A seta para a direita no divisor
   esquerdo mantém a navegação em 400 px.
@@ -327,16 +327,16 @@ Blocos idênticos em posições diferentes têm IDs distintos. O cache em
 memória guarda até 48 desenhos. A prévia editável de arquivos Markdown
 usa o fluxo do editor.
 
-- Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), cada mensagem tem um balão ajustado ao texto. As enviadas ficam à direita sobre `--chat-user-bg`. As respostas e mensagens de outras sessões ficam à esquerda sobre `--raised`, com o autor dentro do balão. Código em bloco, tabelas, diagramas e fórmulas em destaque podem usar toda a largura da coluna. A rolagem horizontal fica no conteúdo largo. Ferramentas e avisos mantêm linhas próprias.
-- A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.
-- O [rodapé de assinaturas](../apps/ui/src/SubscriptionFooter.tsx) acompanha o ambiente dos agentes. Trocar de atividade no mesmo ambiente mantém os valores e as leituras em andamento, sem detectar agentes novamente. Cada distribuição WSL tem seu próprio ambiente. Atualizar pelo painel ou detectar agentes novamente consulta os dados atuais.
-- [Disclosure](../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx)
-  reúne resumo e seta para [grupos](../apps/ui/src/chat/rows/Folds.tsx) e pensamentos. Use turn para a divisão
+- Em [Conversa](../../apps/ui/src/ui/Layouts.stories.tsx), cada mensagem tem um balão ajustado ao texto. As enviadas ficam à direita sobre `--chat-user-bg`. As respostas e mensagens de outras sessões ficam à esquerda sobre `--raised`, com o autor dentro do balão. Código em bloco, tabelas, diagramas e fórmulas em destaque podem usar toda a largura da coluna. A rolagem horizontal fica no conteúdo largo. Ferramentas e avisos mantêm linhas próprias.
+- A linha da atividade e a [conversa](../../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.
+- O [rodapé de assinaturas](../../apps/ui/src/SubscriptionFooter.tsx) acompanha o ambiente dos agentes. Trocar de atividade no mesmo ambiente mantém os valores e as leituras em andamento, sem detectar agentes novamente. Cada distribuição WSL tem seu próprio ambiente. Atualizar pelo painel ou detectar agentes novamente consulta os dados atuais.
+- [Disclosure](../../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../../apps/ui/src/ui/Actions.stories.tsx)
+  reúne resumo e seta para [grupos](../../apps/ui/src/chat/rows/Folds.tsx) e pensamentos. Use turn para a divisão
   entre turnos. Um pensamento sem conteúdo expansível é um estado textual.
-- [Button](../apps/ui/src/ui/Button.tsx) com variant="option" em [Variantes](../apps/ui/src/ui/Actions.stories.tsx)
+- [Button](../../apps/ui/src/ui/Button.tsx) com variant="option" em [Variantes](../../apps/ui/src/ui/Actions.stories.tsx)
   aceita texto e descrição. Use aria-pressed quando a pergunta permitir
   marcar respostas. Uma sugestão de título aplica a escolha imediatamente.
-- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
+- Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
   abas por aria-owns. Fechar e renomear têm controles próprios na mesma
   faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
   Use **Abrir 20 abas** para conferir a prioridade de largura da ativa.
@@ -346,11 +346,11 @@ usa o fluxo do editor.
   confirmação de alterações pendentes da faixa. Na lista, ↑ e ↓ percorrem
   as linhas, ← e → alternam entre título e X e Escape volta ao acionador.
   Quando todas as abas cabem, o acionador desaparece.
-- As [abas do explorador](../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
+- As [abas do explorador](../../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
   o contorno das centrais. A aba ativa se une ao fundo do explorador.
   As três abas são fixas. O botão na barra de título recolhe a lateral inteira e
   reabri-la devolve o foco à aba ativa. Verifique as setas, Home e End.
-  Na história [Explorador](../apps/ui/src/ui/Actions.stories.tsx), reduza a
+  Na história [Explorador](../../apps/ui/src/ui/Actions.stories.tsx), reduza a
   largura até o mínimo de 240 px. A aba ativa mantém o ícone e o nome
   completo. Só as abas inativas podem ocultar o nome.
   Distribua a largura livre entre as três abas e alinhe os ícones de 17 px
@@ -359,7 +359,7 @@ usa o fluxo do editor.
   O conteúdo começa logo abaixo das abas. O menu de contexto de Arquivos
   oferece busca e recolhimento das pastas. Confira clique direito e Shift+F10.
 - As cores dos provedores vêm de --provider-claude, --provider-opencode
-  e --provider-copilot em [tokens.css](../apps/ui/src/styles/tokens.css). O nome do
+  e --provider-copilot em [tokens.css](../../apps/ui/src/styles/tokens.css). O nome do
   agente acompanha a marca.
 
 ## Limites dos controles locais
@@ -391,8 +391,8 @@ ele depender de janelas, atalhos nativos ou persistência.
 
 ## Tokens e layout
 
-A escala em [tokens.css](../apps/ui/src/styles/tokens.css) dá as medidas. Os papéis
-semânticos dão a finalidade. As regras de [base.css](../apps/ui/src/styles/base.css)
+A escala em [tokens.css](../../apps/ui/src/styles/tokens.css) dá as medidas. Os papéis
+semânticos dão a finalidade. As regras de [base.css](../../apps/ui/src/styles/base.css)
 aplicam a densidade e controlam a geometria interna dos componentes.
 
 - Para novos estilos de tela, use papéis públicos adequados à região. Os
@@ -411,15 +411,15 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   Extraia uma nova composição quando consumidores reais compartilharem
   as mesmas regras de distribuição, quebra e foco. Trate as diferenças
   exclusivas da funcionalidade junto dela.
-- Aplique paletas por [Aparência](../apps/ui/src/settings/appearance.ts) e pelos papéis
+- Aplique paletas por [Aparência](../../apps/ui/src/settings/appearance.ts) e pelos papéis
   de cor compartilhados. Preserve cores individuais, seleção e persistência.
   Ao mudar opções salvas, confira perfil novo e anterior após reabrir.
-- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a faixa de abas, os
+- Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx), a faixa de abas, os
   cabeçalhos da navegação e do explorador e a barra da janela estreita
   compartilham `--panel-header`. A aba ativa acompanha `--canvas`. A lista
   de sessões usa `--side` e o explorador usa `--explorer-bg`, inclusive no
   cabeçalho fixo de cada repositório. O compositor usa `--composer-bg`.
-- Em [Atividades](../apps/ui/src/ui/Layouts.stories.tsx), a atividade aberta
+- Em [Atividades](../../apps/ui/src/ui/Layouts.stories.tsx), a atividade aberta
   usa `--navigation` no cabeçalho e `--on-navigation` no texto e nos ícones.
   O grupo de sessões usa `--activity-surface`. A sessão atual usa `--side`
   no fundo e `--navigation` no título e no ícone. Recolher mantém o destaque.
@@ -447,7 +447,7 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   selecionado (`--selected`) e a seleção de texto (`--selection`) na
   conversa, no editor e no terminal. Em uma lista, o foco pode estar em
   outra opção e continua usando **Ações e foco** (`mirai.colors.accent`).
-- Em [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx), compare as cores
+- Em [Fundamentos](../../apps/ui/src/ui/Foundations.stories.tsx), compare as cores
   de Git, `--faint`, `--accent-ink` e `--navigation` sobre `--side`,
   `--explorer-bg`, `--hover` e `--selected`.
   Nas seis paletas de fábrica, mantenha contraste mínimo de 4,5:1 nessas
@@ -455,16 +455,16 @@ aplicam a densidade e controlam a geometria interna dos componentes.
 
 ## Evolução e custo das verificações
 
-Ao alterar a [API](../apps/ui/src/ui/index.ts), mantenha o vínculo entre exportação, contrato,
+Ao alterar a [API](../../apps/ui/src/ui/index.ts), mantenha o vínculo entre exportação, contrato,
 história e consumidor. Registre finalidade, alternativas, limites, combinações
 válidas, propriedades, eventos, teclado, nome, foco e estados. Demonstre os
 casos relevantes em pouco espaço, com textos extremos e nas densidades e
 paletas afetadas. Confirme que o tipo protege combinações inválidas e que
 os atributos repassados preservam a interação e o encapsulamento.
 
-Para [useContentFind](../apps/ui/src/ui/ContentFind.tsx), confira Ctrl/Cmd+F, Enter, Shift+Enter
-e Escape no painel ativo de [Markdown](../apps/ui/src/files/MarkdownEditor.tsx) e da
-[conversa](../apps/ui/src/chat/TimelineView.tsx). Preserve o foco dos diálogos abertos.
+Para [useContentFind](../../apps/ui/src/ui/ContentFind.tsx), confira Ctrl/Cmd+F, Enter, Shift+Enter
+e Escape no painel ativo de [Markdown](../../apps/ui/src/files/MarkdownEditor.tsx) e da
+[conversa](../../apps/ui/src/chat/TimelineView.tsx). Preserve o foco dos diálogos abertos.
 Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta monta as linhas necessárias progressivamente e indica espera até os resultados estarem disponíveis. Limpar a consulta ou fechar a barra restaura a virtualização. Ainda falta uma história própria para o hook. Use esses dois fluxos no Electron.
 
 Durante a edição, confira tipos, lint e o estado alterado. Na

@@ -2,7 +2,7 @@
 
 Consulte o [guia de desenvolvimento](desenvolvimento-ui.md),
 os [contratos e exemplos](design-system.md) e a
-[API pública](../apps/ui/src/ui/index.ts). Siga os
+[API pública](../../apps/ui/src/ui/index.ts). Siga os
 [comandos de revisão manual](validacao.md#revisão-manual-da-interface)
 pertinentes ao risco.
 
@@ -10,13 +10,13 @@ pertinentes ao risco.
 
 - Use o Storybook para a biblioteca e o Electron com perfil temporário e
   serviços simulados para integrações, janelas, atalhos, arraste e persistência.
-  Para inspeção programática, use o [ambiente isolado](../apps/desktop/review/harness.mjs).
+  Para inspeção programática, use o [ambiente isolado](../../apps/desktop/review/harness.mjs).
 - Para telas, compare PT e EN. Para mudanças compartilhadas, varie região
   e densidade e inclua alto contraste. Compare ações equivalentes, como
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
   100%, 125%, 150% ou 200% pelo risco.
 - Para temas, percorra chat, área densa, formulário, Git, editor, diff e
-  terminal. Em `full`, cubra todas as paletas de [Aparência](../apps/ui/src/settings/appearance.ts).
+  terminal. Em `full`, cubra todas as paletas de [Aparência](../../apps/ui/src/settings/appearance.ts).
 - No desktop, considere cliques central e direito, IME, arraste, atalhos,
   janela inativa e transições de foco entre editor, terminal e painéis.
   Para desempenho, inclua árvores, editores e conversas longas.

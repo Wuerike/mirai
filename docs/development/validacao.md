@@ -2,11 +2,11 @@
 
 ## Na máquina de desenvolvimento
 
-Use Git e Node.js 24.21.0, a versão usada no [build](../.github/workflows/ci.yml).
+Use Git e Node.js 24.21.0, a versão usada no [build](../../.github/workflows/ci.yml).
 Execute `npm ci` na raiz de um checkout novo. Use instalações separadas
 no Windows e no WSL porque os módulos nativos dependem da plataforma.
 
-Escolha o [comando](../package.json) conforme a mudança.
+Escolha o [comando](../../package.json) conforme a mudança.
 
 | O que conferir | Comando |
 | --- | --- |
@@ -35,19 +35,19 @@ A validação local de release não empacota instaladores nem publica arquivos.
 
 ## Distribuição pelo GitHub Actions
 
-O envio de uma tag `v*` inicia a [distribuição](../.github/workflows/release.yml).
+O envio de uma tag `v*` inicia a [distribuição](../../.github/workflows/release.yml).
 Também é possível iniciá-la manualmente. Marque `verify_only` para gerar
 e verificar os instaladores sem publicar. Pushes comuns em branches e
 pull requests não iniciam essas verificações.
 
 A distribuição chama o build e os testes do serviço, gera os instaladores
 para Linux x64, Windows x64 e macOS Intel e ARM, e verifica a atualização.
-Consulte o [guia de empacotamento](../apps/desktop/packaging/README.md)
+Consulte o [guia de empacotamento](../../apps/desktop/packaging/README.md)
 para reproduzir os ensaios. A revisão manual da interface fica fora do
 workflow.
 
-Para publicar, confira a versão em [package.json](../package.json) e
-prepare as [notas da versão](releases/) em `docs/releases/vX.Y.Z.md`.
+Para publicar, confira a versão em [package.json](../../package.json) e
+prepare as [notas da versão](../releases/) em `docs/releases/vX.Y.Z.md`.
 Depois das verificações, o workflow assina a distribuição e publica
 os instaladores, scripts de instalação, manifesto, assinatura e somas
 SHA-256 no GitHub Releases.

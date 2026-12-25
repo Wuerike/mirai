@@ -1,15 +1,15 @@
 # Desenvolvimento da interface do Mirai
 
 O renderer React é compartilhado pelas janelas do Electron. Parta do
-[índice de contratos](design-system.md), da [API pública](../apps/ui/src/ui/index.ts)
-e das histórias da família. Compare o [renderer](../apps/ui/src/main.tsx) com a
-[configuração do catálogo](../.storybook/preview.tsx) ao investigar diferenças.
+[índice de contratos](design-system.md), da [API pública](../../apps/ui/src/ui/index.ts)
+e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) com a
+[configuração do catálogo](../../.storybook/preview.tsx) ao investigar diferenças.
 
 ## Como escolher
 
 1. Procure uma composição existente. Para preferências persistidas, consulte
-   [PreferenceRow e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) e o
-   [catálogo de preferências](../packages/contracts/src/catalog.ts). Para
+   [PreferenceRow e SettingsRow](../../apps/ui/src/settings/SettingsRow.tsx) e o
+   [catálogo de preferências](../../packages/contracts/src/catalog.ts). Para
    exclusões, procure ConfirmDialog.
 2. Nas funcionalidades, importe pela entrada pública, por exemplo `../ui`.
    Dentro da biblioteca, use o módulo diretamente. Prefira o componente

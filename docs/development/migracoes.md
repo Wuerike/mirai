@@ -31,12 +31,12 @@ antigos, depois de testar esse caminho.
 
 | Arquivo | Onde mexer |
 | --- | --- |
-| [`database.ts`](../apps/service/src/storage/database.ts) | `Store` lê `user_version`, valida o ambiente, inicia a transação e grava a versão do esquema. |
-| [`migrateProfile.ts`](../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as transformações `1 → 2` e `2 → 3` das tabelas e dos dados persistidos. |
-| [`server.ts`](../apps/service/src/server.ts) e [`environments.ts`](../apps/desktop/src/environments.ts) | O desktop escolhe a pasta do serviço e solicita o reinício de um serviço antigo quando necessário. O serviço abre o banco antes de publicar a conexão. |
-| [`chats.ts`](../apps/service/src/sessions/chats.ts), [`restore.ts`](../apps/service/src/sessions/restore.ts) e [`tabs.ts`](../apps/service/src/workspaces/tabs.ts) | Inicializam tabelas e colunas conforme cada área é carregada. Confira esses pontos ao alterar sessões, histórico ou abas. |
-| [`defaults.ts`](../apps/ui/src/sessions/defaults.ts) | Traduz os valores antigos da preferência de acesso guardada no `localStorage` do desktop. |
-| [`profile-upgrade.ts`](../apps/service/test/profile-upgrade.ts) | Exercita a migração, a abertura seguinte, o conteúdo do backup e a reversão da transação quando há falha. A suíte [`activity-sessions.ts`](../apps/service/test/activity-sessions.ts) executa esse teste. |
+| [`database.ts`](../../apps/service/src/storage/database.ts) | `Store` lê `user_version`, valida o ambiente, inicia a transação e grava a versão do esquema. |
+| [`migrateProfile.ts`](../../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as transformações `1 → 2` e `2 → 3` das tabelas e dos dados persistidos. |
+| [`server.ts`](../../apps/service/src/server.ts) e [`environments.ts`](../../apps/desktop/src/environments.ts) | O desktop escolhe a pasta do serviço e solicita o reinício de um serviço antigo quando necessário. O serviço abre o banco antes de publicar a conexão. |
+| [`chats.ts`](../../apps/service/src/sessions/chats.ts), [`restore.ts`](../../apps/service/src/sessions/restore.ts) e [`tabs.ts`](../../apps/service/src/workspaces/tabs.ts) | Inicializam tabelas e colunas conforme cada área é carregada. Confira esses pontos ao alterar sessões, histórico ou abas. |
+| [`defaults.ts`](../../apps/ui/src/sessions/defaults.ts) | Traduz os valores antigos da preferência de acesso guardada no `localStorage` do desktop. |
+| [`profile-upgrade.ts`](../../apps/service/test/profile-upgrade.ts) | Exercita a migração, a abertura seguinte, o conteúdo do backup e a reversão da transação quando há falha. A suíte [`activity-sessions.ts`](../../apps/service/test/activity-sessions.ts) executa esse teste. |
 
 A migração `1 → 2` mantém as conversas de sessões delegadas em sessões comuns.
 Os modos restritos antigos e as permissões que dependiam do escopo de uma
@@ -136,16 +136,16 @@ O comando `npm run test:schema` compara o esquema de um perfil novo com
 `apps/service/test/fixtures/schema-vN.sql` e confere se os snapshots
 anteriores foram preservados. Se um novo módulo criar tabelas, índices ou
 gatilhos, atualize a preparação do perfil e o inventário em
-[cenários de schema](../apps/service/test/schema-scenarios.ts).
+[cenários de schema](../../apps/service/test/schema-scenarios.ts).
 
 Na [distribuição](validacao.md#distribuição-pelo-github-actions), o
-[seletor de base](../scripts/schema-base.mjs) usa a revisão anterior
+[seletor de base](../../scripts/schema-base.mjs) usa a revisão anterior
 do push quando disponível. Para uma tag nova ou execução manual, procura
 a tag de versão mais próxima na linha do primeiro pai a partir de `HEAD^`.
 Se não encontrar uma tag, usa `HEAD^`. O build falha se não conseguir
 resolver a revisão escolhida.
 
-Localmente, o [teste de schema](../apps/service/test/schema.ts) usa
+Localmente, o [teste de schema](../../apps/service/test/schema.ts) usa
 `origin/main` por padrão. Defina `MIRAI_SCHEMA_BASE` para comparar com
 outra revisão anterior à mudança. Execute o teste antes de enviar a tag,
 pois a distribuição é a etapa que aciona o build no GitHub.
