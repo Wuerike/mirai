@@ -393,7 +393,10 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       while(!existsSync(join(dir,'liberar-resumo')))await delay(20)
     }
     // Use only the records the service actually includes in the summary request.
-    const text=this.summary?JSON.parse(content.text).map(record=>record.text).join('\n'):
+    const context=this.summary?JSON.parse(content.text):null
+    const text=context?.blocks?JSON.stringify({message:'Comparação das versões',proposals:context.blocks.map((block,index)=>({
+      index,mine:block.mine,incoming:block.incoming,reason:'Preservar ambos os trechos',result:block.mine+block.incoming
+    }))}):this.summary?context.map(record=>record.text).join('\n'):
       content.text.startsWith('Objetivo: ')?'Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.':
       content.text==='AUTOR literal'?'Atividade arquivada':content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
     this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})

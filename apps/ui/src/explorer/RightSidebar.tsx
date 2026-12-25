@@ -125,7 +125,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
         state=>setBases(prev=>({...prev,[projectId]:{...state,read:remote=>monitor.read(remote)}})))
       return monitor
     })
-    return ()=>monitors.forEach(m=>m.stop())
+    return ()=>{for(const monitor of monitors)monitor.stop()}
   },[baseKey,environmentId,workspaceId,activity.archived])
   const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
   const dot = checksDot(ready.flatMap(p => pulls[p.projectId]?.checks ?? []))

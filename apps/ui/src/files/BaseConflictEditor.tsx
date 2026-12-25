@@ -1,3 +1,4 @@
+import {BaseProposals} from '../chat/BaseProposals'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {command,type BaseOperation,type ConflictFile,type Target} from '@mirai/contracts'
 import {Button,ConfirmDialog,Select} from '../ui'
@@ -91,6 +92,7 @@ export function BaseConflictEditor({target,operation}:{target:Target;operation:B
     <Button variant="primary" disabled={busy||!!view.files.length} onClick={()=>setConfirm('finish')}>{finish}</Button>
    </div>
    {data&&<>
+    {!data.binary&&<BaseProposals key={data.revision} target={target} id={id} data={data} text={text} edit={edit}/>}
     {data.ancestor!==null&&!data.binary&&<details><summary>{t('baseAncestor')}</summary><pre>{block?.ancestor??data.ancestor}</pre></details>}
     {block&&<div className="base-row">
      <Button onClick={()=>select(nextChunk(position,-1,blocks.length))}>{t('basePrev')}</Button>

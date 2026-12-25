@@ -927,3 +927,4 @@ test('Antigravity usa agy acp, recupera mensagens e bloqueia envios restritos',a
   assert.deepEqual(quota.windows,[{label:'Gemini',percent:75}])
 })
 import './baseT8'
+import './baseT9'

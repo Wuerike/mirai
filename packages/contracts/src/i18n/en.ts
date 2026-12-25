@@ -378,6 +378,15 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    baseAI: "Resolve with AI",
+    baseScope: "The agent receives file versions and suggests changes. You decide what to apply.",
+    baseAgentError: "Assistance unavailable. Continue in the editor.",
+    baseObsolete: "Some changes are outdated or ambiguous. Review or request another analysis.",
+    baseSuggestion: "Suggestion for change {0}",
+    baseApprove: "Apply suggestion",
+    baseApproveAll: "Apply all",
+    baseQuestion: "Optional question",
+    baseAnalyze: "Analyze conflicts",
     baseResolve: "Resolve conflicts",
     baseRestore: "Restore changes",
     baseIntegrated: "Integrated version",

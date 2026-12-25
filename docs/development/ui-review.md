@@ -166,3 +166,5 @@ Confira se outra sessão consegue identificar a cobertura e retomar lacunas.
 ## Atualização da base Git
 
 Em perfil descartável, abra Alterações com um projeto local e outro com commits remotos. Cancele a prévia e confira o índice. Atualize com stash e provoque conflito. Confira a aba de diff em 500 × 480, teclado, rolagem e foco após cancelar o aborto. Reabra a atividade, combine trechos e conclua. Confira que um conflito do stash troca os rótulos e mantém o commit integrado. Repita o aborto em outro projeto.
+
+Com agente simulado, abra Resolver com IA, compare as duas versões, aprove um trecho, edite outro no Monaco e aplique o lote. Confira o aviso de sugestão desatualizada e a preservação da edição manual.

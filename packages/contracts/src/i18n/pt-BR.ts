@@ -380,6 +380,15 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    baseAI: "Resolver com IA",
+    baseScope: "O agente recebe as versões do arquivo e sugere mudanças. Você decide o que aplicar.",
+    baseAgentError: "Assistência indisponível. Continue no editor.",
+    baseObsolete: "Alguns trechos mudaram ou são ambíguos. Revise ou solicite nova análise.",
+    baseSuggestion: "Sugestão para o trecho {0}",
+    baseApprove: "Aplicar sugestão",
+    baseApproveAll: "Aplicar todas",
+    baseQuestion: "Pergunta opcional",
+    baseAnalyze: "Analisar conflitos",
     baseResolve: "Resolver conflitos",
     baseRestore: "Restaurar alterações",
     baseIntegrated: "Versão integrada",
