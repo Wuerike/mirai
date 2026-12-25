@@ -51,3 +51,4 @@ export type FileDiffVersions =
   | { kind:'unavailable' }
 
 export type BaseInfo={label:string;local?:boolean;choices?:string[];count?:number;commit?:string;head?:string}
+export type BasePreviewData={label:string;commit:string;head:string;branch:string;files:string[];commits:string[];conflicts:string[]|null;dirty:boolean;revision:string}

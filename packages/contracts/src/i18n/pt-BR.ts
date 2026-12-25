@@ -378,6 +378,12 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    baseUpdate: "Atualizar a partir da base",
+    baseFiles: "Arquivos recebidos · {0}",
+    basePrediction: "Conflitos previstos · {0}",
+    baseUnknown: "Previsão de conflitos indisponível",
+    baseDirty: "Faça um commit e abra a prévia novamente ou use um stash temporário com restauração automática.",
+    baseStash: "Guardar e atualizar",
     baseCheck: "Verificar atualizações",
     baseChoose: "Escolher remoto",
     baseChecking: "Verificando…",

@@ -1,3 +1,4 @@
+import {preview as previewBase} from './git/basePreview'
 import {baseTarget,checkBase} from './worktrees/checkBase'
 import { appError } from "@mirai/contracts"
 import { SERVICE_API_REVISION, isProviderName, type Command, type Data } from '@mirai/contracts'
@@ -126,6 +127,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if(!desktop)throw appError('invalidAccess')
       return {path:await revealDirectory(store,request.target,request.payload.path)}
     case 'files.watch': return watchFiles(store, request)
+    case 'base.preview': {const {path,reference}=baseTarget(store,request.target);return {...await previewBase(path,reference)}}
     case 'base.check': {const {path,reference}=baseTarget(store,request.target);return {...await checkBase(path,reference,request.payload.remote)}}
     case 'git.status':
     case 'git.stage':

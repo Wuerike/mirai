@@ -376,6 +376,12 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    baseUpdate: "Update from base",
+    baseFiles: "Incoming files · {0}",
+    basePrediction: "Predicted conflicts · {0}",
+    baseUnknown: "Conflict prediction unavailable",
+    baseDirty: "Commit and reopen the preview or use a temporary stash with automatic restore.",
+    baseStash: "Stash and update",
     baseCheck: "Check for updates",
     baseChoose: "Choose remote",
     baseChecking: "Checking…",

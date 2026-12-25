@@ -1,3 +1,4 @@
+import {BasePreview} from './BasePreview'
 import type {BaseMonitor} from './baseMonitor'
 import { Textarea, IconButton, Button, ConfirmDialog } from '../ui'
 import {FileIcon} from './FileIcon'
@@ -67,6 +68,7 @@ export function Changes({ base, target, project, entry, archived, open, active, 
     </div>
     {base && <div className="tool-actions" style={{flexWrap:'wrap',overflowWrap:'anywhere'}}>
       {base.value && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
+      {!!base.value?.count && writable && <BasePreview target={target}/>}
       {base.error && <span role="alert">{t('baseFailed')}</span>}
       {base.value?.choices?.map(r=><Button key={r} onClick={()=>void base.read(r)}>{r}</Button>)}
       {!base.value?.local && !base.value?.choices && <Button size="sm" disabled={base.busy} onClick={()=>void base.read()}>{base.busy?t('baseChecking'):t('baseCheck')}</Button>}

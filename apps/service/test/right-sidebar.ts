@@ -1420,3 +1420,4 @@ test('ordens de sessões e terminais são independentes por atividade e sobreviv
   assert.deepEqual(refresh('sessions.2'),keys)
 })
 import './baseT2'
+import './baseT3'
