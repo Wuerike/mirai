@@ -71,12 +71,12 @@ export function Changes({ base, target, project, entry, archived, open, active, 
     </div>
     {op&&<Button variant="primary" onClick={openResolver}>{t('baseResume')}</Button>}
     {base && <div className="tool-actions" style={{flexWrap:'wrap',overflowWrap:'anywhere'}}>
-      {base.value && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
+      {base.value && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count===1?t('baseOne'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
       {!!base.value?.count && writable && <BasePreview target={target} integrate={async preview=>{
         try{
           const result=await window.mirai!.command(command('base.start',target,{preview}))
           if(result.op)openResolver()
-        }finally{notifyBase(target);void base.read()}
+        }finally{notifyBase(target)}
       }}/>}
       {base.error && <span role="alert">{t('baseFailed')}</span>}
       {base.value?.choices?.map(r=><Button key={r} onClick={()=>void base.read(r)}>{r}</Button>)}

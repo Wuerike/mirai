@@ -123,7 +123,11 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
       const target={environmentId,workspaceId,projectId,worktreeId}
       const monitor=monitorBase(async remote=>await window.mirai!.command(command('base.check',target,{remote})) as BaseInfo,
         state=>setBases(prev=>({...prev,[projectId]:{...state,read:remote=>monitor.read(remote)}})))
-      return monitor
+      function refresh(event:Event){
+       if((event as CustomEvent).detail===worktreeId)void monitor.read()
+      }
+      window.addEventListener('mirai-base',refresh)
+      return {stop(){monitor.stop();window.removeEventListener('mirai-base',refresh)}}
     })
     return ()=>{for(const monitor of monitors)monitor.stop()}
   },[baseKey,environmentId,workspaceId,activity.archived])

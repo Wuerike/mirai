@@ -380,6 +380,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    baseOne: "1 novo commit",
     baseAI: "Resolver com IA",
     baseScope: "O agente recebe as versões do arquivo e sugere mudanças. Você decide o que aplicar.",
     baseAgentError: "Assistência indisponível. Continue no editor.",

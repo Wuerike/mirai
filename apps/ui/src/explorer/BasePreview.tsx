@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom'
 import {useState} from 'react'
 import {command,type BasePreviewData,type Target} from '@mirai/contracts'
 import {Button,Dialog,DialogFooter} from '../ui'
@@ -12,10 +13,10 @@ export function BasePreview({target,integrate}:{target:Target;integrate?:(data:B
  return <>
   <Button loading={busy&&!data} onClick={()=>void run(async()=>set(await window.mirai!.command(command('base.preview',target)) as BasePreviewData))}>{t('baseUpdate')}</Button>
   {!data&&error&&<p role="alert">{error}</p>}
-  {data&&<Dialog label={t('baseUpdate')} onClose={close}>
+  {data&&createPortal(<Dialog className="base-preview" label={t('baseUpdate')} onClose={close}>
    <h2>{data.label} → {data.branch}</h2>
    <div style={{overflow:'auto',maxHeight:'45vh',overflowWrap:'anywhere'}}>
-    <strong>{data.commits.length} commits</strong>
+    <strong>{data.commits.length} {data.commits.length===1?'commit':'commits'}</strong>
     {data.commits.map(c=><div key={c}>{c}</div>)}
     <p>{t('baseFiles',data.files.length)}</p>
     {data.files.map(f=><div key={f}><code>{f}</code></div>)}
@@ -32,6 +33,6 @@ export function BasePreview({target,integrate}:{target:Target;integrate?:(data:B
       onClick={()=>void run(async()=>{await integrate?.(data);set(undefined)})}>{choice==='stash'?t('baseStash'):t('baseUpdate')}</Button>
     })}
    </DialogFooter>
-  </Dialog>}
+  </Dialog>,document.body)}
  </>
 }

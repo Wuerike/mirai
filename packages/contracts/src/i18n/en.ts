@@ -378,6 +378,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    baseOne: "1 incoming commit",
     baseAI: "Resolve with AI",
     baseScope: "The agent receives file versions and suggests changes. You decide what to apply.",
     baseAgentError: "Assistance unavailable. Continue in the editor.",

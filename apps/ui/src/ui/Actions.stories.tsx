@@ -304,3 +304,16 @@ export function Marca(){
     {[22,30,40,48].map(size=><MiraiMark key={size} size={size}/>)}
   </div>
 }
+
+export function AbortarMerge(){
+  const [open,show]=useState(false)
+  const [aborted,finish]=useState(false)
+  return <section data-density="compact">
+    <p>{aborted?t('baseCurrent'):t('baseRemaining',1)}</p>
+    <Button onClick={()=>{finish(false);show(true)}}>{t('baseAbort')}</Button>
+    {open&&<ConfirmDialog title={t('baseAbort')} confirm={t('baseAbort')} tone="danger"
+      onClose={()=>show(false)} onConfirm={()=>{show(false);finish(true)}}>
+      {t('baseAbortWarning')}
+    </ConfirmDialog>}
+  </section>
+}

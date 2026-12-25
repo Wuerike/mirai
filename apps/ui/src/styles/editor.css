@@ -138,3 +138,5 @@
 .base-guide summary { cursor: pointer; }
 .base-guide .base-row { margin-top: 10px; }
 .base-guide textarea { flex: 1; min-width: min(100%, 180px); }
+.base-code > .code-editor { min-width: 0; overflow: hidden; }
+.base-preview .dialog-body { grid-template-columns: minmax(0,1fr); max-height: 80dvh; grid-template-rows: auto minmax(64px, 1fr); overflow: auto; }
