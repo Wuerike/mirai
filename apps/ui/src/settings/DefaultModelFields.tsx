@@ -12,7 +12,7 @@ import {updateSettings,useProfile} from './profile'
 import {t} from './text'
 import type {useAgentInventory} from './useAgentInventory'
 
-export function DefaultModelFields({provider,agents,onValidity,allowReset=false,onModelLabel}:{allowReset?:boolean;onModelLabel?:(label:string|undefined)=>void;provider:ProviderName;agents:ReturnType<typeof useAgentInventory>;onValidity?:(valid:boolean)=>void}){
+export function DefaultModelFields({provider,agents,version,onValidity,allowReset=false,onModelLabel}:{version?:string;allowReset?:boolean;onModelLabel?:(label:string|undefined)=>void;provider:ProviderName;agents:ReturnType<typeof useAgentInventory>;onValidity?:(valid:boolean)=>void}){
   const {target,catalogRevisions,inventory}=agents
   const revision=catalogRevisions?.[provider]
   const agentStatus=inventory?.clients.find(client=>client.id===provider)?.status
@@ -94,7 +94,7 @@ export function DefaultModelFields({provider,agents,onValidity,allowReset=false,
   const resetKeys=model!=='default'&&effort!=='default'&&!defaultRow?.efforts?.includes(effort)?[modelKey,effortKey]:[modelKey]
   const modelError=issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>
   const effortError=issue==='effort'&&<p role="alert">{t('defaultUnavailableEffort')}</p>
-  return <DefaultModelCatalog provider={provider} models={models} model={model} defaultName={modelDefaultName}
+  return <DefaultModelCatalog version={version} provider={provider} models={models} model={model} defaultName={modelDefaultName}
     effort={effort} levels={levels} defaultEffort={effortDefault} disabled={busy||!ready} loading={!!loading}
     onModel={value=>void chooseModel(value)}
     onEffort={value=>void updateSettings({[effortKey]:value==='default'?undefined:value})}

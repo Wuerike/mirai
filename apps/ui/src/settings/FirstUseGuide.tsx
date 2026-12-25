@@ -7,16 +7,16 @@ import {modeLabels} from '../sessions/AccessModePicker'
 import type {SessionDefaults} from '../sessions/defaults'
 import {CloneForm,type CloneFormState} from '../projects/CloneForm'
 import {useCatalog} from '../projects/Catalog'
-import {AgentSetupList} from './AgentSetup'
+import {SessionCatalog} from './SessionCatalog'
 import {agentOptions,type useAgentInventory} from './useAgentInventory'
-import {DefaultModelFields,usePreloadDefaultModels} from './DefaultModelFields'
+import {usePreloadDefaultModels} from './DefaultModelFields'
 import {updateSettings,useProfile} from './profile'
 import {PreferenceConflicts} from './conflicts'
 import {t} from './text'
 import {languageName,useLocale} from './locale'
 
-const steps=['firstUseAgent','model','firstUseAccess','projects'] as const
-const titles=['firstUseChooseAgent','firstUseModel','firstUsePermissions','firstUseProject'] as const
+const steps=['firstUseAgent','firstUseAccess','projects'] as const
+const titles=['firstUseChooseAgent','firstUsePermissions','firstUseProject'] as const
 
 const projectFormId='first-use-project-form'
 const emptyForm={pending:false,canSubmit:false,busy:false}
@@ -61,8 +61,8 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
   usePreloadDefaultModels(agents)
   const saving=autosaves.sessions?.phase==='saving'||autosaves.appearance?.phase==='saving'
   const blocked=saving||projectForm.busy||!!failed||!!conflicts.sessions||!!conflicts.appearance||!!error
-  const withoutProject=step===3&&!projectReady&&!projectForm.pending
-  const canAdvance=!blocked&&!!target&&agentReady&&(step===0?true:step===1?modelReady:step===2?true:!projectForm.pending||projectForm.canSubmit)
+  const withoutProject=step===2&&!projectReady&&!projectForm.pending
+  const canAdvance=!blocked&&!!target&&agentReady&&(step===0?modelReady:step===1?true:!projectForm.pending||projectForm.canSubmit)
   const firstReady=clients.find(client=>client.status==='ready')?.id
   // Preserve an existing usable choice. A new/unavailable default falls back to the first ready client.
   useEffect(()=>{
@@ -73,9 +73,9 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
     void updateSettings({'mirai.sessions.defaultAgent':firstReady})
   },[step,agents.checking,agents.inventory?.generation,agentReady,firstReady,blocked,target,defaults.provider])
 
-  const title=t(step===3&&projectReady?'firstUseRegistered':titles[step])
+  const title=t(step===2&&projectReady?'firstUseRegistered':titles[step])
   const heading=useRef<HTMLHeadingElement>(null)
-  const summaries=[providerNames[defaults.provider],modelLabel??t('defaultFromProvider'),modeLabels[defaults.accessMode]]
+  const summaries=[[providerNames[defaults.provider],modelLabel].filter(Boolean).join(' · '),modeLabels[defaults.accessMode]]
   const previousStep=useRef(step)
   useLayoutEffect(()=>{
     if(previousStep.current!==step)heading.current?.focus()
@@ -105,21 +105,17 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
     </aside>
     <h2 className="first-use-heading" ref={heading} tabIndex={-1}>{title}</h2>
     <section key={step} className="first-use-content" aria-label={title} data-guide-step={step+1}>
-      {step===0&&<label className="first-use-language">{t('language')}
+      {step===0&&<div className="first-use-agent-header"><label className="first-use-language">{t('language')}
           <Select data-guide-language value={locale} disabled={saving} onChange={event=>void updateSettings({'mirai.locale':resolveLocale(event.target.value)})}>
             {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
           </Select>
-        </label>}
-      {!target?<><p role="status">{t('firstUseEnvironmentUnavailable')}</p><Button onClick={onRetryEnvironment}>{t('retryProjectPreparation')}</Button></>:step===0?<>
-        <div className="first-use-agent-header">
-          <strong>{t('defaultAgent')}</strong>
-          <Button variant="link" data-guide-detect disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button>
-        </div>
-        <AgentSetupList key={JSON.stringify(target)} target={target} state={agents} selection={{provider:defaults.provider,disabled:saving,choose:provider=>void updateSettings({'mirai.sessions.defaultAgent':provider})}}/>
-      </>:step===1?<>
-        <p>{t('firstUseModelHint',providerNames[defaults.provider])}</p>
-        <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} onValidity={setModelReady} onModelLabel={setModelLabel}/>
-      </>:step===2?<>
+        </label>
+        {target&&<Button data-guide-detect disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button>}
+      </div>}
+      {!target?<><p role="status">{t('firstUseEnvironmentUnavailable')}</p><Button onClick={onRetryEnvironment}>{t('retryProjectPreparation')}</Button></>:step===0?
+        <SessionCatalog key={JSON.stringify(target)} provider={defaults.provider} agents={agents}
+          onValidity={setModelReady} onModelLabel={setModelLabel} choose={provider=>void updateSettings({'mirai.sessions.defaultAgent':provider})}/>
+      :step===1?<>
         <p>{t('firstUseAccessHint')}</p>
         <div className="first-use-permissions" role="radiogroup" aria-label={t('defaultAccessMode')}>
           {accessModes.map(mode=><label key={mode}>
@@ -138,11 +134,11 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
       <PreferenceConflicts scope="appearance"/><PreferenceConflicts scope="sessions"/>
     </section>
     <footer className="first-use-footer">
-      {step===3&&target ? <span role="status">{!blocked&&<><Icon name="check"/> {t('firstUseSaved')}</>}</span> :
+      {step===2&&target ? <span role="status">{!blocked&&<><Icon name="check"/> {t('firstUseSaved')}</>}</span> :
         <Button variant="ghost" data-guide-skip disabled={finishing||projectForm.busy} onClick={()=>onClose('skipped')}>{t('firstUseSkip')}</Button>}
       <DialogFooter>
         {step>0&&<Button data-guide-back disabled={finishing||projectForm.busy} onClick={()=>navigate(step-1)}>{t('firstUseBack')}</Button>}
-        <Button variant="primary" type={step===3&&projectForm.pending?'submit':'button'} form={step===3&&projectForm.pending?projectFormId:undefined} data-guide-next disabled={!canAdvance||finishing} onClick={()=>{if(step!==3)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(withoutProject?'firstUseWithoutProject':step===steps.length-1?'firstUseFinish':'firstUseNext')}</Button>
+        <Button variant="primary" type={step===2&&projectForm.pending?'submit':'button'} form={step===2&&projectForm.pending?projectFormId:undefined} data-guide-next disabled={!canAdvance||finishing} onClick={()=>{if(step!==2)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(withoutProject?'firstUseWithoutProject':step===steps.length-1?'firstUseFinish':'firstUseNext')}</Button>
       </DialogFooter>
     </footer>
   </Dialog>

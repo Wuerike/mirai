@@ -1130,7 +1130,7 @@ export const en = {
     firstUseWithoutProject: "Finish without a project",
     firstUseSaved: "Preferences saved",
     firstUseFinish: "Finish",
-    firstUseChooseAgent: "Choose your agent",
+    firstUseChooseAgent: "Choose your agent and model",
     firstUsePermissions: "When should the agent ask for approval?",
     firstUseModelHint: "These settings apply to new sessions with {0}.",
     firstUseRegistered: "Registered projects",

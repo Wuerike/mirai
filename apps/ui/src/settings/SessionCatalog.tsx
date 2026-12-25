@@ -1,0 +1,87 @@
+import {providerNames,type ProviderName} from '@mirai/contracts'
+import {useEffect,useState,type ReactNode} from 'react'
+import {Icon} from '../Icon'
+import {PickerAgentMark} from '../chat/ModelCatalogPanel'
+import {Button,MenuButton,MenuOption} from '../ui'
+import {AgentSetupList} from './AgentSetup'
+import {DefaultModelFields} from './DefaultModelFields'
+import {useProfile} from './profile'
+import {ResetAction} from './settingsReset'
+import {t} from './text'
+import {agentOptions,agentOptionLabel,type useAgentInventory} from './useAgentInventory'
+
+type Agents=ReturnType<typeof useAgentInventory>
+type Option=ReturnType<typeof agentOptions>[number]
+const installed=(agent:Option)=>agent.status==='ready'||agent.status==='login'||agent.status==='incompatible'
+
+export function AgentPicker({options,current,selected,disabled,choose,reset,children}:{
+  options:Option[];current:ProviderName;selected:ProviderName;disabled:boolean
+  choose:(id:ProviderName)=>void;reset?:ReactNode;children:ReactNode
+}){
+  const sorted=[...options].sort((a,b)=>Number(installed(b))-Number(installed(a))||providerNames[a.id].localeCompare(providerNames[b.id]))
+  function label(agent:Option){
+    return <>
+      <PickerAgentMark provider={agent.id}/>
+      <span className="picker-agent-label">{providerNames[agent.id]}</span>
+      {agent.status==='missing'?<Icon name="download"/>:agent.status==='login'?<Icon name="lock"/>:
+        agent.id===current&&agent.status==='ready'?<Icon name="check"/>:null}
+    </>
+  }
+  return <div className="session-picker" data-density="header">
+    <div className="session-picker-grid">
+      <nav className="picker-filters" aria-label={t('defaultAgent')}>
+        <div className="default-model-heading"><h3>{t('defaultAgent')}</h3>{reset}</div>
+        <div className="picker-wide-agents">
+          {sorted.map(agent=><Button key={agent.id} variant="ghost" data-filter={agent.id} data-installed={installed(agent)}
+            aria-pressed={selected===agent.id} aria-label={agentOptionLabel(agent)} title={agentOptionLabel(agent)}
+            disabled={disabled} onClick={()=>choose(agent.id)}>{label(agent)}</Button>)}
+        </div>
+        <MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options" disabled={disabled}
+          label={t('defaultAgent')} button={<><PickerAgentMark provider={selected}/><span>{providerNames[selected]}</span><Icon name="chevron"/></>}>
+          {close=>sorted.map(agent=><MenuOption key={agent.id} data-filter={agent.id} selected={selected===agent.id}
+            title={agentOptionLabel(agent)} onClick={()=>{choose(agent.id);close()}}>{label(agent)}</MenuOption>)}
+        </MenuButton>
+      </nav>
+      {children}
+    </div>
+  </div>
+}
+
+export function SessionCatalog({provider,agents,choose,allowReset=false,onValidity,onModelLabel}:{
+  provider:ProviderName;agents:Agents;choose:(id:ProviderName)=>void;allowReset?:boolean
+  onValidity?:(valid:boolean)=>void;onModelLabel?:(label:string|undefined)=>void
+}){
+  const [pending,setPending]=useState<{id:ProviderName;previous:ProviderName}>()
+  const preview=pending?.previous===provider?pending.id:undefined
+  const {autosaves}=useProfile()
+  const busy=autosaves.sessions?.phase==='saving'
+  const options=agentOptions(agents.inventory)
+  const selected=preview??provider
+  const client=agents.inventory?.clients.find(item=>item.id===selected)
+  const ready=client?.status==='ready'
+  const detectionFailed=!!agents.error||agents.inventory?.status==='failed'
+  const showModels=ready&&selected===provider&&!detectionFailed
+  useEffect(()=>{
+    if(!showModels)onValidity?.(false)
+  },[showModels,onValidity])
+  // Only persist a preview once the selected client is usable.
+  useEffect(()=>{
+    if(preview&&ready&&!busy&&!agents.checking&&!detectionFailed){
+      setPending(undefined)
+      if(preview!==provider)choose(preview)
+    }
+  },[preview,ready,busy,agents.checking,detectionFailed,provider,choose])
+  return <AgentPicker options={options} current={provider} selected={selected} disabled={busy||agents.checking}
+    reset={allowReset&&<ResetAction keys={['mirai.sessions.defaultAgent']} label={t('defaultAgent')} disabled={busy}/>}
+    choose={id=>{
+      if(options.find(item=>item.id===id)?.status!=='ready'){setPending({id,previous:provider});return}
+      setPending(undefined)
+      if(id!==provider)choose(id)
+    }}>
+    {showModels?<DefaultModelFields key={provider} provider={provider} agents={agents} version={client?.version}
+      allowReset={allowReset} onValidity={onValidity} onModelLabel={onModelLabel}/>:
+      <div className="session-agent-detail">
+        <AgentSetupList key={selected} target={agents.target} state={agents} focused={selected}/>
+      </div>}
+  </AgentPicker>
+}

@@ -5,13 +5,13 @@ import {filterPickerModels,type PickerModel} from '../chat/pickerRules'
 import {t} from './text'
 
 type Props={
-  provider:ProviderName;models:PickerModel[];model:string;effort:EffortLevel;levels:EffortLevel[]
+  version?:string;provider:ProviderName;models:PickerModel[];model:string;effort:EffortLevel;levels:EffortLevel[]
   modelReset?:ReactNode;effortReset?:ReactNode;
   defaultName?:string;defaultEffort?:EffortLevel;disabled:boolean;loading:boolean;modelStatus?:ReactNode;effortStatus?:ReactNode
   onModel:(model:string)=>void;onEffort:(value:EffortLevel)=>void
 }
 
-export function DefaultModelCatalog({provider,models,model,effort,levels,defaultName,defaultEffort,disabled,loading,
+export function DefaultModelCatalog({version,provider,models,model,effort,levels,defaultName,defaultEffort,disabled,loading,
   modelReset,effortReset,modelStatus,effortStatus,onModel,onEffort}:Props){
   const [query,setQuery]=useState('')
   const list=useRef<HTMLDivElement>(null)
@@ -23,6 +23,7 @@ export function DefaultModelCatalog({provider,models,model,effort,levels,default
   return <div className="default-model-catalog" data-density="header">
     <div className="default-model-search">
       <ModelSearch list={list} query={query} onQuery={setQuery}/>
+      {version&&<small className="agent-version" title={version}>{version}</small>}
     </div>
     <div className="picker-columns">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Arrow keys move focus between the model buttons. */}

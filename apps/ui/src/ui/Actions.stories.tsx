@@ -1,7 +1,8 @@
+import {AgentPicker} from '../settings/SessionCatalog'
 import {DefaultModelCatalog} from '../settings/DefaultModelCatalog'
 import {PaneDivider} from '../tabs/PaneDivider'
 import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
-import type { EffortLevel } from '@mirai/contracts'
+import type { EffortLevel,ProviderName } from '@mirai/contracts'
 import { EffortOptions, ModelCatalogPanel, type PickerSelection } from '../chat/ModelCatalogPanel'
 import { Checks } from '../explorer/Checks'
 import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
@@ -180,11 +181,14 @@ export function Catalogo(){
 }
 
 export function CatalogoDePreferencias(){
+  const [agent,setAgent]=useState<ProviderName>('codex')
   const [model,setModel]=useState('default')
   const [effort,setEffort]=useState<EffortLevel>('default')
   const levels:EffortLevel[]=model==='plain'?[]:['low','medium','high']
   return <div style={{display:'grid',maxWidth:550,height:330}}>
-    <DefaultModelCatalog provider="codex" model={model} effort={effort} levels={levels} defaultName="Mini"
+    <AgentPicker current="codex" selected={agent} disabled={false} choose={setAgent}
+      options={[{id:'codex',status:'ready'},{id:'claude',status:'login'},{id:'opencode',status:'missing'}]}>
+    {agent==='codex'?<DefaultModelCatalog provider="codex" version="1.0.0"  model={model} effort={effort} levels={levels} defaultName="Mini"
       models={[
         {provider:'codex',value:'mini',displayName:'Mini',description:locale()==='en'?'Short tasks':'Tarefas curtas'},
         {provider:'codex',value:'plain',displayName:'Plain',description:''},
@@ -192,7 +196,8 @@ export function CatalogoDePreferencias(){
       disabled={false} loading={false} onEffort={setEffort} onModel={value=>{
         setModel(value)
         if(value==='plain')setEffort('default')
-      }}/>
+      }}/>:<div className="session-agent-detail"><Button onClick={()=>setAgent('codex')}>{t(agent==='claude'?'agentSignInShort':'agentInstallShort')}</Button></div>}
+    </AgentPicker>
   </div>
 }
 

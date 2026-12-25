@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cp, writeFile } from 'node:fs/promises'
+import { cp, unlink, writeFile } from 'node:fs/promises'
 import { command } from '../../../packages/contracts/src/protocol.ts'
 import { join } from 'node:path'
 import { before, test } from 'node:test'
@@ -34,12 +34,12 @@ for (const [locale,finish,saved] of [
     return [dialog.offsetWidth,dialog.offsetHeight]
   })
   const initial=await size()
-  for(let step=1;step<=3;step++){
+  for(let step=1;step<=2;step++){
     await waitFor(app,`dialog:has([data-guide-step="${step}"]) [data-guide-next]:enabled`)
     assert.deepEqual(await size(),initial)
     await next()
   }
-  await waitFor(app,'[data-guide-step="4"] [data-folder-trigger]')
+  await waitFor(app,'[data-guide-step="3"] [data-folder-trigger]')
   assert.deepEqual(await size(),initial)
   await waitFor(app,'[data-guide-next]:enabled')
   assert.equal(await app.evaluate('document.querySelector("[data-guide-next]").innerText'),finish)
@@ -70,18 +70,18 @@ test('A lista de projetos rola sem deslocar o guia ou as ações',async t=>{
     await cp(repo,path,{recursive:true})
     await app.eval(request=>window.mirai.command(request),command('project.save',{environmentId:'test'},{path,reference:'main'}))
   }
-  for(let step=1;step<=3;step++){
+  for(let step=1;step<=2;step++){
     await waitFor(app,`dialog:has([data-guide-step="${step}"]) [data-guide-next]:enabled`)
     await app.evaluate('document.querySelector("[data-guide-next]").click()')
   }
   await waitFor(app,'.first-use-projects li:nth-child(18)')
-  await app.evaluate('document.querySelector(".first-use-steps li:nth-child(3) button").click()')
-  await waitFor(app,'[data-guide-step="3"]')
+  await app.evaluate('document.querySelector(".first-use-steps li:nth-child(2) button").click()')
+  await waitFor(app,'[data-guide-step="2"]')
   await app.evaluate(`document.querySelector('[name="first-use-access"][value="ask-for-approval"]').click()`)
   await waitFor(app,'[data-guide-next]:enabled')
   await app.evaluate('document.querySelector("[data-guide-next]").click()')
   await waitFor(app,'.first-use-projects li:nth-child(18)')
-  assert.equal(await app.evaluate('document.querySelector(".first-use-steps li:nth-child(3) small").textContent'),'Pedir aprovação')
+  assert.equal(await app.evaluate('document.querySelector(".first-use-steps li:nth-child(2) small").textContent'),'Pedir aprovação')
   const result=await app.eval(()=>{
     const list=document.querySelector('.first-use-project-scroll')
     const dialog=document.querySelector('.first-use-guide')
@@ -104,7 +104,6 @@ test('O guia e os ajustes compartilham o catálogo de modelo e esforço sem favo
     await waitFor(app,selector)
     await app.eval(s=>document.querySelector(s).click(),selector)
   }
-  await click('[data-guide-next]:enabled')
   await waitFor(app,'.default-model-catalog [data-model="opus"]')
   assert.equal(await app.evaluate('!!document.querySelector(".default-model-catalog [data-provider=codex]")'),false)
   await app.evaluate('document.querySelector(".default-model-search input").focus()')
@@ -120,8 +119,8 @@ test('O guia e os ajustes compartilham o catálogo de modelo e esforço sem favo
   await click('[data-effort=max]:not([aria-disabled=true])')
   await waitFor(app,'[data-effort=max][aria-checked=true]')
   await click('[data-guide-next]:enabled')
-  await waitFor(app,'[data-guide-step="3"]')
-  assert.equal(await app.evaluate('document.querySelector(".first-use-steps li:nth-child(2) small").textContent'),'Opus 4.6')
+  await waitFor(app,'[data-guide-step="2"]')
+  assert.equal(await app.evaluate('document.querySelector(".first-use-steps li:nth-child(1) small").textContent'),'Claude Code · Opus 4.6')
   await click('[data-guide-skip]')
   await waitFor(app,'body:not(:has(.first-use-guide)) .home')
   await click('.rail-settings')
@@ -135,23 +134,50 @@ test('O guia e os ajustes compartilham o catálogo de modelo e esforço sem favo
   await waitFor(app,'[data-model=default][data-selected=true]')
 })
 
-test('A versão e as ações compactas mantêm a altura das linhas de agentes',async t=>{
+test('O seletor agrupa agentes e preserva o padrão ao explorar instalação e login',async t=>{
   const app=await desktop(t,'picker',{freshProfile:true,startHome:true})
+  async function click(selector){
+    await waitFor(app,selector)
+    await app.eval(s=>document.querySelector(s).click(),selector)
+  }
   await waitFor(app,'.agent-version')
   await writeFile(join(app.dir,'agent-status-antigravity'),'missing')
+  await writeFile(join(app.dir,'agent-status-opencode'),'missing')
   await writeFile(join(app.dir,'agent-status-copilot'),'login')
-  await app.evaluate('document.querySelector("[data-guide-detect]").click()')
+  await click('[data-guide-detect]:enabled')
+  await waitFor(app,'[data-filter=antigravity][data-installed=false]:enabled')
+  assert.deepEqual(await app.eval(()=>Array.from(document.querySelectorAll('.picker-wide-agents button'),b=>b.dataset.filter)),
+    ['claude','codex','copilot','antigravity','opencode'])
+  await click('[data-filter=antigravity]:enabled')
   await waitFor(app,'[data-install-agent=antigravity]:enabled')
-  await waitFor(app,'[data-agent-status=login] button:enabled')
-  await waitFor(app,'.agent-version')
-  const rows=await app.eval(()=>Array.from(document.querySelectorAll('.agent-selection-list li'),row=>({
-    height:row.getBoundingClientRect().height,action:row.querySelector('.agent-setup-actions').innerText.trim(),
-  })))
-  assert.equal(new Set(rows.map(row=>row.height)).size,1)
-  assert.ok(rows.some(row=>row.action==='1.0.0'))
-  assert.ok(rows.some(row=>row.action==='Instalar'))
-  assert.ok(rows.some(row=>row.action==='Entrar'))
-  await app.evaluate('document.querySelector("[data-install-agent=antigravity]").click()')
-  await waitFor(app,'dialog.agent-setup[open]')
-  assert.match(await app.evaluate('document.querySelector("dialog.agent-setup h2").innerText'),/Google Antigravity/)
+  await waitFor(app,'[data-guide-next]:disabled')
+  assert.equal(await app.evaluate('!!document.querySelector(".default-model-catalog")'),false)
+  await click('[data-install-agent=antigravity]')
+  await waitFor(app,'dialog.agent-setup code')
+  await app.chord('Escape')
+  await waitFor(app,'body:not(:has(dialog.agent-setup)) [data-filter=copilot]')
+  await click('[data-filter=copilot]')
+  await waitFor(app,'.session-agent-detail [data-agent-status=login] button')
+  await click('[data-filter=codex]:enabled')
+  await waitFor(app,'[data-filter=codex][aria-pressed=true]:enabled')
+  await waitFor(app,'[data-guide-next]:enabled')
+  await click('[data-filter=opencode]')
+  await waitFor(app,'[data-install-agent=opencode]')
+  await click('[data-guide-skip]')
+  await waitFor(app,'body:not(:has(.first-use-guide)) .home')
+  await click('.rail-settings')
+  await waitFor(app,'.session-models [data-filter=codex][aria-pressed=true]')
+  await click('[data-filter=antigravity]')
+  await waitFor(app,'.session-models [data-install-agent=antigravity]')
+  await click('[data-install-agent=antigravity]')
+  await waitFor(app,'dialog.agent-setup code')
+  await unlink(join(app.dir,'agent-status-antigravity'))
+  await click('dialog.agent-setup button.primary')
+  await waitFor(app,'.session-models [data-filter=antigravity][aria-pressed=true][data-installed=true]')
+  await waitFor(app,'.session-models .default-model-catalog')
+  await app.resize([320,800])
+  await click('.session-picker .picker-narrow-agents:enabled')
+  await click('[role=option][data-filter=codex]')
+  await waitFor(app,'[data-filter=codex][aria-pressed=true]')
+  assert.equal(await app.evaluate('document.querySelector(".session-picker").scrollWidth<=document.querySelector(".session-picker").clientWidth'),true)
 })

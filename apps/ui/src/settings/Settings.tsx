@@ -1,7 +1,7 @@
 import { Input, Select, Button, Page, MenuButton, MenuOption } from '../ui'
 import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog,type Settings} from '../../../../packages/contracts/src/catalog'
-import {isProviderName,unavailableConfiguration} from '@mirai/contracts'
-import {DefaultModelFields} from './DefaultModelFields'
+import {isProviderName} from '@mirai/contracts'
+import {SessionCatalog} from './SessionCatalog'
 import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile,type PreferenceScope} from "./profile"
@@ -21,7 +21,6 @@ import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
 import {Icon} from '../Icon'
 import {modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
 import type {useAgentInventory} from './useAgentInventory'
-import {AgentSetupList} from './AgentSetup'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string}[] = [
@@ -135,19 +134,14 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
 }
 
 export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;openGuide?:()=>void;filter?:Set<string>}){
- const autosave=useProfile().autosaves.sessions
- const agentUnavailable=unavailableConfiguration({},undefined,agents.inventory?.clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
  return <>
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
-    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" title={t('defaultAgent')} resetDisabled={autosave?.phase==='saving'} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}>
-      <AgentSetupList key={JSON.stringify(agents.target)} target={agents.target} state={agents} selection={{name:'settings-default-agent',provider:defaults.provider,disabled:autosave?.phase==='saving',preserveUnavailable:true,choose:provider=>apply({'mirai.sessions.defaultAgent':provider})}}/>
+    <section className="session-models" aria-label={t('firstUseChooseAgent')} data-setting-key="mirai.sessions.defaultAgent">
+      <SessionCatalog key={JSON.stringify(agents.target)} provider={defaults.provider} agents={agents} allowReset
+        choose={provider=>apply({'mirai.sessions.defaultAgent':provider})}/>
       <div className="settings-agent-actions"><Button data-agent-detect-retry disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button></div>
-    </PreferenceRow>}
-    {(show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&
-      <section className="session-models" aria-label={t('firstUseModel')}>
-        <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} allowReset/>
-      </section>}
+    </section>
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">

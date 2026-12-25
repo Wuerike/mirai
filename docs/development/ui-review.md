@@ -34,7 +34,10 @@ rg -n 'choice|option|listbox|aria-selected' apps/ui/src apps/desktop/src
 Ao revisar o catálogo de modelos, compare o compositor, a configuração inicial
 e os ajustes de sessão. Pesquise e altere o esforço pelas setas. Verifique
 os favoritos no compositor. No guia e nos ajustes, confira a busca sem estrelas
-e a seleção direta na página. Nos ajustes, restaure modelo e esforço.
+e a seleção direta na página. Confira as três etapas do guia, a ordem alfabética
+em cada grupo de agentes e a troca da lista pelo menu em largura reduzida.
+Abra a instalação, cancele e confira se o agente padrão foi preservado.
+Nos ajustes, restaure agente, modelo e esforço.
 Confira a persistência dos padrões ao reabrir e o descarte de uma escolha
 pendente no compositor com Escape.
 

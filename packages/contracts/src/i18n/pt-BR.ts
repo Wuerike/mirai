@@ -1132,7 +1132,7 @@ export const ptBR = {
     firstUseWithoutProject: "Concluir sem projeto",
     firstUseSaved: "Preferências salvas",
     firstUseFinish: "Concluir",
-    firstUseChooseAgent: "Escolha seu agente",
+    firstUseChooseAgent: "Escolha seu agente e modelo",
     firstUsePermissions: "Quando pedir aprovação?",
     firstUseModelHint: "Estas escolhas valem para novas sessões com {0}.",
     firstUseRegistered: "Projetos cadastrados",
