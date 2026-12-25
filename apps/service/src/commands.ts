@@ -1,3 +1,4 @@
+import {integrationCommand,exclusive,pendingOperation} from './git/baseIntegration'
 import {preview as previewBase} from './git/basePreview'
 import {baseTarget,checkBase} from './worktrees/checkBase'
 import { appError } from "@mirai/contracts"
@@ -127,15 +128,22 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if(!desktop)throw appError('invalidAccess')
       return {path:await revealDirectory(store,request.target,request.payload.path)}
     case 'files.watch': return watchFiles(store, request)
+    case 'base.start': case 'base.pending': case 'base.resume': case 'base.finish': case 'base.abort': return integrationCommand(store,request)
     case 'base.preview': {const {path,reference}=baseTarget(store,request.target);return {...await previewBase(path,reference)}}
     case 'base.check': {const {path,reference}=baseTarget(store,request.target);return {...await checkBase(path,reference,request.payload.remote)}}
-    case 'git.status':
+    case 'git.status': return checkoutGit(store,request)
     case 'git.stage':
     case 'git.unstage':
     case 'git.discard':
     case 'git.commit':
     case 'git.pull':
-    case 'git.push': return checkoutGit(store, request)
+    case 'git.push': {
+      const {path}=readyCheckout(store,request.target)
+      return exclusive(path,async()=>{
+        if(await pendingOperation(path))throw appError('baseInProgress')
+        return checkoutGit(store,request)
+      })
+    }
     case 'github.pr': return pullRequest(store, request)
     case 'worktree.retry':
     case 'worktree.useLocal': return retryPreparation(store,request)

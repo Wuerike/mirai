@@ -335,6 +335,8 @@ export const enErrors = {
   providerUnavailable: "Provider unavailable: {0}",
   pullsUnavailable: "Could not list pull requests{0}",
   questionClosedBeforeSending: "This question is already closed. Check the conversation before sending another message.",
+  baseInProgress:"Git operation in progress. Check pending changes.",
+  baseStale:"Save your edits and review the project state before continuing.",
   chooseBaseRemote: "Choose the base remote.",
   baseWithoutRemote: "No remote configured. Use the local version of {0} or configure a remote and retry.",
   baseFetchFailed: "Could not fetch {0} from the remote. Check the reference, connection and access or use the local version.",

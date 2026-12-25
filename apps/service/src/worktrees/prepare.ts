@@ -140,7 +140,7 @@ export function retryPreparation(store:Store,req:Command) {
     if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw appError('projectIsNotAwaitingRetry')
     const issue:Message|null=row.error_issue?JSON.parse(String(row.error_issue)):null
     if (issue?.code==='chooseBaseRemote') {
-      const remote=textField(req.payload.remote,'Remote')
+      const remote=textField(req.payload.remote,'Referência')
       if(!issue.args.includes(remote))throw appError('refUnavailable',remote)
       const ref='refs/remotes/'+remote+'/'+String(row.reference).replace(/^refs\/heads\//,'')
       store.sql.prepare('UPDATE inclusions SET reference=? WHERE workspace_id=? AND project_id=?').run(ref,workspace,project)

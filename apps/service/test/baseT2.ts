@@ -64,7 +64,8 @@ test('BASE T2 C11 Consultas simultâneas compartilham fetch e ignoram resposta s
  assert.equal(await shareFetch('key',async()=>'second'),'first')
  await a
  const states:unknown[]=[]
- const old=Promise.withResolvers<string>()
+ let release!:(value:string)=>void
+ const old={promise:new Promise<string>(resolve=>{release=resolve}),resolve:(value:string)=>release(value)}
  const m=monitorBase(async(remote)=>remote??old.promise,s=>states.push(s))
  await m.read('new')
  old.resolve('old')
