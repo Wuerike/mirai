@@ -4,15 +4,18 @@ Use o sistema e a arquitetura de destino. Na raiz do projeto, com Node 24.21.0, 
 
 | Destino | Ferramentas de build | Instalação |
 | --- | --- | --- |
+| Linux x64 | curl, sha256sum e squashfs-tools | AppImage executável por usuário |
 | Debian/Ubuntu x64 | tar e dpkg-deb | Pacote .deb com lançador no menu de aplicativos |
 | Windows x64 | tar e Inno Setup 6 (ISCC.exe em Program Files, no PATH ou indicado por ISCC_PATH) | Instalador .exe por usuário com atalho no menu Iniciar |
 | macOS Apple silicon ou Intel | tar, codesign e productbuild | Pacote .pkg da arquitetura do host, com Mirai.app em /Applications |
+
+Para gerar o AppImage em Linux x64, execute `npm run installer:appimage`. O build verifica o SHA-256 do runtime e inclui o mesmo serviço do pacote Debian. Na primeira execução o serviço prepara a pasta de atividades. O AppImage precisa de suporte ao sandbox do Chromium e FUSE ou extração com `--appimage-extract-and-run`. Ele consulta a versão pelo manifesto assinado e abre a release para atualização manual. Confira o arquivo em `SHA256SUMS` e mantenha a permissão de execução ao substituí-lo.
 
 O ícone do aplicativo usa o Giro em Maré. O build do Windows incorpora o ICO no executável e no instalador. O macOS usa ICNS no bundle. Os builds locais do macOS usam assinatura ad hoc. Publicação com Developer ID e notarização Apple, ou assinatura Authenticode no Windows, exige credenciais do distribuidor.
 
 Instale Git e o VS Code no ambiente em que pretende usá-los. Em **Configurações → Sessões → Configurar agentes**, detecte ou instale o cliente oficial e siga a autenticação oferecida. O pacote inclui Node, PTY e DuckDB. O serviço aceita os caminhos absolutos `MIRAI_CODEX_PATH`, `MIRAI_CLAUDE_PATH`, `MIRAI_COPILOT_PATH`, `MIRAI_OPENCODE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 
-O empacotador confere formato e arquitetura dos binários, procura clientes e SDKs embutidos na árvore e executa o serviço, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os quatro artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
+O empacotador confere formato e arquitetura dos binários, procura clientes e SDKs embutidos na árvore e executa o serviço, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os cinco artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
 
 ## Comparação com a distribuição anterior
 

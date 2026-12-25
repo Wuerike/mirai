@@ -29,7 +29,7 @@ export function packagedSource(config:Configuration, installed:Installation, env
     ? (url,init) => send(origin + new URL(String(url)).pathname, init)
     : send
   return { installed,publicKey,transport,
-    ...(installed.platform==='darwin' && config.manualInstall ? {manualInstall:true} : {}) }
+    ...(['darwin','linux'].includes(installed.platform) && config.manualInstall ? {manualInstall:true} : {}) }
 }
 
 export function reopenOptions(config:Configuration, env=process.env) {

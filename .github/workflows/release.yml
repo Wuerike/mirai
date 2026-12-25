@@ -79,6 +79,24 @@ jobs:
         env:
           MIRAI_UPDATE_PUBLIC_KEY: ${{ vars.MIRAI_UPDATE_PUBLIC_KEY }}
         run: npm run installer
+      - name: Gerar e abrir o AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools xvfb
+          node apps/desktop/packaging/installer.mjs --appimage
+          (cd dist && installers/*.AppImage --appimage-extract > /dev/null)
+          xvfb-run -a npm run test:installed -- dist/squashfs-root/AppRun
+          xvfb-run -a node --test apps/desktop/test/first-use.mjs
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux'
+        with:
+          name: mirai-b-appimage
+          path: dist/installers/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Instalar e abrir o pacote manual do macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -259,7 +277,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           cp ../../scripts/install/install.{sh,ps1} .
-          files=("Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-macos-arm64.pkg" "Mirai-${TAG#v}-macos-x64.pkg" "Mirai-${TAG#v}-windows-x64.exe" install.sh install.ps1 mirai-update.json mirai-update.sig)
+          files=("Mirai-${TAG#v}-linux-x64.AppImage" "Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-macos-arm64.pkg" "Mirai-${TAG#v}-macos-x64.pkg" "Mirai-${TAG#v}-windows-x64.exe" install.sh install.ps1 mirai-update.json mirai-update.sig)
           sha256sum "${files[@]}" > SHA256SUMS
           if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
             git fetch origin "refs/tags/$TAG"

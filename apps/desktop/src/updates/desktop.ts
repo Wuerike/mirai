@@ -127,7 +127,7 @@ async function startDesktop(options:Desktop, release:() => void) {
   }
   acquire(profile,'helper')()
   const source = typeof options.source === 'function' ? options.source() : options.source
-  const cache = updateCache(profile)
+  const cache = updateCache(source.manualInstall && source.installed.platform==='linux' ? join(profile,'appimage') : profile)
   const attempts = updateAttempts(cache,source)
   // Only this attempt may use the previous version's key. New offers always use the installed key.
   const previous = previousKey ? updateAttempts(cache,{...source,publicKey:previousKey}) : attempts

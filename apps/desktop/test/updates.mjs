@@ -2577,3 +2577,21 @@ test('uma troca de bytes entre a prova nativa e a assinatura final impede a publ
   await assert.rejects(signDistribution({...options,tested:expected}))
   assert.deepEqual(await readFile(join(options.directory,'mirai-update.sig')),signature)
 })
+
+test('AppImage abre a release sem oferecer o pacote deb ou executar o instalador',async t=>{
+  const config=updateConfiguration(installed.version,'linux',{MIRAI_UPDATE_PUBLIC_KEY:publicPEM})
+  assert.equal(packagedSource(config,installed).manualInstall,undefined)
+  const source=packagedSource({...config,manualInstall:true},installed)
+  const app=await controlled(t,{manualInstall:source.manualInstall})
+  await app.act('check')
+  const state=app.snapshot()
+  assert.deepEqual(state.actions,['check','notes','defer'])
+  for(const locale of ['pt-BR','en']){
+    const view=updateView(state,locale)
+    assert.equal(view.file,'Linux x64 · .AppImage')
+    assert.match(view.hint,/AppImage/)
+  }
+  await app.act('notes',state.offer.offerId)
+  assert.deepEqual(app.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])
+  for(const action of ['download','install','retry'])await assert.rejects(app.act(action,state.offer.offerId))
+})

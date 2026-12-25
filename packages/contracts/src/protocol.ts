@@ -110,7 +110,7 @@ export interface UpdateSnapshot {
   checkState:'idle'|'checking'|'available'|'current'|'unavailable'|'error'
   checkFailure?:UpdateCheckFailure
   retryAt?:number
-  offer?:{offerId:string;platform:string;arch:string;size:number;version:string}
+  offer?:{appImage?:boolean;offerId:string;platform:string;arch:string;size:number;version:string}
   deferred:boolean
   downloadState:'idle'|'downloading'|'verifying'|'ready'|'failed'
   received:number

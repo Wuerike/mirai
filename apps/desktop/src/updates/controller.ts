@@ -89,7 +89,8 @@ export function updateController(options:Options) {
     state.deferred = false
     if (!next) return
     const { offerId, platform, arch, size, version, tag } = next.offer
-    state.offer = { offerId, platform, arch, size, version }
+    state.offer = { offerId, platform, arch, size, version,
+      ...(options.manualInstall && platform==='linux' ? {appImage:true} : {}) }
     state.deferred = cache.deferred(tag)
     stopReminder = cache.onReminder(tag, () => {
       if (candidate !== next) return

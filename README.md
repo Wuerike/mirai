@@ -36,7 +36,7 @@ summaries run with restricted access.
 
 Run the command for your terminal to install the latest release. The script chooses the package for your system, verifies its SHA-256 checksum, and starts the installer.
 
-**Debian/Ubuntu x64 or macOS terminal**
+**Linux x64 or macOS terminal**
 
 ```sh
 curl -fsSL https://github.com/Wuerike/mirai/releases/latest/download/install.sh | sh
@@ -55,7 +55,10 @@ You can also download the installer directly from [GitHub Releases](https://gith
 | Windows x64 | `Mirai-<version>-windows-x64.exe` (installs for the current user) |
 | macOS on Apple silicon | `Mirai-<version>-macos-arm64.pkg` |
 | macOS on Intel | `Mirai-<version>-macos-x64.pkg` |
+| Linux x64 (including Arch) | `Mirai-<version>-linux-x64.AppImage` |
 | Debian or Ubuntu x64 | `Mirai-<version>-linux-x64.deb` |
+
+On Linux without APT, the script installs the AppImage at `~/.local/bin/Mirai.AppImage`. Run that file to start Mirai. For a direct download, mark the file executable with `chmod +x` first. AppImage updates are manual. Open the release notes from the update notice, close Mirai and replace the file or rerun the script.
 
 Intel Mac installers are available starting with v0.2.0.
 

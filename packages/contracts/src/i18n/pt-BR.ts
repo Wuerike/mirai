@@ -1636,6 +1636,7 @@ export const ptBR = {
     updateNotice: "Nova versão {0}",
     updateAvailable: "Mirai {0} disponível",
     updateInstalled: "Versão instalada · {0}",
+    updateAppImageManual: "Abra as novidades para baixar o novo AppImage. Feche o Mirai e substitua o arquivo anterior.",
     updateMacManual: "Abra as novidades para baixar o instalador do macOS e instalar a atualização manualmente.",
     updateNotes: "Ver novidades",
     updateDownload: "Baixar · {0} MB",

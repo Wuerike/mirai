@@ -1634,6 +1634,7 @@ export const en = {
     updateNotice: "New version {0}",
     updateAvailable: "Mirai {0} is available",
     updateInstalled: "Installed version · {0}",
+    updateAppImageManual: "Open the release notes to download the new AppImage. Close Mirai and replace the previous file.",
     updateMacManual: "Open the release notes to download the macOS installer and install the update manually.",
     updateNotes: "Release notes",
     updateDownload: "Download · {0} MB",

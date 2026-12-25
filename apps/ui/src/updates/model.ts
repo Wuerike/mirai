@@ -95,8 +95,9 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
   } else {
     view.title = t('updateAvailable',version)
     view.notice = t('updateNotice',version)
-    view.file = system+' '+arch+' · .'+extension+' · '+mb(size)+' MB'
-    view.hint = t(platform==='darwin' && !actions.includes('download') ? 'updateMacManual' : 'updateKeepWorking')
+    const appImage = offer.appImage
+    view.file = appImage ? 'Linux '+arch+' · .AppImage' : system+' '+arch+' · .'+extension+' · '+mb(size)+' MB'
+    view.hint = t(appImage ? 'updateAppImageManual' : platform==='darwin' && !actions.includes('download') ? 'updateMacManual' : 'updateKeepWorking')
     if (actions.includes('notes')) buttons.push({action:'notes',label:t('updateNotes')})
     if (actions.includes('defer')) buttons.push({action:'defer',label:t('updateDefer')})
     if (actions.includes('download')) buttons.push({action:'download',label:t('updateDownload',mb(size))})

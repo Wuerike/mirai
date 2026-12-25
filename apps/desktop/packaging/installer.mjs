@@ -17,6 +17,12 @@ const compiler=installerCompiler(platform)
 mkdirSync(output, { recursive: true })
 const run = (tool, args) => execFileSync(tool, args, { stdio: 'inherit' })
 
+if (process.argv.includes('--appimage')) {
+  if (platform !== 'linux' || arch !== 'x64') throw Error('AppImage requer Linux x64')
+  run('sh', [join(recipes, 'appimage.sh'), product, output, version])
+  process.exit(0)
+}
+
 if (platform === 'win32' && arch === 'x64') {
   run(compiler, [
     '/DAppVersion=' + version, '/DSourceDir=' + product, '/DOutputDir=' + output,

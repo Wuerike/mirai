@@ -22,6 +22,7 @@
     "ui": "vite apps/ui --host 127.0.0.1",
     "prepackage:local": "npm run build",
     "package:local": "node apps/desktop/packaging/package.mjs",
+    "installer:appimage": "npm run package:local && node apps/desktop/packaging/installer.mjs --appimage",
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",
     "test:installed": "esbuild apps/desktop/packaging/smoke.ts --bundle --platform=node --format=esm --outfile=dist/installed-smoke.mjs && node dist/installed-smoke.mjs",
     "test:pack-agents": "esbuild apps/desktop/packaging/pack-agents.ts --bundle --platform=node --format=esm --outfile=dist/pack-agents.mjs && node dist/pack-agents.mjs",

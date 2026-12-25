@@ -5,8 +5,9 @@ os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
   Linux:x86_64)
-    command -v apt-get >/dev/null || { echo "O pacote Linux requer APT (Debian ou Ubuntu x64)." >&2; exit 1; }
-    target=linux-x64.deb ;;
+    if command -v apt-get >/dev/null; then target=linux-x64.deb
+    else target=linux-x64.AppImage
+    fi ;;
   Darwin:arm64) target=macos-arm64.pkg ;;
   Darwin:x86_64)
     # A terminal running under Rosetta reports x86_64 on Apple silicon.
@@ -41,6 +42,13 @@ case "$target" in
 esac
 [ "${actual%% *}" = "$expected" ] || { echo "Falha na verificação SHA-256." >&2; exit 1; }
 case "$target" in
+  *.AppImage)
+    destination="$HOME/.local/bin"
+    mkdir -p "$destination"
+    chmod 755 "$work/$asset"
+    mv -T "$work/$asset" "$destination/Mirai.AppImage"
+    echo "Para abrir o Mirai, execute ~/.local/bin/Mirai.AppImage"
+    exit 0 ;;
   *.exe) "$work/$asset"; exit 0 ;;
   *.pkg)
     if [ "$(id -u)" = 0 ]; then /usr/sbin/installer -pkg "$work/$asset" -target /
