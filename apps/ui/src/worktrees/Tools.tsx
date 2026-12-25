@@ -1,3 +1,4 @@
+import {BaseConflictEditor,useOperation} from '../files/BaseConflictEditor'
 import { IconButton } from '../ui'
 import { useTabScroll } from '../tabs/tabViewState'
 import { t } from '../settings/text'
@@ -22,6 +23,7 @@ interface Section { label:string; blocks:PatchBlock[]; versions?:FileDiffVersion
 
 function DiffView(item:CheckoutTool) {
   const {target,file,staged,name}=item
+  const op=useOperation(target,file===undefined)
   const tab=tabKey({...item,kind:'diff'})
   const body=useRef<HTMLDivElement>(null)
   const mode=useDiffMode()
@@ -48,6 +50,7 @@ function DiffView(item:CheckoutTool) {
     return ()=>{active=false}
   },[target,revision,file,staged])
   useTabScroll(body,tab,'diff-body',!!sections?.length)
+  if(op&&file===undefined)return <BaseConflictEditor key={op.id+op.stage} operation={op} target={target}/>
   const title=file===undefined ? name : sections?.[0]?.label ?? file+' · '+changeLabel(!!staged)
   // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
   return <div className={file===undefined?'diff-view':'diff-view diff-section'} data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>

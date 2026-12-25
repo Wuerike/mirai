@@ -1,3 +1,4 @@
+import {notifyBase,useOperation} from '../files/BaseConflictEditor'
 import {BasePreview} from './BasePreview'
 import type {BaseMonitor} from './baseMonitor'
 import { Textarea, IconButton, Button, ConfirmDialog } from '../ui'
@@ -27,6 +28,8 @@ export function Changes({ base, target, project, entry, archived, open, active, 
   const { busy, error, run } = useAction()
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; change: Change }>()
+  const op=useOperation(target,!archived)
+  const openResolver=()=>open({kind:'diff',target,name:project.name,path:project.path??''})
   const status = entry?.status
   if (!status) return entry?.error ? <p className="explorer-error" role="alert">{entry.error}</p> : <p className="explorer-note" role="status">{t('readingStatus')}</p>
   const git = async (action: string, payload = {}) => {
@@ -49,7 +52,7 @@ export function Changes({ base, target, project, entry, archived, open, active, 
     if (await git('git.commit', { message, all })) setMessage('')
   }
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
-  const writable = !archived
+  const writable = !archived && !op
   const remote = status.upstream || (status.branch ? t('noRemoteBranch') : t('detachedHead'))
   return <div className="changes" data-density="compact">
     <div className="changes-sync">
@@ -66,9 +69,15 @@ export function Changes({ base, target, project, entry, archived, open, active, 
         <IconButton icon="compare" label={t('openNamedProjectDiff', project.name)} title={t('projectDiff')} aria-current={active && !active.file ? 'page' : undefined} onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}/>
       </div>
     </div>
+    {op&&<Button variant="primary" onClick={openResolver}>{t('baseResume')}</Button>}
     {base && <div className="tool-actions" style={{flexWrap:'wrap',overflowWrap:'anywhere'}}>
       {base.value && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
-      {!!base.value?.count && writable && <BasePreview target={target}/>}
+      {!!base.value?.count && writable && <BasePreview target={target} integrate={async preview=>{
+        try{
+          const result=await window.mirai!.command(command('base.start',target,{preview}))
+          if(result.op)openResolver()
+        }finally{notifyBase(target);void base.read()}
+      }}/>}
       {base.error && <span role="alert">{t('baseFailed')}</span>}
       {base.value?.choices?.map(r=><Button key={r} onClick={()=>void base.read(r)}>{r}</Button>)}
       {!base.value?.local && !base.value?.choices && <Button size="sm" disabled={base.busy} onClick={()=>void base.read()}>{base.busy?t('baseChecking'):t('baseCheck')}</Button>}

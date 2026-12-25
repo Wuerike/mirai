@@ -516,3 +516,7 @@ válidas, propriedades, eventos, teclado, nome, foco e estados. Demonstre os
 casos relevantes em pouco espaço, com textos extremos e nas densidades e
 paletas afetadas. Confirme que o tipo protege combinações inválidas e que
 os atributos repassados preservam a interação e o encapsulamento.
+
+## Integração da base
+
+Em Alterações, mantenha a origem da atividade identificada ao lado da ação de atualização. A prévia usa Dialog com ações que permanecem acessíveis ao rolar listas longas. A aba de diff do projeto recebe a resolução em andamento. Identifique cada lado conforme a etapa, permita comparar trechos e editar o resultado. Use ConfirmDialog para concluir ou abortar e devolva o foco ao cancelar.

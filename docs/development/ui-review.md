@@ -162,3 +162,7 @@ escapar ou voltar, investigue a causa, melhore o exemplo ou este roteiro
 e teste a mudança em caso conhecido e controle válido. Ao mudar o alcance
 do roteiro, exercite uma alteração pequena e uma auditoria de categoria.
 Confira se outra sessão consegue identificar a cobertura e retomar lacunas.
+
+## Atualização da base Git
+
+Em perfil descartável, abra Alterações com um projeto local e outro com commits remotos. Cancele a prévia e confira o índice. Atualize com stash e provoque conflito. Confira a aba de diff em 500 × 480, teclado, rolagem e foco após cancelar o aborto. Reabra a atividade, combine trechos e conclua. Confira que um conflito do stash troca os rótulos e mantém o commit integrado. Repita o aborto em outro projeto.

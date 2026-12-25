@@ -918,3 +918,4 @@ test('o texto de um trecho não é reescrito pelas menções do rascunho',()=>{
   assert.equal(expand(short,mentions),full)
   assert.equal(mentionParts(short).filter(part=>part.mention).length,1)
 })
+import './baseT7'

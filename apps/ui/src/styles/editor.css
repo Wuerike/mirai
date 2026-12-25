@@ -126,3 +126,11 @@
 .content-find input { min-width: 0; width: 220px; }
 .content-find span { font-size: var(--fs-xs); white-space: nowrap; }
 .workspace-pane-content:focus, .timeline-frame:focus, .md-scroll:focus { outline: none; }
+
+.base-editor { flex: 1; min-height: 0; overflow: auto; padding: 12px; overflow-wrap: anywhere; }
+.base-editor header, .base-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.base-editor select { max-width: 100%; }
+.base-sides { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 12px; margin: 12px 0; }
+.base-sides section { min-width: 0; }
+.base-editor pre { max-height: 24vh; overflow: auto; padding: 8px; background: var(--side); }
+.base-code { display: flex; height: max(240px,40vh); min-width: 0; }
