@@ -46,7 +46,7 @@ export function AgentSetupList({target,state,focused,dismiss}:Omit<SetupProps,'t
   const error=install.error||(!focused?state.error:'')
   const list=<>
     {!target?<p role="status">{formatMessage(appError('environmentUnavailable').issue,locale())}</p>:checking?<p role="status">{t('agentSetupChecking')}</p>:
-      inventory?.status==='failed'||state.error?<p role="status" data-agent-detection-error>{t('agentSetupDetectionFailed')} {focused&&state.error}</p>:
+      (!focused&&inventory?.status==='failed')||state.error?<p role="status" data-agent-detection-error>{t('agentSetupDetectionFailed')} {focused&&state.error}</p>:
       !focused&&!inventory?.clients.some(client=>client.status==='ready'||client.status==='login')&&<p role="status">{t('agentSetupEmpty')}</p>}
     <ul className="agent-setup-list" data-inventory-generation={inventory?.generation} aria-label={t(focused?'defaultAgent':'agentSetupTitle')}>
       {(focused?[focused]:providers).map(provider=>{
@@ -56,7 +56,7 @@ export function AgentSetupList({target,state,focused,dismiss}:Omit<SetupProps,'t
         const installing=operation?.status==='installing'
         const status=client?.status??'missing'
         const ready=status==='ready'
-        const canInstall=!focused||!installing&&!!target&&!checking&&inventory?.status!=='failed'&&!state.error
+        const canInstall=!focused||!installing&&!!target&&!checking&&!!client&&status!=='failed'&&!state.error
         const installLabel=t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)
         return <li key={provider} className="agent-setup-client" data-agent-provider={provider} data-agent-status={client?.status??(checking||!target?'checking':'missing')}>
           <div className="agent-setup-identity">

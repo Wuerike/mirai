@@ -140,7 +140,7 @@ export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults
     <section className="session-models" aria-label={t('firstUseChooseAgent')} data-setting-key="mirai.sessions.defaultAgent">
       <SessionCatalog key={JSON.stringify(agents.target)} provider={defaults.provider} agents={agents} allowReset
         choose={provider=>apply({'mirai.sessions.defaultAgent':provider})}/>
-      <div className="settings-agent-actions"><Button data-agent-detect-retry disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button></div>
+      <div className="settings-agent-actions"><Button data-agent-detect-retry aria-live="polite" disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t(agents.checking?'agentSetupDetecting':'agentSetupDetectAgain')}</Button></div>
     </section>
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
    </SettingsGroup>}

@@ -110,6 +110,11 @@ O [seletor de agente](../../apps/ui/src/settings/SessionCatalog.tsx) agrupa os i
 antes dos demais e ordena cada grupo pelo nome. Em painéis estreitos a lista
 vira um menu. A escolha de um agente indisponível exibe a instalação ou o
 login e preserva o padrão salvo até que o agente esteja pronto.
+Na primeira detecção, mostre o carregamento até concluir a consulta. Ao
+detectar novamente, mantenha a lista e o catálogo anteriores, com a seleção
+bloqueada e o progresso no botão. Atualize os grupos juntos ao concluir.
+Uma falha de detecção sinaliza apenas o agente afetado. Os agentes prontos
+mantêm o catálogo e continuam selecionáveis.
 O guia e Configurações → Sessões mostram o mesmo catálogo do agente escolhido
 diretamente na página, sem estrelas ou filtro de favoritos. Em Sessões, cada
 coluna permite restaurar seu padrão quando a preferência foi modificada.

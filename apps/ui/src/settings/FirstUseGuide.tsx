@@ -110,7 +110,7 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
             {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
           </Select>
         </label>
-        {target&&<Button data-guide-detect disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button>}
+        {target&&<Button data-guide-detect aria-live="polite" disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t(agents.checking?'agentSetupDetecting':'agentSetupDetectAgain')}</Button>}
       </div>}
       {!target?<><p role="status">{t('firstUseEnvironmentUnavailable')}</p><Button onClick={onRetryEnvironment}>{t('retryProjectPreparation')}</Button></>:step===0?
         <SessionCatalog key={JSON.stringify(target)} provider={defaults.provider} agents={agents}

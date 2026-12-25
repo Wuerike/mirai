@@ -985,6 +985,7 @@ export const ptBR = {
     agentSetupCancelInstall: "Cancelar instalação",
     agentSetupInstalling: "Instalando {0}…",
     agentSetupRetryInstall: "Tentar instalar {0} novamente",
+    agentSetupDetecting: "Verificando…",
     agentSetupDetectAgain: "Detectar novamente",
     agentSetupContinue: "Continuar sem agente",
     agentSetupDone: "Concluir",

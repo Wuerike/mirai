@@ -23,7 +23,7 @@ export function AgentPicker({options,current,selected,disabled,choose,reset,chil
     return <>
       <PickerAgentMark provider={agent.id}/>
       <span className="picker-agent-label">{providerNames[agent.id]}</span>
-      {agent.status==='missing'?<Icon name="download"/>:agent.status==='login'?<Icon name="lock"/>:
+      {agent.status==='failed'?<Icon name="alert"/>:agent.status==='missing'?<Icon name="download"/>:agent.status==='login'?<Icon name="lock"/>:
         agent.id===current&&agent.status==='ready'?<Icon name="check"/>:null}
     </>
   }
@@ -59,20 +59,23 @@ export function SessionCatalog({provider,agents,choose,allowReset=false,onValidi
   const selected=preview??provider
   const client=agents.inventory?.clients.find(item=>item.id===selected)
   const ready=client?.status==='ready'
-  const detectionFailed=!!agents.error||agents.inventory?.status==='failed'
-  const showModels=ready&&selected===provider&&!detectionFailed
+  // A failed inventory can still contain verified clients.
+  const showModels=ready&&selected===provider
   useEffect(()=>{
     if(!showModels)onValidity?.(false)
   },[showModels,onValidity])
   // Only persist a preview once the selected client is usable.
   useEffect(()=>{
-    if(preview&&ready&&!busy&&!agents.checking&&!detectionFailed){
+    if(preview&&ready&&!busy&&!agents.checking){
       setPending(undefined)
       if(preview!==provider)choose(preview)
     }
-  },[preview,ready,busy,agents.checking,detectionFailed,provider,choose])
+  },[preview,ready,busy,agents.checking,provider,choose])
+  if(agents.checking&&!agents.inventory)return <div className="session-picker session-agent-detail" role="status">
+    <p>{t('agentSetupChecking')}</p>
+  </div>
   return <AgentPicker options={options} current={provider} selected={selected} disabled={busy||agents.checking}
-    reset={allowReset&&<ResetAction keys={['mirai.sessions.defaultAgent']} label={t('defaultAgent')} disabled={busy}/>}
+    reset={allowReset&&<ResetAction keys={['mirai.sessions.defaultAgent']} label={t('defaultAgent')} disabled={busy||agents.checking}/>}
     choose={id=>{
       if(options.find(item=>item.id===id)?.status!=='ready'){setPending({id,previous:provider});return}
       setPending(undefined)

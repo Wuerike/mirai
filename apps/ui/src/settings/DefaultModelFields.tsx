@@ -32,7 +32,7 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
   const [retry,setRetry]=useState(0)
   const changeGeneration=useRef(0)
   const [choosing,setChoosing]=useState(false)
-  const busy=choosing||autosaves.sessions?.phase==='saving'
+  const busy=agents.checking||choosing||autosaves.sessions?.phase==='saving'
   const [effortRetry,setEffortRetry]=useState(0)
   const [effortLoad,setEffortLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const status=load?.key===key?load:undefined

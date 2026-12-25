@@ -7,6 +7,7 @@ import type {CatalogRevisions} from '../chat/useModelCatalog'
 interface Snapshot {
   scope: {key:string}
   inventory?: AgentInventoryState
+  completed?: {inventory:AgentInventoryState;catalogRevisions?:CatalogRevisions}
   installations: AgentInstallation[]
   checking: boolean
   catalogRevisions?: CatalogRevisions
@@ -30,8 +31,8 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
       setState(previous=>{
         if(previous?.scope!==scope)return previous
         if(older(previous.inventory,inventory))return {...previous,checking:false}
-        return {...previous,checking:false,inventory,
-          catalogRevisions:revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)}
+        const catalogRevisions=revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)
+        return {...previous,checking:false,inventory,catalogRevisions,completed:{inventory,catalogRevisions}}
       })
     }catch(error){
       setState(previous=>previous?.scope===scope?{...previous,checking:false,error}:previous)
@@ -60,7 +61,8 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
           const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
             item.operationId===installations[index].operationId&&item.status===installations[index].status)
           if(inventory===previous.inventory&&sameOperations&&catalogRevisions===previous.catalogRevisions)return previous
-          return {...previous,installations,inventory,catalogRevisions,error:inventory!==previous.inventory?undefined:previous.error}
+          const completed=inventory&&inventory.status!=='checking'?{inventory,catalogRevisions}:previous.completed
+          return {...previous,installations,inventory,completed,catalogRevisions,error:inventory!==previous.inventory?undefined:previous.error}
         })
       }catch{}
       if(active)timer=setTimeout(()=>void refresh(),interval)
@@ -74,7 +76,8 @@ export function useAgentInventory(target:Target|undefined,key:string|undefined,w
       ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
     }:previous)
   }
-  return {target,inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
+  return {target,completed:current?.error?undefined:current?.completed,
+    inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
 }

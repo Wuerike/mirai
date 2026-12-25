@@ -248,6 +248,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
   const agents=useAgentInventory(setupTarget,setupKey,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey)
+  // Preferences sort by installation status. Publish the groups together, while chat can use partial results.
+  const preferenceAgents={...agents,inventory:agents.completed?.inventory,catalogRevisions:agents.completed?.catalogRevisions}
   const activeTarget=useRef(current?.target)
   activeTarget.current=current?.target
   const activeSessionKey=current?.key,activeProvider=current?.provider??'claude'
@@ -643,7 +645,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/>
       </div>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
-        agents={agents} openGuide={openGuide}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+        agents={preferenceAgents} openGuide={openGuide}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
             if(saved){setProjectId(saved.id);setAdding(false)}
@@ -683,7 +685,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       preview={floatingExplorer?setDrawerPreview:undefined} resize={resizeExplorer}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
   </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
-    {guideOpen&&<FirstUseGuide defaults={defaults} agents={agents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
+    {guideOpen&&<FirstUseGuide defaults={defaults} agents={preferenceAgents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
     {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>
 }

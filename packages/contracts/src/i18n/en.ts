@@ -983,6 +983,7 @@ export const en = {
     agentSetupCancelInstall: "Cancel installation",
     agentSetupInstalling: "Installing {0}…",
     agentSetupRetryInstall: "Retry installing {0}",
+    agentSetupDetecting: "Checking…",
     agentSetupDetectAgain: "Detect again",
     agentSetupContinue: "Continue without an agent",
     agentSetupDone: "Done",
