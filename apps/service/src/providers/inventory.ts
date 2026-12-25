@@ -118,6 +118,10 @@ export async function inspectAgent(id:ProviderName,environment:AgentEnvironment,
     const binding=auth.ready?await catalogIdentity(id,program,auth.account):undefined
     return {id,status:auth.ready?'ready':'login',version,...binding?{catalogIdentity:binding}:{}}
   }catch(error){
+    // VS Code can put a launcher on PATH even when the CLI itself is absent.
+    if(id==='copilot'&&!version&&isRecord(error)&&error.code===127&&typeof error.stderr==='string'&&
+      /^(?:GitHub Copilot CLI was not found\.|The copilot command runs GitHub Copilot CLI through the VS Code Server, which isn't installed in this WSL distribution yet\.)/m.test(error.stderr))
+      return {id,status:'missing'}
     const incompatible=error instanceof ApplicationError && error.issue.code==='agentAcpIncompatible' ||
       error instanceof RpcRequestError && error.code===-32601
     return {id,status:incompatible?'incompatible':'failed',...version&&{version}}

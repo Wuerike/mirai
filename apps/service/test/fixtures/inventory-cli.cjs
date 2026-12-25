@@ -47,6 +47,14 @@ if (behavior === 'login-fixture') {
   console.log('Autenticação do cliente de teste')
 } else if (args.join(' ') === '--version') {
   if (behavior === 'broken') process.exit(2)
+  if (behavior === 'missing-wsl-server') {
+    console.error("The copilot command runs GitHub Copilot CLI through the VS Code Server, which isn't installed in this WSL distribution yet.")
+    process.exit(127)
+  }
+  if (behavior === 'missing-cli' || behavior === 'missing-dependency') {
+    console.error(behavior === 'missing-cli' ? 'GitHub Copilot CLI was not found. Run copilot in a terminal to install it.' : 'Dependency not found')
+    process.exit(127)
+  }
   console.log(behavior==='prefixed' ? 'opencode v2.5.1' : behavior==='no-version' ? 'opencode (development build)' : versions[provider])
 } else if(provider==='antigravity'&&args.join(' ')==='login --status'){
   if(!signedIn){console.error('not signed in');process.exitCode=1}
