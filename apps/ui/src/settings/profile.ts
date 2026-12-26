@@ -1,3 +1,4 @@
+import {applyLocale} from './locale'
 import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
@@ -77,11 +78,7 @@ function accept(doc:Doc,text:string,opening=false){
  values['workbench.colorTheme']=resolveTheme(values['workbench.colorTheme'])
  publish({settings:text,values,diagnostics:state.diagnostics.filter(item=>item.doc!=='settings')})
  storeSessionDefaults(sessionDefaultsFromSettings(values))
- const locale=resolveLocale(values['mirai.locale'])
- if(document.documentElement.lang!==locale||localStorage.getItem('mirai.locale.v1')!==locale){
-  localStorage.setItem('mirai.locale.v1',locale);document.documentElement.lang=locale
-  window.dispatchEvent(new Event('mirai-locale'));void window.mirai?.setLocale?.(locale)
- }
+ applyLocale(resolveLocale(values['mirai.locale']))
  window.dispatchEvent(new Event('mirai-defaults'))
  if(repaired.length)throw Error(t('fontSizeInvalid',repaired.join(', ')))
 }
@@ -116,7 +113,10 @@ export async function bootProfile(){
    if(!errors.length&&started===revision&&submitted===undefined){
     try{
      accept('settings',text,initial)
-     if(initial)localStorage.removeItem('mirai.appearance')
+     if(initial){
+      localStorage.removeItem('mirai.appearance')
+      localStorage.removeItem('mirai.locale.v1')
+     }
     }catch(error){errors.push(diagnostic('settings',error))}
    }
    try{
