@@ -68,6 +68,13 @@ volte ao tamanho de fonte original. Confira se o alerta desaparece e a descriç�
 continua vinculada. Compare com o prazo de Arquivamento. Em Aparência e idioma,
 altere a posição da atividade e confira se Cores permanece no lugar.
 
+Em **Composições → Codex → Comandos**, digite `/mcp`, `/skills` e `/status`
+e pressione Enter. Com o painel aberto, redimensione a conversa pelos dois
+lados de 532 px de largura e 448 px de altura. Compare as bordas com o
+compositor em 800 px e na janela mínima do Electron (500 × 480 px).
+Confira título, fechamento, rolagem até a última ação e foco após Escape.
+Filtre e selecione uma skill, use Tab nos argumentos MCP e atualize o status.
+
 Na história **Segmentos**, alterne a visualização com teclado, confira o
 nome acessível quando o texto estiver oculto e teste o bloqueio antes de
 executar a consulta. Compare a troca de modo no editor, no diff, no uso da

@@ -148,7 +148,7 @@ Até 555 px o acesso mostra só o escudo com marca de aprovação ou alerta de a
 Até 415 px o esforço fica disponível no seletor. Confira em [Conversa](../../apps/ui/src/ui/Layouts.stories.tsx)
 a troca de acesso e o retorno do foco com Escape.
 
-O menu acompanha as bordas esquerda e direita do compositor, inclusive ao
+O menu de modelos acompanha as bordas esquerda e direita do compositor, inclusive ao
 redimensionar a conversa. Em conversas com mais de 555 px, a coluna Esforço
 permanece visível e a lista de modelos mantém sua largura. Antes da seleção,
 a coluna pede um modelo. Em conversas mais estreitas, o pedido aparece no
@@ -165,6 +165,14 @@ Uma resposta atrasada só pode atualizar as opções do seu modelo.
 No aplicativo, cada agente fica disponível assim que confirma
 a conta. Enquanto a detecção continua, a lista geral e os favoritos indicam
 a espera e já permitem usar os resultados disponíveis.
+
+Os [comandos do Codex](../../apps/ui/src/ui/Codex.stories.tsx) `/mcp`,
+`/skills` e `/status` acompanham as duas bordas do compositor até o limite
+de 800 px. A altura disponível vem da conversa. Até 32 rem de altura,
+o cabeçalho omite a descrição e a lista permanece ao lado dos detalhes.
+Acima disso, em conversas de até 38 rem de largura, a lista fica acima
+dos detalhes e ocupa no máximo 45% da área compartilhada. Cada região
+rola separadamente. Em `/status`, as seções ficam em uma coluna até 38 rem.
 
 ## Composição de menus
 
