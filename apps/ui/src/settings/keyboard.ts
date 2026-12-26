@@ -1,11 +1,11 @@
 import {useSyncExternalStore} from 'react'
-import {profile,saveDocument,savePreferencePair,observeProfile} from './profile'
+import {profile,savePreferencePair,observeProfile} from './profile'
 import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
 import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,sameAssignment,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
-import {conditionKeys,matchesWhen,type Context} from '../../../../packages/contracts/src/when'
+import {conditionKeys,type Context} from '../../../../packages/contracts/src/when'
 import {diffRules,mergeDocuments} from '../../../../packages/contracts/src/merge'
 import {ChordState,GuidedChord} from '../../../../packages/contracts/src/chords'
-import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Scope,type Sidebar,type TabNavigation} from './keymap'
+import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Sidebar,type TabNavigation} from './keymap'
 
 type Overrides=Record<string,string>
 type Execute=(rule:Rule,row:Binding,target:Element)=>boolean
@@ -83,7 +83,6 @@ export function resolvedRules(rows=commandRows()){return effectiveRules(rows===c
 export const bindings=()=>overrides
 export function observeBindings(fn:()=>void){subscribers.add(fn);return ()=>{subscribers.delete(fn)}}
 export const useBindings=()=>useSyncExternalStore(observeBindings,bindings)
-export const effective=(binding:Binding)=>overrides[binding.id]??binding.defaultKey
 export function shortcut(id:string,fallback:string){
  if(forwarding)return platformKey(fallback)
  const command=commandId(id),meta=keyPresentation()[command]
@@ -99,26 +98,6 @@ export function shortcut(id:string,fallback:string){
 function publish(next:Overrides){
  overrides=next
  for(const notify of subscribers)notify()
-}
-
-export async function writeRules(next:Rule[]){return saveDocument('keys',ruleText(next))}
-
-export async function saveBindings(value:Overrides){
- const rows=commandRows()
- const changed=new Set([...Object.keys(value),...Object.keys(overrides)].filter(id=>value[id]!==overrides[id]))
- let next=userRules()
- for(const id of changed){
-  const row=rows.find(item=>item.id===id)
-  if(!row)continue
-  const command=commandId(id)
-  next=next.filter(r=>canonicalCommand(r.command)!==command&&canonicalCommand(r.command)!=='-'+command)
-  const key=value[id]
-  if(key!==undefined&&key!==row.defaultKey){
-   if(row.defaultKey)next.push({command:'-'+command,key:row.defaultKey})
-   if(key)next.push({command,key})
-  }
- }
- if(!await writeRules(next))throw Error('Não foi possível salvar os atalhos')
 }
 
 export const presentationKey='mirai.keybindingsPresentation'
@@ -250,13 +229,6 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  else meta[command]=state
  const settings=editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)
  return savePreferencePair({settings,keys:ruleText(next)})
-}
-export async function modifyRule(row:Binding,action:string){
- const command=commandId(row.id),items=assignments(command)
- const item=items.find(assignment=>normalizeKey(assignment.rule.key)===normalizeKey(effective(row)))??items[0]
- if(action==='enable')return changeAssignment(command,'enable',items.find(assignment=>assignment.disabled))
- if(!item)return false
- return changeAssignment(command,action as RuleAction,item)
 }
 function refreshBindings(){
  const rows=commandRows(),rules=resolvedRules(rows),explicit=canonicalRules()

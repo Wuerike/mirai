@@ -122,7 +122,7 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
    return action.items.filter(item=>{
     const key=normalizeKey(item.rule.key),candidate=normalizeKey(rule.key)
     const prefix=key.startsWith(candidate+' ')||candidate.startsWith(key+' ')
-    return !item.disabled&&(prefix&&overlaps(action.row,owner.row,rule.key)||key===candidate&&action.row.scope===owner.row.scope)&&conditionsOverlap(item.rule.when,rule.when,possibleShortcutFocus)
+    return !item.disabled&&(prefix&&overlaps(action.row,owner.row)||key===candidate&&action.row.scope===owner.row.scope)&&conditionsOverlap(item.rule.when,rule.when,possibleShortcutFocus)
    }).map(item=>({action,item}))
   })
  }

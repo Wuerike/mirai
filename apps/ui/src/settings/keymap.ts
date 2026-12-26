@@ -172,7 +172,7 @@ export function possibleShortcutFocus(ctx:Context){
  const named=ctx['mirai.scope.namedItem']||ctx['mirai.scope.activity']
  return !(named&&(isolated||explorer||editor)||terminal&&(explorer||editor)||explorer&&editor||markdown&&ctx['mirai.scope.monaco']||isolated&&ctx['mirai.scope.app'])
 }
-export function overlaps(a:Binding,b:Binding,key=''){
+export function overlaps(a:Binding,b:Binding){
   const ancestors=(scope:Scope)=>{const result:Scope[]=[scope];while(scopes[scope].parent){scope=scopes[scope].parent as Scope;result.push(scope)}return result}
   if(a.scope==='creation'||b.scope==='creation')return true
   if(a.scope==='namedItem'||b.scope==='namedItem')return ['namedItem','activity','tabs','app','native'].includes(a.scope==='namedItem'?b.scope:a.scope)
@@ -211,9 +211,6 @@ export function commandId(id:string){
  }
  const canonical=alternateIds[id]??id
  return sharedCommands[canonical]??'mirai.'+canonical
-}
-export function bindingId(command:string){
- return Object.keys(sharedCommands).find(id=>sharedCommands[id]===command)??command.replace(/^mirai\./,'')
 }
 export type CommandCategory='navigation'|'activities'|'chat'|'files'|'code'|'markdown'|'terminal'|'git'
 export type CommandOrigin='mirai'|'monaco'|'tiptap'|'electron'
