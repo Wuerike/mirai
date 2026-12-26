@@ -147,8 +147,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-session .icon { width: 15px; height: 15px; }
 .nav-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-status { grid-column: 2; color: var(--muted); font-size: var(--fs-xs); line-height: 1.3; }
-.nav-status.attention, .nav-status .attention, .sidebar-panel nav .nav-attention { color: var(--warn); }
-.sidebar-panel nav .nav-attention { min-height: var(--h-sm); font-size: var(--fs-xs); }
+.nav-status.attention, .nav-status .attention { color: var(--warn); }
 .session-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: var(--r-md); }
 .session-row:has([aria-current=page]) { background: var(--selected); }
 .nav-activity[data-current] .session-row:has([aria-current=page]) { background: var(--side); }

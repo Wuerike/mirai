@@ -178,7 +178,6 @@ p.chat-start { text-align: center; }
 .user-message:hover .user-actions, .user-actions:focus-within { opacity: 1; }
 @media (hover: none) { .user-actions { opacity: 1; } }
 .user-actions time { padding: 0 6px; }
-.user-error { margin: 2px 0 0; color: var(--danger); font-size: var(--fs-xs); }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .user-bubble .attachments { justify-content: flex-end; margin: 2px 0 6px; }
 .attachment { position: relative; width: 64px; height: 64px; }
@@ -237,10 +236,6 @@ p.chat-start { text-align: center; }
 .connection-error .attention-text { color: var(--warn); }
 
 /* Delivery review */
-.delivery-log { display: grid; gap: 10px; max-height: 50dvh; overflow: auto; padding: 10px 12px; border-radius: var(--r-md); background: var(--code); }
-.delivery-log article { display: grid; gap: 2px; }
-.delivery-log strong { color: var(--muted); font-size: var(--fs-xs); }
-.delivery-log p { white-space: pre-wrap; }
 
 /* Running subagents above the queue */
 .subagent-strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: var(--chat-panel-width); margin: 8px auto 0; font-size: var(--fs-xs); }

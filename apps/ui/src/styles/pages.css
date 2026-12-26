@@ -231,11 +231,8 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .export-actions { border-top: 1px solid var(--line); padding-top: 18px; }
 
 .appearance-settings > button, .shortcut-settings > button { justify-self: start; }
-.appearance-settings .appearance-colors { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; padding: 18px; gap: 18px; border-radius: var(--r-lg); }
 .shortcut-settings { gap: 14px; }
 .shortcut-settings .shortcut-group > summary { padding-block: 14px; }
-.shortcut-settings .shortcut-table :is(th,td) { padding: 12px 8px; }
-.shortcut-table td:last-child { vertical-align: middle; }
 .shortcut-actions { display: inline-block; vertical-align: middle; margin-inline-start: 6px; }
 .shortcut-actions summary { list-style: none; padding: 5px 10px; cursor: pointer; border-radius: var(--r-md); }
 .shortcut-actions summary:hover, .shortcut-actions[open] summary { background: var(--raised); }
@@ -244,19 +241,10 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-settings [data-diagnostic] { padding: 14px; border-inline-start: 3px solid var(--accent); background: var(--raised); }
 @container (max-width: 36rem) {
   .preference-row { grid-template-columns: minmax(0, 1fr); }
-  .shortcut-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
-  .shortcut-settings .shortcut-table :is(th,td) { border: none; padding: 8px 4px; }
-  .shortcut-table tr > :first-child { grid-column: 1 / -1; }
-  .shortcut-table kbd { white-space: normal; }
-}
-@container (max-width: 30rem) {
-  .appearance-settings .appearance-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .import-list { display: grid; gap: 12px; max-height: 40vh; overflow: auto; padding: 0 6px 6px; }
 
-.settings-document { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
-.settings-document > div { flex: 1 1 18rem; }
-.settings-document p, .settings-file-heading p { color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.settings-file-heading p { color: var(--muted); margin-top: 6px; line-height: 1.5; }
 .settings-file-heading h3 { font: 600 var(--fs-md)/1.5 var(--mono); }
 .settings-code {
   display: flex;

@@ -180,7 +180,6 @@
   --chat-user-bg:color-mix(in srgb, var(--accent) 18%, var(--canvas));
 }
 
-.appearance-colors { display:grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap:12px; padding:12px; border:1px solid var(--line); }
 :root {
   --ansi-0:#2e3238; --ansi-1:#ef808b; --ansi-2:#81b88b; --ansi-3:#d7ba7d; --ansi-4:#6cb6ff; --ansi-5:#c678dd; --ansi-6:#56b6c2; --ansi-7:#c8ccd2; --ansi-8:#89979e; --ansi-9:#f28b82; --ansi-10:#a9d9bf; --ansi-11:#e5c07b; --ansi-12:#8cc8ff; --ansi-13:#d7a3e8; --ansi-14:#7fd3dc; --ansi-15:#ecedef;
 }

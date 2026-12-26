@@ -246,9 +246,6 @@ kbd {
 .shortcut-group { border-block-start: 1px solid var(--line); }
 .shortcut-group > summary { padding-block: 8px; cursor: pointer; font-weight: 600; }
 .shortcut-group > summary small { color: var(--muted); }
-.shortcut-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:var(--fs-sm); }
-.shortcut-table :is(th,td) { padding:6px; border-bottom:1px solid var(--line); text-align:left; overflow-wrap:anywhere; }
-.shortcut-table small { display:block; color:var(--muted); }
 
 /* Simple choices, search results, suggestions and action menus share surface and row metrics. */
 :is(.menu, .composer-menu, .md-slash):not(.model-catalog-menu, .context-menu) {
