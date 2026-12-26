@@ -85,7 +85,7 @@ const fencePattern=/^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
 const continuation=/^(?:[ \t]|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/
 
 /** Cuts Markdown at blank lines that close every open block, so each piece renders as it would in the whole text; null when it cannot. */
-export function splitBlocks(text:string):string[]|null {
+function splitBlocks(text:string):string[]|null {
   if(text.includes('\r') || documentWide.test(text)) return null
   const blocks:string[]=[]
   let start=0, at=0, fence:string|null=null, blank=false

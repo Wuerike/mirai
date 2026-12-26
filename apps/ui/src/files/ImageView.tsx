@@ -25,7 +25,7 @@ export function relativePath(document:string,src:string) {
 }
 
 /** A blob URL for an image of the activity, revoked when the caller lets go of it. */
-export function useImageUrl(target:Target,path:string|undefined,revision=0) {
+function useImageUrl(target:Target,path:string|undefined,revision=0) {
   const [state,setState]=useState<{url?:string;size?:number;error?:string}>({})
   const read=useEffectEvent((path:string)=>readImage(target,path))
   const {environmentId,workspaceId,projectId,worktreeId}=target

@@ -33,14 +33,14 @@ export function initHandoffs(store:Store){
       ...state==='rejected'?{text:appError('connectionClosed').message,reason:'other',phase:'prepare'}:{}})
   }
 }
-export function handoffAvailable(chats:Chats,session:ChatSession){
+function handoffAvailable(chats:Chats,session:ChatSession){
   if(archived(chats.store,session.workspace))throw appError('activityArchived')
   if(chats.store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE conversation=? AND state IN ('uncertain','sending')").get(session.conversation))
     throw appError('reviewThePendingHandoff')
   const reasons=conversationBlockers(chats.store,session)
   if(reasons.length)throw blockedError('cannotSwitch',reasons,', ')
 }
-export function contextPosition(store:Store,session:ChatSession){
+function contextPosition(store:Store,session:ChatSession){
   return handoffContextPosition(store.sql,session.conversation)
 }
 

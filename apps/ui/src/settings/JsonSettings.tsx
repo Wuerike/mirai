@@ -2,7 +2,6 @@ import { Select, Input, Button } from '../ui'
 import {preferenceKeys,ResetAction} from './settingsReset'
 import {t} from './text'
 import {useLocale} from './locale'
-import {defaultFiles} from './defaultFiles'
 import {ImportPreview} from "./ImportPreview"
 import type {EditorHandle} from '../files/editorTypes'
 import {readConfig} from '../../../../packages/contracts/src/jsonc'
@@ -71,6 +70,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   setLoading(true)
   setProblem('')
   try{
+   const {defaultFiles}=await import('./defaultFiles')
    const files=await defaultFiles()
    setFile({doc,reference:true,text:files[doc],base:files[doc]})
   }catch{setProblem(t('defaultsError'))}

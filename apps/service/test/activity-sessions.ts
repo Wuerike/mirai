@@ -2485,7 +2485,7 @@ function packProviders(allowStop=false) {
   const opens: string[] = []
   const sends: { thread: string; text: string; priority?: string; sessionMessage?: Content['sessionMessage'] }[] = []
   const guidance:string[] = []
-  const providers: ProviderRegistry = { claude: (cwd, receive) => {
+  const providers: ProviderRegistry = { claude: (_cwd, receive) => {
     const state: Active = { receive, closed: false, tools: [], replies: new Map() }
     return {
       get running() { return !!state.turn },
