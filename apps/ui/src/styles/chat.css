@@ -500,11 +500,14 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-handoff-status > p[role=alert]:last-child { color: var(--danger); }
 .picker-footer > button.primary:disabled { background: var(--raised); color: var(--faint); }
 
+.conversation-body:has(> .chat-composer > .codex-panel) { container-type: size; }
 /* Absolute positioning starts inside the composer's 1px border. */
 .codex-panel {
   position: absolute; inset: auto -1px calc(100% + 6px); z-index: 6; margin: 0; padding: 0;
-  display: flex; flex-direction: column; width: auto; max-width: none; max-height: min(36rem,calc(100dvh - 15rem));
-  overflow: hidden; border: 1px solid var(--field-line); border-radius: var(--r-xl); color: var(--text);
+  display: flex; flex-direction: column; width: auto; max-width: none;
+  /* Subtract the composer, its bottom margin and space above and below the panel. */
+  max-height: min(36rem, 100cqh - 100% - var(--space-8));
+  overflow: auto; overscroll-behavior: contain; border: 1px solid var(--field-line); border-radius: var(--r-xl); color: var(--text);
   background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-sm);
 }
 .codex-panel > header, .codex-panel > footer {
@@ -536,7 +539,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-menu .codex-skill-name > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .codex-skill-origin { display: inline-flex; flex: none; color: var(--muted); }
 .codex-skill-origin > .icon { width: 14px; height: 14px; }
-.codex-split { display: grid; grid-template-columns: minmax(9rem,.8fr) minmax(0,1.55fr); height: 22rem; min-height: 0; }
+.codex-split { display: grid; grid-template-columns: minmax(9rem,.8fr) minmax(0,1.55fr); height: 22rem; min-height: 6rem; }
 .codex-list, .codex-detail, .codex-status-grid { overflow: auto; min-height: 0; }
 .codex-list { background: var(--side); padding: 5px; border-right: 1px solid var(--line); }
 .codex-list > button {
@@ -571,9 +574,16 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .codex-metric progress { width: 100%; accent-color: var(--accent); }
 .codex-context, .codex-readings > .codex-note { grid-column: 1 / -1; }
 .codex-panel .codex-detail .codex-actions:empty { display: none; }
+@container conversation (height <= 32rem) {
+  .codex-panel > header, .codex-panel > footer, .codex-filter { padding-block: var(--space-2); }
+  .codex-panel > header small { display: none; }
+}
+@container conversation (width <= 38rem) and (height > 32rem) {
+  .codex-split { display: flex; flex-direction: column; }
+  .codex-list { flex: none; max-height: min(9rem, 45%); border-right: 0; border-bottom: 1px solid var(--line); }
+  .codex-detail { flex: 1; }
+}
 @container conversation (max-width: 38rem) {
-  .codex-split { display: block; overflow: auto; }
-  .codex-list { max-height: 9rem; border-right: 0; border-bottom: 1px solid var(--line); }
   .codex-status-grid { grid-template-columns: minmax(0,1fr); }
   .codex-status-grid > section + section { padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
 }
