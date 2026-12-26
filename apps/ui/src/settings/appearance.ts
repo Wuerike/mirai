@@ -1,4 +1,4 @@
-import { themeLabels as presets, defaultTheme, resolveTheme } from '../../../../packages/contracts/src/catalog'
+import { themeLabels as presets, defaultTheme } from '../../../../packages/contracts/src/catalog'
 import {updateSettings} from "./profile"
 import { useSyncExternalStore } from 'react'
 
@@ -12,7 +12,6 @@ export const slots={
 export type Preset=keyof typeof presets
 export type Slot=keyof typeof slots
 type Appearance={preset:Preset;colors:Partial<Record<Slot,string>>}
-const storage='mirai.appearance'
 let current:Appearance={preset:defaultTheme,colors:{}}
 const listeners=new Set<()=>void>()
 export function onAppearance(listener:()=>void){listeners.add(listener);return ()=>{listeners.delete(listener)}}
@@ -59,16 +58,7 @@ function apply(value:Appearance){
   }else for(const surface of ['rail','side','field','raised','hover','line','field-line','line-strong'])root.style.removeProperty('--'+surface)
   for(const listener of listeners)listener()
 }
-export function saveAppearance(value:Appearance){localStorage.setItem(storage,JSON.stringify(value));apply(value);void updateSettings({"workbench.colorTheme":value.preset,"mirai.colors":value.colors})}
-function read(){
-  try{
-    const value=JSON.parse(localStorage.getItem(storage)??'null')
-    const colors=Object.fromEntries(Object.entries(value?.colors??{}).filter(([id,v])=>Object.hasOwn(slots,id)&&typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)))
-    return apply({preset:resolveTheme(value?.preset),colors})
-  }catch{/* An old or invalid value falls back to the original palette. */}
-  apply({preset:defaultTheme,colors:{}})
-}
-export function bootAppearance(){read();window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)read()})}
+export function saveAppearance(value:Appearance){apply(value);void updateSettings({"workbench.colorTheme":value.preset,"mirai.colors":value.colors})}
 
 export function applyColors(preset:Preset,source:Record<string,string>,custom?:Record<string,string>){
  const colors:Appearance['colors']={}

@@ -77,13 +77,11 @@ function accept(doc:Doc,text:string,opening=false){
  values['workbench.colorTheme']=resolveTheme(values['workbench.colorTheme'])
  publish({settings:text,values,diagnostics:state.diagnostics.filter(item=>item.doc!=='settings')})
  storeSessionDefaults(sessionDefaultsFromSettings(values))
- localStorage.setItem('mirai.appearance',JSON.stringify({preset:values['workbench.colorTheme'],colors:values['mirai.colors']??{}}))
  const locale=resolveLocale(values['mirai.locale'])
  if(document.documentElement.lang!==locale||localStorage.getItem('mirai.locale.v1')!==locale){
   localStorage.setItem('mirai.locale.v1',locale);document.documentElement.lang=locale
   window.dispatchEvent(new Event('mirai-locale'));void window.mirai?.setLocale?.(locale)
  }
- window.dispatchEvent(new StorageEvent('storage',{key:'mirai.appearance'}))
  window.dispatchEvent(new Event('mirai-defaults'))
  if(repaired.length)throw Error(t('fontSizeInvalid',repaired.join(', ')))
 }
@@ -116,7 +114,10 @@ export async function bootProfile(){
    }
    if(refreshId!==refreshRevision)return
    if(!errors.length&&started===revision&&submitted===undefined){
-    try{accept('settings',text,initial)}catch(error){errors.push(diagnostic('settings',error))}
+    try{
+     accept('settings',text,initial)
+     if(initial)localStorage.removeItem('mirai.appearance')
+    }catch(error){errors.push(diagnostic('settings',error))}
    }
    try{
     accept('keys',files.keys,initial)

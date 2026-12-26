@@ -5,7 +5,6 @@ import { App } from './App'
 import { connectDesktop } from './settings/bridge'
 import { locale } from './settings/locale'
 import { startKeyboard } from './settings/keyboard'
-import { bootAppearance } from './settings/appearance'
 connectDesktop()
 async function launch(){
 let autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError=''
@@ -16,7 +15,6 @@ try{
  skipInitialAgentSetup=firstUse?.status==='skipped'
 }catch(error){firstUseError=String(error)}
 await bootProfile()
-bootAppearance()
 applyCurrent()
 window.addEventListener("mirai-defaults",applyCurrent)
 startKeyboard()
