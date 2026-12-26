@@ -293,7 +293,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 }
 .chat-composer:focus-within, .chat-composer.dropping { border-color: var(--accent); outline: 2px solid var(--accent); }
 /* The composer's ring above replaces the field's own outline. */
-.chat-composer textarea { min-height: 0; max-height: calc(8 * 1.55em); padding: 2px 0; overflow-y: auto; border: 0; outline: none; background: transparent; font-size: var(--fs-md); line-height: 1.55; resize: none; }
+.chat-composer > textarea, .composer-field textarea { min-height: 0; max-height: calc(8 * 1.55em); padding: 2px 0; overflow-y: auto; border: 0; outline: none; background: transparent; font-size: var(--fs-md); line-height: 1.55; resize: none; }
 /* The field's text is drawn by the layer behind it, which can mark the mentions; the field keeps the caret and the selection. */
 .composer-field { display: grid; min-width: 0; }
 .composer-field > * { font-weight: 500; grid-area: 1 / 1; min-width: 0; scrollbar-gutter: stable; }
