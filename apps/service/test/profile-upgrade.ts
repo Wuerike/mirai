@@ -268,6 +268,7 @@ test('Migra o perfil da v0.5.1 com histórico no WAL e reabre sem outro backup',
         assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,5)
         assert.equal(store.events(0)[0].payload.text,'texto do WAL')
         assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations').get()?.thread_id,'native')
+        assert.equal(store.sql.prepare('SELECT layout FROM workspace_tabs').get()?.layout,null)
         assert.equal(store.sql.prepare('SELECT selected FROM workspace_tabs').get()?.selected,'session')
         assert.deepEqual(store.sql.prepare('PRAGMA foreign_key_check').all(),[])
       } finally { store.close() }

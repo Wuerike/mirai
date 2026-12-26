@@ -19,8 +19,6 @@ export function readTabs(store:Store,workspace:string):TabStrip {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_tabs (
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
     revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT, layout TEXT)`)
-  if(!store.sql.prepare("SELECT 1 FROM pragma_table_info('workspace_tabs') WHERE name='layout'").get())
-    store.sql.exec('ALTER TABLE workspace_tabs ADD COLUMN layout TEXT')
   const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
   if(row) {
     const state={

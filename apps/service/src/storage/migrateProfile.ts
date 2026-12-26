@@ -252,8 +252,8 @@ export function migrateChatOutputs(sql: DatabaseSync) {
     ALTER TABLE migrated_outputs RENAME TO chat_outputs`)
 }
 
-// Partial older profiles may predate individual session and handoff fields.
-export function migrateSessionColumns(sql: DatabaseSync) {
+// Partial older profiles may predate individual fields.
+export function migrateProfileColumns(sql: DatabaseSync) {
   function complete(table: string, fields: Record<string, string>) {
     const columns = sql.prepare('SELECT name FROM pragma_table_info(?)').all(table)
     if (!columns.length) return
@@ -265,6 +265,7 @@ export function migrateSessionColumns(sql: DatabaseSync) {
     model: 'TEXT', effort: 'TEXT', display_locale: "TEXT NOT NULL DEFAULT 'en'",
     title_suggestion: 'TEXT', title_is_default: 'INTEGER NOT NULL DEFAULT 0',
   })
+  complete('workspace_tabs', {layout: 'TEXT'})
   complete('native_session_tool_catalogs', {version: 'INTEGER NOT NULL DEFAULT 1'})
   complete('agent_handoffs', {
     baseline: 'INTEGER', selected_model: 'TEXT', selected_effort: 'TEXT',

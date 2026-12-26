@@ -380,11 +380,11 @@ test('Incluir projetos recusa todo o lote se uma branch saiu do catálogo',async
   assert.equal(store.events(0).some(event=>event.operationId===add.operationId),false)
 })
 
-test('PACK-098 Layout anterior migra para uma coluna',async t=>{
-  const {call,db,store,scope,first}=await fixture(t)
+test('PACK-098 Perfil 3 sem layout migra para uma coluna e salva as abas',async t=>{
+  const {db,store,scope,first}=await fixture(t)
   const tabs:WorkspaceTab[]=[{kind:'file',path:'segundo.md',target:scope},{kind:'session',target:first},{kind:'file',path:'primeiro.md',target:scope}]
   const selected=tabKey(tabs[1])
-  store.sql.exec(`DROP TABLE workspace_tabs;
+  store.sql.exec(`PRAGMA user_version=3; DROP TABLE workspace_tabs;
     CREATE TABLE workspace_tabs (
       workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
       revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
@@ -392,8 +392,9 @@ test('PACK-098 Layout anterior migra para uma coluna',async t=>{
   const layout={groups:[{id:'primary',keys:tabs.map(tabKey),selected}],focus:'primary',ratio:.5}
   const reopened=new Store(db,env.environmentId)
   try {
+    assert.equal(reopened.sql.prepare("PRAGMA user_version").get()?.user_version,5)
     assert.deepEqual(await dispatch(reopened,command('tabs.read',scope)),{revision:8,tabs,selected,layout})
-    const empty=await call('tabs.save',scope,{revision:8,tabs:[],selected:null})
+    const empty=await dispatch(reopened,command('tabs.save',scope,{revision:8,tabs:[],selected:null}))
     assert.deepEqual(empty,{revision:9,tabs:[],selected:null,layout:{...layout,groups:[{id:'primary',keys:[],selected:null}]}})
   } finally {reopened.close()}
 })
