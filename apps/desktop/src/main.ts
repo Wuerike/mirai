@@ -2,7 +2,7 @@ import { iconPath, updateWindowIcon } from './windowIcon'
 import {Preferences} from "./preferences"
 import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { pathToFileURL } from 'node:url'
@@ -24,6 +24,13 @@ let preferences:Preferences
 let quitting = false
 let prepared = false
 let updates:Awaited<ReturnType<typeof desktopUpdates>>|undefined
+// Select the development profile before Electron creates the default session.
+if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
+  const profile = join(app.getPath('appData'), 'Mirai Development')
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
+}
 if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
 // Keep electron . separate from the installed shortcut and its taskbar icon.
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.mirai.desktop' : 'dev.mirai.desktop.development')

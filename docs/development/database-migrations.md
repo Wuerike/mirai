@@ -54,8 +54,9 @@ metadados de origem do título.
 
 O banco do desktop fica em `service/mirai.sqlite` dentro da pasta de dados do
 Mirai. Na instalação padrão do Windows, o caminho é
-`%APPDATA%\Mirai\service\mirai.sqlite`. Um perfil aberto com `--user-data-dir`
-usa a pasta indicada na opção.
+`%APPDATA%\Mirai\service\mirai.sqlite`. No Windows, `npm start` usa um perfil
+separado em `%APPDATA%\Mirai Development`. A opção `--user-data-dir` tem
+precedência nos dois casos.
 
 Antes de atualizar um esquema anterior, o serviço cria
 `mirai.sqlite.schema-<versão-de-origem>-<id>.bak` na mesma pasta. O SQLite copia o estado
