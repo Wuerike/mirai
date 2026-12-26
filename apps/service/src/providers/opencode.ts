@@ -1,10 +1,10 @@
 import { appError,isRecord,type Data } from '@mirai/contracts'
 import { homedir } from 'node:os'
 import { globalSessionTools } from '../sessions/permissions'
-import { AcpConversation,type AcpLaunch } from './acp'
+import type { AcpLaunch } from './acp'
 import { AcpxConversation } from './acpx'
 import { acpxProgram } from './acpxProgram'
-import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
+import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,type AgentProgram } from './program'
 import { currentAccess,providerCommandName,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
 
 export function openCodeProgram(cwd=homedir()){
@@ -28,12 +28,6 @@ function openCodeEnvironment(program:AgentProgram,{accessMode,summary,catalogPro
     ...(!full && {OPENCODE_DISABLE_PROJECT_CONFIG:'true'}),
   }
   return {...program.env,...overrides,WSLENV:[program.env.WSLENV,...Object.keys(overrides)].filter(Boolean).join(':')}
-}
-
-export const launchOpenCode:AcpLaunch=async(cwd,_tools,options)=>{
-  const program=await openCodeProgram(cwd)
-  options.signal?.throwIfAborted()
-  return {cwd:program.cwd,fromWindows:program.fromWindows,child:startAgentProgram(program,['acp'],openCodeEnvironment(program,options))}
 }
 
 const openCodeId=/^ses_[a-z\d]{1,64}$/i
@@ -61,13 +55,6 @@ async function readOpenCodeMessages(program:AgentProgram,threadId:string) {
     if(text.trim())messages.push({id:info.id,text})
   }
   return messages
-}
-
-export class OpenCode extends AcpConversation {
-  readonly reopenOnAccessChange = true
-  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,launch:AcpLaunch=launchOpenCode){
-    super(cwd,emit,permissions,launch,'OpenCode')
-  }
 }
 
 export class OpenCodeAcpx extends AcpxConversation {

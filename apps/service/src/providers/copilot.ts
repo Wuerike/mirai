@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { globalSessionTools } from '../sessions/permissions'
-import { AcpConversation,type AcpLaunch } from './acp'
+import type { AcpLaunch } from './acp'
 import { AcpxConversation, type AcpxLaunch } from './acpx'
 import { acpxProgram } from './acpxProgram'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
@@ -120,22 +120,6 @@ function copilotArguments(tools:Parameters<AcpLaunch>[1],options:{accessMode:str
     ...(full ? ['--allow-all','--no-sandbox',...globalSessionTools.concat('write_agent','read_agent').map(tool=>`--deny-tool=${tool}`)]
       : ['--disable-builtin-mcps','--disable-mcp-server','computer-use',`--available-tools=${available}`]),
     ...tools.length?['--allow-tool=mirai']:[],...options.model?['--model',options.model]:[]]
-}
-
-export const launchCopilot:AcpLaunch=async(cwd,tools,options)=>{
-  const program=await copilotProgram(cwd)
-  options.signal?.throwIfAborted()
-  return {cwd:program.cwd,fromWindows:program.fromWindows,child:startAgentProgram(program,copilotArguments(tools,options))}
-}
-
-export class Copilot extends AcpConversation {
-  readonly reopenOnAccessChange = true
-  readonly readModelCatalog?: (signal:AbortSignal)=>Promise<ChatModel[]>
-  constructor(workspace:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,launch:AcpLaunch=launchCopilot,
-    discover=launch===launchCopilot?readCopilotCatalog:undefined){
-    super(workspace,emit,permissions,launch,'Copilot')
-    if(discover)this.readModelCatalog=signal=>discover(workspace,signal)
-  }
 }
 
 export class CopilotAcpx extends AcpxConversation {

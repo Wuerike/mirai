@@ -1,11 +1,31 @@
 import {spawn} from 'node:child_process'
 import {resolve} from 'node:path'
-import type {ProviderRegistry} from '../../src/providers/provider'
+import type {ProviderRegistry,Permissions,ProviderEvent} from '../../src/providers/provider'
 import {Claude} from '../../src/providers/claude'
 import {claudeProgram} from './claude-program'
 import {Codex} from '../../src/providers/codex'
-import {OpenCode} from '../../src/providers/opencode'
-import {Copilot} from '../../src/providers/copilot'
+import {AcpConversation,type AcpLaunch} from '../../src/providers/acp'
+import type {ChatModel} from '@mirai/contracts'
+
+const noLaunch:AcpLaunch=()=>{throw Error('O teste precisa fornecer o processo ACP')}
+
+// Each test adapter has its own prototype for the simulated agent responses.
+export class OpenCode extends AcpConversation {
+  readonly reopenOnAccessChange=true
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,launch:AcpLaunch=noLaunch){
+    super(cwd,emit,permissions,launch,'OpenCode')
+  }
+}
+
+export class Copilot extends AcpConversation {
+  readonly reopenOnAccessChange=true
+  readonly readModelCatalog?: (signal:AbortSignal)=>Promise<ChatModel[]>
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,launch:AcpLaunch=noLaunch,
+    discover?:(cwd:string,signal:AbortSignal)=>Promise<ChatModel[]>){
+    super(cwd,emit,permissions,launch,'Copilot')
+    if(discover)this.readModelCatalog=signal=>discover(cwd,signal)
+  }
+}
 
 export function controlledAgents(failConnections=false,acpEffort=false):ProviderRegistry{
   const launch=(name:string)=>(cwd:string)=>({cwd,child:spawn(failConnections && name==='codex'?resolve('missing-codex-for-test'):process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),name,...acpEffort&&name==='opencode'?['1.19.6','acp-effort']:[]],{cwd,stdio:'pipe'})})

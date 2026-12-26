@@ -1,6 +1,6 @@
 import { Button, MenuButton } from '../ui'
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,modelCatalogRefreshMs,providerNames,unavailableConfiguration,
+import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,providerNames,unavailableConfiguration,
   type AgentInventoryState,type ChatConfiguration,type ChatModelCatalogSnapshot,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import type {Session} from '../navigation'
@@ -10,7 +10,7 @@ import {errorText} from '../ui/useAction'
 import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} from './HandoffStatus'
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
 import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
-import {modelKey,pickerAgentName,type PickerModel} from './pickerRules'
+import {modelKey,needsEffortRefresh,pickerAgentName,type PickerModel} from './pickerRules'
 import {freshModelCatalog,modelCatalogKey,requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
 type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:EffortLevel;confirmedAt?:number}
@@ -28,11 +28,6 @@ export function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
       defaultEffort:isEffortLevel(entry.defaultEffort)?entry.defaultEffort:undefined,legacy:entry.legacy===true}]
   }):[]
 }
-
-const hasModelSpecificEffort=(provider:string)=>provider==='antigravity'||provider==='opencode'||provider==='copilot'
-const needsEffortRefresh=(model:PickerModel)=>model.efforts===undefined
-  ? hasModelSpecificEffort(model.provider)
-  : model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs
 
 function configuration({model,effort}:PickerSelection):ChatConfiguration|undefined{
   return isProviderName(model.provider)?{provider:model.provider,model:model.value,effort}:undefined

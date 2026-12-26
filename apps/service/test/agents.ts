@@ -17,7 +17,7 @@ import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
-import {OpenCode,OpenCodeAcpx} from '../src/providers/opencode'
+import {OpenCodeAcpx} from '../src/providers/opencode'
 import {providerRegistry} from '../src/providers/registry'
 import {Codex,CodexAcpx} from '../src/providers/codex'
 import {ClaudeAcpx} from '../src/providers/claudeAcpx'
@@ -26,7 +26,7 @@ import { acpxAdapter } from '../src/providers/acpxAdapter'
 import { AcpxConversation } from '../src/providers/acpx'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
 import {type Permissions,type ProviderEvent} from '../src/providers/provider'
-import {controlledAgents} from './fixtures/agents'
+import {controlledAgents,OpenCode} from './fixtures/agents'
 
 test('T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-exit-'))

@@ -1,10 +1,10 @@
 import {Button,LoadingStatus} from '../ui'
 import {DefaultModelCatalog} from './DefaultModelCatalog'
 import {useEffect,useRef,useState} from 'react'
-import {isEffortLevel,modelCatalogRefreshMs,unavailableConfiguration,type ChatModelCatalogSnapshot,type ProviderName} from '@mirai/contracts'
+import {isEffortLevel,unavailableConfiguration,type ChatModelCatalogSnapshot,type ProviderName} from '@mirai/contracts'
 import {defaultModelKey,defaultEffortKey} from '../../../../packages/contracts/src/catalog'
 import {catalogModels} from '../chat/ProviderModelPicker'
-import {orderedEfforts} from '../chat/pickerRules'
+import {hasModelSpecificEffort,needsEffortRefresh,orderedEfforts} from '../chat/pickerRules'
 import {modelCatalogKey,requestModelCatalog,useModelCatalog} from '../chat/useModelCatalog'
 import {errorText} from '../ui/useAction'
 import {ResetAction} from './settingsReset'
@@ -37,8 +37,8 @@ export function DefaultModelFields({provider,agents,version,onValidity,allowRese
   const [effortLoad,setEffortLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const status=load?.key===key?load:undefined
   const effortTarget=selected?.value,effortScope=JSON.stringify([key,effortTarget])
-  const specificEffort=provider==='antigravity'||provider==='opencode'||provider==='copilot'
-  const needsEfforts=!!effortTarget&&specificEffort&&(selected?.efforts===undefined||selected.effortConfirmedAt!==undefined&&Date.now()-selected.effortConfirmedAt>=modelCatalogRefreshMs)
+  const specificEffort=hasModelSpecificEffort(provider)
+  const needsEfforts=!!selected?.value&&specificEffort&&needsEffortRefresh(selected)
   const effortStatus=effortLoad?.key===effortScope?effortLoad:undefined
 
   useEffect(()=>{
@@ -125,12 +125,11 @@ export function usePreloadDefaultModels({target,inventory,catalogRevisions}:Retu
       await requestModelCatalog(target,provider,revision,'snapshot').catch(()=>{})
       if(!active)return
       const reply=await requestModelCatalog(target,provider,revision,'refresh')
-      if(!active||provider!=='antigravity'&&provider!=='opencode'&&provider!=='copilot')return
+      if(!active||!hasModelSpecificEffort(provider))return
       const models=catalogModels(reply,provider)
       // Bound speculative work even when the provider advertises hundreds of models.
       models.sort((a,b)=>Number(b.value===reply.current)-Number(a.value===reply.current))
-      const pending=models.filter(model=>model.efforts===undefined||
-        model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs)
+      const pending=models.filter(needsEffortRefresh)
       for(const model of pending.slice(0,2)){
         if(!active)return
         await requestModelCatalog(target,provider,revision,'refresh',{model:model.value}).catch(()=>{})

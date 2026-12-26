@@ -1,5 +1,5 @@
 import {usageFixtures} from './usage-fixtures.mjs'
-import {controlledAgents} from '../../service/test/fixtures/agents.ts'
+import {controlledAgents,Copilot,OpenCode} from '../../service/test/fixtures/agents.ts'
 import {appendFileSync,existsSync,readFileSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
@@ -7,8 +7,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { appError, command } from '@mirai/contracts'
 import {AntigravityAcpx} from '../../service/src/providers/antigravity.ts'
 import {Codex} from '../../service/src/providers/codex.ts'
-import {Copilot} from '../../service/src/providers/copilot.ts'
-import {OpenCode} from '../../service/src/providers/opencode.ts'
 import { Claude } from '../../service/src/providers/claude.ts'
 import { providerRegistry } from '../../service/src/providers/registry.ts'
 import { inspectAgent } from '../../service/src/providers/inventory.ts'
@@ -426,7 +424,7 @@ if(mode==='setup-history'){
 }
 store.close()
 const agents=scripted?{...providerRegistry(),checkInstallation:undefined,copilot:(cwd,emit,permissions)=>
-  new Copilot(cwd,emit,permissions,()=>{throw Error('O provedor de teste não inicia binário nativo')}),
+  new Copilot(cwd,emit,permissions),
   opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions),
   codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions),
   claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions),

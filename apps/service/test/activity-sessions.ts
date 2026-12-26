@@ -41,8 +41,8 @@ import type { Content, NativeCommand, ProviderEvent, ProviderRegistry } from '..
 import { providerMessageText } from '../src/providers/provider'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
-import { Copilot,readCopilotCatalog } from '../src/providers/copilot'
-import { OpenCode } from '../src/providers/opencode'
+import { readCopilotCatalog } from '../src/providers/copilot'
+import { Copilot,OpenCode } from './fixtures/agents'
 import { Codex } from '../src/providers/codex'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
@@ -1265,7 +1265,6 @@ test('Codex abre, retoma e interrompe o turno pelo app-server e respeita as deci
 })
 
 test('OpenCode 1.19.6 usa a atividade, isola eventos e encaminha permissões antes da operação',async t=>{
-  const {OpenCode}=await import('../src/providers/opencode')
   const {spawn}=await import('node:child_process')
   const {resolve}=await import('node:path')
   const launch=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/opencode.mjs')],{cwd,stdio:'pipe'})})
@@ -1291,7 +1290,6 @@ test('OpenCode 1.19.6 usa a atividade, isola eventos e encaminha permissões ant
 })
 
 test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da execução por ACP',async t=>{
-  const {Copilot}=await import('../src/providers/copilot')
   const {copilotFixture}=await import('./fixtures/copilot')
   let runtime:ReturnType<typeof copilotFixture>|undefined
   const {store,first,call,chats,path}=await fixture(t,{accessMode:'ask-for-approval',providers:{copilot:(cwd,emit,p)=>{
