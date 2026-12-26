@@ -1,3 +1,5 @@
+import {rm,readFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {before,test} from 'node:test'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -77,4 +79,27 @@ for(const locale of ['pt-BR','en-US'])test(`Configurações em ${locale}`,async 
     await waitFor('.settings-search-results')
     assert.deepEqual(await app.eval(()=>[document.querySelector('.settings-detail').scrollTop,document.activeElement.matches('[data-settings-search]')]),[0,true])
   }
+})
+
+test('Importa atalhos antigos uma vez e restaura os padrões após excluir o arquivo',async t=>{
+  const app=await desktop(t,'picker')
+  const file=join(app.dir,'electron','keybindings.json')
+  async function ready(){
+    for(let i=0;i<100;i++){
+      if(await app.eval(()=>!!document.querySelector(".rail-settings")))return
+      await delay(100)
+    }
+    assert.fail("Preferências não inicializadas")
+  }
+  await ready()
+  await app.eval(()=>localStorage.setItem('mirai.shortcuts.v1',JSON.stringify({'app.resetLayout':'Ctrl+Alt+Shift+K'})))
+  await rm(file)
+  await app.restart()
+  await ready()
+  assert.match(await readFile(file,'utf8'),/Ctrl\+Alt\+Shift\+K/i)
+  assert.equal(await app.eval(()=>localStorage.getItem('mirai.shortcuts.v1')),null)
+  await rm(file)
+  await app.restart()
+  await ready()
+  assert.deepEqual(JSON.parse(await readFile(file,'utf8')),[])
 })

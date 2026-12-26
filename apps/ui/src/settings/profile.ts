@@ -118,7 +118,11 @@ export async function bootProfile(){
    if(!errors.length&&started===revision&&submitted===undefined){
     try{accept('settings',text,initial)}catch(error){errors.push(diagnostic('settings',error))}
    }
-   try{accept('keys',files.keys,initial)}catch(error){errors.push(diagnostic('keys',error))}
+   try{
+    accept('keys',files.keys,initial)
+    // Consume the legacy seed only after a valid keybindings file is available.
+    if(initial)localStorage.removeItem('mirai.shortcuts.v1')
+   }catch(error){errors.push(diagnostic('keys',error))}
    publish({diagnostics:errors})
   }catch(error){publish({diagnostics:[diagnostic(undefined,error)]})}
  }

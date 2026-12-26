@@ -10,7 +10,6 @@ import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Sid
 type Overrides=Record<string,string>
 type Execute=(rule:Rule,row:Binding,target:Element)=>boolean
 type ContextProvider=(target:Element,keys:string[])=>Context
-const storage='mirai.shortcuts.v1'
 let overrides:Overrides={}
 let cache='',cached:Rule[]=[]
 let canonicalCache:Rule[]|undefined,canonicalSource:Rule[]|undefined
@@ -245,7 +244,6 @@ function refreshBindings(){
  }
  publish(next)
  if(typeof document!=='undefined')syncMenuBindings(document.activeElement)
- if(typeof localStorage!=='undefined')localStorage.setItem(storage,JSON.stringify(next))
 }
 let menuSignature=''
 function syncMenuBindings(target:Element|null){
