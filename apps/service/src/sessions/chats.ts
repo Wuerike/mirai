@@ -1,7 +1,7 @@
 import { sessionFile, readyTrees, draftsInstructions, activityTurnInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,prepareHandoff,type ContextMessage} from './handoff'
-import {isProviderName,providerNames} from '@mirai/contracts'
+import {providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { accessModes, command, decodeSkillMentions, sessionAccessMode, sessionKey, sessionNameOptions, type TitleOffer, type AccessMode, type Command, type Data,
@@ -325,21 +325,6 @@ export class Chats {
       const [,text]=await Promise.race([Promise.all([run(),result]),deadline])
       return text
     }finally{clearTimeout(timer);await app.close()}
-  }
-
-  selectProvider(req:Command){
-    return this.serial(req.target,async()=>{
-      const session=this.session(req.target), provider=req.payload.provider
-      if(!isProviderName(provider))throw appError('invalidAgent')
-      if(archived(this.store,session.workspace))throw appError('activityArchived')
-      return this.store.once(req,()=>{
-        if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
-        this.disconnectSession(session.id)
-        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL,effort=NULL WHERE id=?').run(provider,session.id)
-        this.store.append(req,'session.provider',{provider})
-        return {provider}
-      })
-    })
   }
 
   async requireInstalled(session:Pick<ChatSession,'provider'|'cwd'>){
@@ -890,8 +875,7 @@ export class Chats {
       const session=this.session(request.target)
       if(archived(this.store,session.workspace))throw appError('activityArchived')
       const provider=session.provider??'claude'
-      const choice=configuration(request.action==='chat.setEffort'?
-        {provider,model:session.model??'default',effort:request.payload.effort}:request.payload)
+      const choice=configuration(request.payload)
       const switching=provider!==choice.provider
       if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
         AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
@@ -975,20 +959,6 @@ export class Chats {
       return {...result,context}
     }
     return read?execute():this.serial(request.target,execute)
-  }
-
-  /** The next turn uses the chosen model, and so does the session after reopening. */
-  async setModel(request: Command) {
-    return this.serial(request.target,async ()=>{
-      const session = this.session(request.target), model = textField(request.payload.model, 'Modelo')
-      const app = await this.connect(session)
-      await app.setModel(model)
-      return this.store.once(request, () => {
-        this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=NULL WHERE id=?').run(model, session.id)
-        this.store.append(request, 'chat.model', { model })
-        return { model }
-      })
-    })
   }
 
   setAccessMode(request: Command) {

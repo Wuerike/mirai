@@ -21,11 +21,6 @@ export function initWorkspaces(store: Store) {
   initWorktrees(store)
 }
 
-export function listWorkspaces(store: Store) {
-  initWorkspaces(store)
-  return { workspaces:store.sql.prepare('SELECT id,title,path FROM workspaces WHERE ready=1 ORDER BY rowid').all() }
-}
-
 function ownedFolder(path: string, id: string) {
   if (!lstatSync(path,{throwIfNoEntry:false})?.isDirectory()) return false
   const marker = join(path,'.mirai-reserva')

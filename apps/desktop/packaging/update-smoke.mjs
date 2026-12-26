@@ -171,10 +171,13 @@ async function seed(page,profile) {
   return {target,path,file,marker}
 }
 
-async function readData(page,{target,path,file,marker}) {
-  const {workspaces}=await page.request('workspace.list')
-  const activity=workspaces.find(row=>row.id===target.workspaceId)
-  assert.deepEqual(activity,{id:target.workspaceId,title:'Mirai '+marker,path})
+async function readData(page,profile,{target,path,file,marker}) {
+  const db=new DatabaseSync(join(profile,'service','mirai.sqlite'),{readOnly:true,timeout:5000})
+  let activity
+  try {
+    activity=db.prepare('SELECT id,title,path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId)
+    assert.deepEqual({...activity},{id:target.workspaceId,title:'Mirai '+marker,path})
+  } finally { db.close() }
   const {events}=await page.request('events.read')
   const conversation=events.find(event=>event.kind==='chat.message' && event.target.workspaceId===target.workspaceId)
   assert.equal(conversation.payload.text,marker)
@@ -233,7 +236,7 @@ async function observe(page,resources,profile,prior,reopened) {
   return {
     version:state.installed,mode:config.mode,keyId:config.keyId,
     account:hash(userInfo().username),profile:hash(profile),instances:1,pid:desktop.pid,
-    servicePid:info.pid,serviceBuild:info.build,apiRevision:info.apiRevision,data:await readData(page,prior),
+    servicePid:info.pid,serviceBuild:info.build,apiRevision:info.apiRevision,data:await readData(page,profile,prior),
   }
 }
 

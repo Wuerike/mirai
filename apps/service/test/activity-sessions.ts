@@ -272,6 +272,7 @@ async function nativeCommandFixture(t:TestContext){
           notify[name]=()=>emit({kind:'commandsChanged',threadId:thread})
           return thread
         },
+        models:async()=>[],
         commands:()=>catalogues[name](),
         runCommand:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'native'});return randomUUID()},
         send:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'text'});return randomUUID()},
@@ -279,7 +280,7 @@ async function nativeCommandFixture(t:TestContext){
     }
   }
   const f=await fixture(t,{providers})
-  const codex=(target=f.first)=>f.chats.selectProvider(command('session.provider',target,{provider:'codex'}))
+  const codex=(target=f.first)=>f.call('chat.configure',target,{provider:'codex',model:'default'})
   return {...f,catalogues,sent,notify,codex}
 }
 
@@ -350,11 +351,11 @@ const unavailableSelection=(error:unknown)=>{
 
 test('Criar atividade revalida a branch removida e permite repetir após restaurá-la',async t=>{
   const {store,call,selection,restore}=await repositoriesForSelection(t)
-  const title='Criação com revisão',before=await call('workspace.list',env),catalog=await call('catalog.list',env)
+  const title='Criação com revisão',before=store.sql.prepare('SELECT id,title,path FROM workspaces ORDER BY rowid').all(),catalog=await call('catalog.list',env)
   const {path}=await call('workspace.preview',env,{title})
   const create=command('workspace.create',env,{title,selection})
   await assert.rejects(dispatch(store,create),unavailableSelection)
-  assert.deepEqual(await call('workspace.list',env),before)
+  assert.deepEqual(store.sql.prepare('SELECT id,title,path FROM workspaces ORDER BY rowid').all(),before)
   assert.deepEqual(await call('catalog.list',env),catalog)
   assert.equal(fs.existsSync(String(path)),false)
   assert.equal(store.events(0).some(event=>event.operationId===create.operationId),false)
@@ -729,7 +730,7 @@ test('navegacao e abas',async t=>{
     await call('tabs.save',scope,{tabs:tab ? tabs : [],selected,revision})
     const fresh=new Store(db,env.environmentId)
     try {
-      assert.deepEqual((await dispatch(fresh,command('navigation.read',env))).target,scope)
+      assert.deepEqual(fresh.events(0).findLast(e=>e.kind==='navigation.selected')?.target,scope)
       assert.equal((await dispatch(fresh,command('tabs.read',scope))).selected,selected)
     } finally {fresh.close()}
   }
@@ -875,7 +876,8 @@ test('encerrar e retomar',async t=>{
   await call('tabs.save',scope,{revision:0,tabs:[file,session],selected:tabKey(session)})
   await call('navigation.select',scope);const id=randomUUID();await call('session.end',a,{},id)
   assert.equal(close.mock.callCount(),1);await assert.rejects(call('chat.send',a,{text:'não enviar'}),/encerrada/)
-  assert.equal((await call('tabs.read',scope)).selected,tabKey(file));assert.deepEqual((await call('navigation.read',env)).target,scope)
+  assert.equal((await call('tabs.read',scope)).selected,tabKey(file))
+  assert.deepEqual(store.events(0).findLast(e=>e.kind==='navigation.selected')?.target,scope)
   assert.equal((await call('terminal.list',scope)).terminals instanceof Array,true);await call('terminal.read',scope,{id:terminal.id})
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE ended_at IS NULL').get()?.n,0)
   await assert.rejects(call('tabs.save',scope,{revision:2,tabs:[session],selected:tabKey(session)}),/indisponível/)
@@ -944,7 +946,7 @@ test('migracao e protecoes',async t=>{
     assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
   }
   assert.equal(chats.session(a).cwd,path)
-  assert.deepEqual((await call('navigation.read',env)).target,scope)
+  assert.equal(sql.prepare('SELECT workspace_id FROM navigation').get()?.workspace_id,scope.workspaceId)
   await create();assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:a}))
   adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
@@ -1069,8 +1071,7 @@ test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no dest
       (error:Error)=>error.message.includes(activityPath)&&error.message.includes('EACCES'))
     assert.deepEqual(attempts,[activityPath])
     assert.equal(store.sql.prepare('SELECT ready FROM workspaces WHERE path=?').get(activityPath)?.ready,0)
-    const list=await call('workspace.list',env)
-    assert.ok(!(list.workspaces as Data[]).some(row=>row.path===activityPath))
+    assert.ok(!store.events(0).some(e=>e.kind==='workspace.created' && e.payload.path===activityPath))
 
     const clone=join(dir,'Revisao')
     mkdirSync(clone)

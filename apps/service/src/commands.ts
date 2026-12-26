@@ -27,9 +27,9 @@ import { catalog, cloneBranches, cloneRoot, fetchBranches, openPulls, projectDet
 import { workspaceTabs } from './workspaces/tabs'
 import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite, workspaceRoot } from './workspaces/folder'
 
-import { createWorkspace, renameWorkspace, listWorkspaces } from './workspaces/create'
+import { createWorkspace, renameWorkspace } from './workspaces/create'
 
-import { selectActivity, readNavigation } from './sessions/restore'
+import { selectActivity } from './sessions/restore'
 
 import { addProjects, reorderProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
@@ -171,7 +171,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'tabs.save': return workspaceTabs(store, request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
-    case 'workspace.list': return listWorkspaces(store)
     case 'workspace.verifyAccess': {
       if(!request.target.workspaceId) return {path:prepareWorkspaceRoot(),writable:true}
       const path=request.target.worktreeId ? readyCheckout(store,request.target).path :
@@ -194,11 +193,9 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'project.save': return saveProject(store, request)
     case 'project.remove': return removeProject(store, request)
     case 'navigation.select': return selectActivity(chatsFor(store).store,request)
-    case 'navigation.read': return readNavigation(chatsFor(store).store)
     case 'handoff.confirm': case 'handoff.cancel': case 'handoff.check': return chatsFor(store).handoff(request)
     case 'handoff.preview': return chatsFor(store).preview(request)
     case 'handoff.prepare': return chatsFor(store).prepareHandoff(request)
-    case 'session.selectProvider': return chatsFor(store).selectProvider(request)
     case 'session.create': return chatsFor(store).createSession(request)
     case 'session.decideTitle':
     case 'session.rename':
@@ -211,10 +208,9 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.stop': return chatsFor(store).stop(request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)
-    case 'chat.configure': case 'chat.setEffort': return chatsFor(store).configure(request)
+    case 'chat.configure': return chatsFor(store).configure(request)
     case 'chat.commands': return chatsFor(store).commands(request)
     case 'chat.codexComposer': return chatsFor(store).codexComposer(request)
-    case 'chat.setModel': return chatsFor(store).setModel(request)
     case 'session.setAccessMode': return chatsFor(store).setAccessMode(request)
     case 'chat.queue.remove':
     case 'chat.queue.edit':

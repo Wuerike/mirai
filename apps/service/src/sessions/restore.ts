@@ -36,11 +36,6 @@ export function selectActivity(store:Store, req:Command) {
   })
 }
 
-export function readNavigation(store:Store) {
-  const row=store.sql.prepare('SELECT workspace_id FROM navigation').get()
-  return {target:row ? {environmentId:store.environmentId,workspaceId:String(row.workspace_id)} : null}
-}
-
 export function allowHistory(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const session=chats.session(req.target)
