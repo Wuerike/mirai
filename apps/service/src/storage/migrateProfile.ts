@@ -265,6 +265,7 @@ export function migrateProfileColumns(sql: DatabaseSync) {
     model: 'TEXT', effort: 'TEXT', display_locale: "TEXT NOT NULL DEFAULT 'en'",
     title_suggestion: 'TEXT', title_is_default: 'INTEGER NOT NULL DEFAULT 0',
   })
+  complete('worktrees', {commit_id: 'TEXT', local_commit: 'TEXT', error: 'TEXT', error_issue: 'TEXT', path: 'TEXT', branch: 'TEXT'})
   complete('workspace_tabs', {layout: 'TEXT'})
   complete('native_session_tool_catalogs', {version: 'INTEGER NOT NULL DEFAULT 1'})
   complete('agent_handoffs', {

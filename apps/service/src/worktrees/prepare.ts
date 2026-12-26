@@ -13,7 +13,7 @@ import { resolveBase } from './resolveBase'
 
 export function initWorktrees(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS worktrees (
-    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, commit_id TEXT, local_commit TEXT, error TEXT, error_issue TEXT, path TEXT, branch TEXT,
     UNIQUE(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions
   );
     CREATE TABLE IF NOT EXISTS project_positions (
@@ -23,10 +23,6 @@ export function initWorktrees(store:Store) {
     CREATE TABLE IF NOT EXISTS worktree_copies (
       worktree_id TEXT NOT NULL REFERENCES worktrees(id),entry TEXT NOT NULL, PRIMARY KEY(worktree_id,entry)
     )`)
-  const columns = new Set(store.sql.prepare('PRAGMA table_info(worktrees)').all().map(c=>c.name))
-  for (const name of ['commit_id','local_commit','error','error_issue','path','branch']) {
-    if (!columns.has(name)) store.sql.exec('ALTER TABLE worktrees ADD COLUMN '+name+' TEXT')
-  }
 }
 
 type SelectedProject = {projectId:string; reference:string}
