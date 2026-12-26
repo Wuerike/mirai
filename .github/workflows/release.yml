@@ -87,6 +87,12 @@ jobs:
           sudo apt-get install -y squashfs-tools xvfb
           node apps/desktop/packaging/installer.mjs --appimage
           (cd dist && installers/*.AppImage --appimage-extract > /dev/null)
+          # O Ubuntu 24.04 restringe user namespaces. Prepare o sandbox nas duas cópias de teste.
+          node -e "require('electron')"
+          for helper in dist/squashfs-root/chrome-sandbox node_modules/electron/dist/chrome-sandbox; do
+            sudo chown root:root "$helper"
+            sudo chmod 4755 "$helper"
+          done
           xvfb-run -a npm run test:installed -- dist/squashfs-root/AppRun
           xvfb-run -a node --test apps/desktop/test/first-use.mjs
       - uses: actions/upload-artifact@v6
