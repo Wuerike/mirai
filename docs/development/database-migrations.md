@@ -11,7 +11,7 @@ compartilhar a mesma migração.
 | v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e migra em sequência de `1` para `2` e `3`. |
 | Instalação limpa | Banco vazio | Inicializa o banco no esquema `3`. |
 | v0.5.1, v0.6.0, v0.7.0 | `2` | Faz backup e migra de `2` para `3`. |
-| v0.8.0, v0.9.0 ou perfil já migrado | `3` | Abre o banco existente sem migração ou novo backup. |
+| v0.8.0, v0.9.0, v0.10.0 ou perfil já migrado | `3` | Abre o banco existente sem migração ou novo backup. |
 
 ### Perfil de desenvolvimento anterior à v0.6.0
 
