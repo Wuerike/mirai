@@ -11,12 +11,6 @@ export function initRestore(store:Store) {
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(c=>c.name==='ended_at'))
       store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN ended_at INTEGER')
     initNativeConversations(store)
-    // Older reset events kept the slash command only in the operation receipt.
-    const resets=store.sql.prepare(`SELECT e.sequence,json_extract(o.request,'$.payload.text') AS text
-      FROM events e JOIN operations o ON o.id=e.operation_id
-      WHERE e.kind='session.reset' AND json_extract(e.payload,'$.command') IS NULL`).all()
-    const setCommand=store.sql.prepare("UPDATE events SET payload=json_set(payload,'$.command',?) WHERE sequence=?")
-    for (const reset of resets) setCommand.run(String(reset.text).trim(),reset.sequence)
   })
 }
 

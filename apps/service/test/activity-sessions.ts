@@ -828,7 +828,7 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
 })
 
 test('reset e conferencia',async t=>{
-  const {store,create,call,tool}=await fixture(t)
+  const {store,db,create,call,tool}=await fixture(t)
   const {legacyConversation}=await import('./fixtures/legacy-conversation')
   let target=await create()
   for(const shortcut of ['/new','/clear'] as const){
@@ -837,8 +837,11 @@ test('reset e conferencia',async t=>{
     assert.notEqual(next.conversationId,target.conversationId)
     target=next
     assert.equal(projectSessions(store.events(0)).find(s=>s.target.conversationId===next.conversationId)?.showPreviousConversations,true)
-    initRestore(store)
-    assert.equal(store.events(0).findLast(event=>event.kind==='session.reset')?.payload.command,shortcut)
+    store.sql.exec('PRAGMA user_version=3')
+    const migrated=new Store(db,env.environmentId)
+    try {
+      assert.equal(migrated.events(0).findLast(event=>event.kind==='session.reset')?.payload.command,shortcut)
+    } finally {migrated.close()}
     await assert.rejects(tool(target,'mirai_history'),/Autorize/)
     await call('chat.allowHistory',target)
     assert.match(await tool(target,'mirai_history'),/mensagem anterior/)

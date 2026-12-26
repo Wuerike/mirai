@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { type Command, type Data, type Event, appError, parseEvent } from '@mirai/contracts'
-import { backupProfile, checkDevelopmentProfile, checkProfileEnvironment, migrateProfile, migrateSessionTitles, migrateChatOutputs, migrateProfileColumns } from './migrateProfile.ts'
+import { backupProfile, checkDevelopmentProfile, checkProfileEnvironment, migrateProfile, migrateSessionTitles, migrateChatOutputs, migrateProfileColumns, migrateResetCommands } from './migrateProfile.ts'
 
 // Version 4 is reserved for a historical development build.
 const schemaVersion = 5
@@ -51,6 +51,7 @@ export class Store {
           if (version === 4) checkDevelopmentProfile(this.sql)
           if (version !== 3) migrateSessionTitles(this.sql)
           migrateProfileColumns(this.sql)
+          migrateResetCommands(this.sql)
           migrateChatOutputs(this.sql)
           // Selection is restored from navigation.selected events.
           this.sql.exec('DROP TABLE IF EXISTS navigation')

@@ -278,3 +278,12 @@ export function migrateProfileColumns(sql: DatabaseSync) {
     selected_label: 'TEXT', mode: 'TEXT', turn_id: 'TEXT',
   })
 }
+
+export function migrateResetCommands(sql: DatabaseSync) {
+  // Older reset events kept the slash command only in the operation receipt.
+  const resets=sql.prepare(`SELECT e.sequence,json_extract(o.request,'$.payload.text') AS text
+    FROM events e JOIN operations o ON o.id=e.operation_id
+    WHERE e.kind='session.reset' AND json_extract(e.payload,'$.command') IS NULL`).all()
+  const setCommand=sql.prepare("UPDATE events SET payload=json_set(payload,'$.command',?) WHERE sequence=?")
+  for (const reset of resets) setCommand.run(String(reset.text).trim(),reset.sequence)
+}

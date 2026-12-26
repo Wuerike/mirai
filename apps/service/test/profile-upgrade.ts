@@ -548,8 +548,8 @@ test('A migração preserva saídas de ferramentas e separa itens homônimos por
   source.exec(`PRAGMA user_version=3;
     CREATE TABLE environment(id TEXT PRIMARY KEY);
     INSERT INTO environment VALUES('local');
-    CREATE TABLE events(sequence INTEGER PRIMARY KEY,kind TEXT,target TEXT);
-    CREATE TABLE operations(id TEXT PRIMARY KEY);
+    CREATE TABLE events(sequence INTEGER PRIMARY KEY,operation_id TEXT,kind TEXT,target TEXT,payload TEXT);
+    CREATE TABLE operations(id TEXT PRIMARY KEY,request TEXT,result TEXT);
     CREATE TABLE chat_sessions(id TEXT PRIMARY KEY);
     INSERT INTO chat_sessions VALUES('a'),('b');
     CREATE TABLE chat_outputs (item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_sessions(id), output TEXT NOT NULL, cut INTEGER NOT NULL);
@@ -580,8 +580,8 @@ test('Perfil 3 parcial completa sessões, passagens e catálogo na atualização
   source.exec(`PRAGMA user_version=3;
     CREATE TABLE environment(id TEXT PRIMARY KEY);
     INSERT INTO environment VALUES('local');
-    CREATE TABLE events(sequence INTEGER PRIMARY KEY,kind TEXT,target TEXT);
-    CREATE TABLE operations(id TEXT PRIMARY KEY);
+    CREATE TABLE events(sequence INTEGER PRIMARY KEY,operation_id TEXT,kind TEXT,target TEXT,payload TEXT);
+    CREATE TABLE operations(id TEXT PRIMARY KEY,request TEXT,result TEXT);
     CREATE TABLE chat_sessions(id TEXT PRIMARY KEY,model TEXT);
     INSERT INTO chat_sessions VALUES('a','custom');
     CREATE TABLE agent_handoffs(id TEXT PRIMARY KEY,mode TEXT);
