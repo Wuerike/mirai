@@ -21,7 +21,6 @@ export function deleteWorkspace(store:Store,req:Command) {
     const run=(statement:string)=>sql.prepare(statement).run({'1':id})
     run('DELETE FROM history_consent WHERE conversation IN ('+conversations+')')
     run('DELETE FROM previous_conversations WHERE session_id IN ('+sessions+')')
-    run('DELETE FROM navigation WHERE workspace_id=?1')
     run('DELETE FROM chat_sessions WHERE workspace=?1')
     run('DELETE FROM worktree_copies WHERE worktree_id IN (SELECT id FROM worktrees WHERE workspace_id=?1)')
     for(const table of ['worktrees','inclusions','archived_workspaces'])run('DELETE FROM '+table+' WHERE workspace_id=?1')

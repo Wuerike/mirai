@@ -11,11 +11,6 @@ export function initRestore(store:Store) {
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(c=>c.name==='ended_at'))
       store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN ended_at INTEGER')
     initNativeConversations(store)
-    const legacy = store.sql.prepare('PRAGMA table_info(navigation)').all().some(c=>c.name==='session_id')
-    if (legacy) store.sql.exec('ALTER TABLE navigation RENAME TO previous_navigation')
-    store.sql.exec(`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id TEXT NOT NULL)`)
-    if (legacy) store.sql.exec(`INSERT INTO navigation SELECT 1,s.workspace FROM previous_navigation n JOIN chat_sessions s ON s.id=n.session_id;
-      DROP TABLE previous_navigation`)
     // Older reset events kept the slash command only in the operation receipt.
     const resets=store.sql.prepare(`SELECT e.sequence,json_extract(o.request,'$.payload.text') AS text
       FROM events e JOIN operations o ON o.id=e.operation_id
@@ -30,7 +25,6 @@ export function selectActivity(store:Store, req:Command) {
     const {environmentId,workspaceId}=req.target
     if (!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspaceId ?? '')) throw appError('unknownActivity')
     const target={environmentId,workspaceId}
-    store.sql.prepare('INSERT OR REPLACE INTO navigation VALUES(1,?)').run(workspaceId!)
     store.append({...req,target},'navigation.selected',{time:Date.now()})
     return {target}
   })

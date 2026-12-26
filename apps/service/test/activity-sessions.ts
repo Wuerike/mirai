@@ -936,9 +936,7 @@ test('migracao e protecoes',async t=>{
   const {cwd}=checkout()
   await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
-  sql.exec(`DROP TABLE navigation; CREATE TABLE navigation(singleton INTEGER PRIMARY KEY,session_id TEXT REFERENCES chat_sessions(id));
-    DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at`)
-  sql.prepare('INSERT INTO navigation VALUES(1,?)').run(a.sessionId!)
+  sql.exec('DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at')
   sql.prepare("UPDATE events SET target=?,payload=json_remove(payload,'$.initialSession') WHERE kind='workspace.created'").run(JSON.stringify(a))
   for(let i=0;i<2;i++){
     initRestore(store)
@@ -947,7 +945,6 @@ test('migracao e protecoes',async t=>{
     assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
   }
   assert.equal(chats.session(a).cwd,path)
-  assert.equal(sql.prepare('SELECT workspace_id FROM navigation').get()?.workspace_id,scope.workspaceId)
   await create();assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:a}))
   adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))

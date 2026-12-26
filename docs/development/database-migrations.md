@@ -6,19 +6,20 @@ compartilhar a mesma migração.
 
 ## Caminhos de atualização
 
-| Release de origem | Esquema | Na primeira abertura com o esquema 3 |
+| Release de origem | Esquema | Na primeira abertura com o esquema 5 |
 | --- | --- | --- |
-| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e migra em sequência de `1` para `2` e `3`. |
-| Instalação limpa | Banco vazio | Inicializa o banco no esquema `3`. |
-| v0.5.1, v0.6.0, v0.7.0 | `2` | Faz backup e migra de `2` para `3`. |
-| v0.8.0, v0.9.0, v0.10.0 ou perfil já migrado | `3` | Abre o banco existente sem migração ou novo backup. |
+| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e migra em sequência de `1` para `2`, `3` e `5`. |
+| Instalação limpa | Banco vazio | Inicializa o banco no esquema `5`. |
+| v0.5.1, v0.6.0, v0.7.0 | `2` | Faz backup e migra de `2` para `3` e `5`. |
+| v0.8.0, v0.9.0, v0.10.0 | `3` | Faz backup e migra para `5`. |
+| Perfil já migrado | `5` | Abre o banco existente sem migração ou novo backup. |
 
 ### Perfil de desenvolvimento anterior à v0.6.0
 
 Uma compilação intermediária gravou a versão `4` antes da consolidação da
 v0.6.0 no esquema `2`. A abertura verifica a assinatura das definições SQL
 desse perfil e o ambiente, cria `mirai.sqlite.schema-4-<uuid>.bak` e executa
-a transformação de títulos para o esquema `3` em transação. As tabelas e os eventos são preservados.
+a transformação de títulos e a remoção da tabela `navigation` em transação. Os eventos são preservados.
 Outras estruturas com versão `4` continuam bloqueadas. Não altere a versão
 manualmente.
 
@@ -49,6 +50,15 @@ sugestão automática para nomes explícitos ou decisões de nome já registrada
 Sessões com título padrão e sem decisão ficam elegíveis para novas sugestões
 do agente. Eventos históricos são preservados e os de abertura recebem os
 metadados de origem do título.
+
+A migração `3 → 5` remove a tabela `navigation`. O Mirai restaura a atividade
+pelos eventos `navigation.selected`. A versão `4` é reservada ao perfil de
+desenvolvimento descrito acima.
+
+Ao atualizar, escolha **Reiniciar o serviço** se o Mirai detectar o processo
+anterior. O serviço antigo recusa o banco já migrado para o esquema `5`.
+Para testar a versão anterior, use uma cópia do backup pré-migração em um
+perfil separado. O backup não contém alterações posteriores à migração.
 
 ## Backups e diagnóstico
 
@@ -90,8 +100,8 @@ try {
 node -e $inspect $db
 ```
 
-Num banco atualizado, espere `user_version: 3` e `quick_check: 'ok'`. Se o
-esquema ainda for `1` ou `2`, confira qual serviço está rodando e se há espaço para
+Num banco atualizado, espere `user_version: 5` e `quick_check: 'ok'`. Se o
+esquema ainda for `1`, `2` ou `3`, confira qual serviço está rodando e se há espaço para
 o backup na pasta do perfil.
 
 Use o mesmo comando com o caminho de um `.bak` para conferir a cópia. Se

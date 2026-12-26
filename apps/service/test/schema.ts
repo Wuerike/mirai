@@ -103,7 +103,7 @@ if (process.argv.includes('--write-snapshot')) {
     const names = result.rows.map(row => row.name)
     for (const name of ['environment', 'operations', 'events', 'projects', 'workspaces', 'inclusions',
       'worktrees', 'project_positions', 'worktree_copies', 'chat_sessions', 'chat_outputs', 'native_conversations',
-      'native_session_tool_catalogs', 'navigation', 'previous_conversations', 'history_consent', 'chat_queue',
+      'native_session_tool_catalogs', 'previous_conversations', 'history_consent', 'chat_queue',
       'chat_queue_senders', 'chat_attachments', 'session_tool_grants', 'workspace_tabs', 'file_drafts',
       'activity_memory', 'agent_handoffs', 'archived_workspaces', 'workspace_ownership', 'workspace_deletions',
       'deleted_checkouts', 'deleted_workspaces', 'retired_operations', 'cleanup_jobs', 'cleanup_policy',

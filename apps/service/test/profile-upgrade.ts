@@ -120,7 +120,7 @@ test('Atualiza um perfil da v0.3/v0.4 com sessões, histórico e abas', async t 
   } finally { legacy.close() }
 
   const reopened = new Store(file,scope.environmentId)
-  try { assert.equal(reopened.sql.prepare('PRAGMA user_version').get()?.user_version,3) }
+  try { assert.equal(reopened.sql.prepare('PRAGMA user_version').get()?.user_version,5) }
   finally { reopened.close() }
   const backups = readdirSync(dir).filter(name=>name.endsWith('.bak'))
   assert.equal(backups.length,1)
@@ -250,7 +250,7 @@ test('Abre perfil novo com o esquema atual', t => {
   t.after(() => rmSync(dir,{recursive:true,force:true}))
   const store = new Store(join(dir,'mirai.sqlite'),'local')
   try {
-    assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,3)
+    assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,5)
     assert.equal(store.sql.prepare('PRAGMA quick_check').get()?.quick_check,'ok')
   } finally { store.close() }
   assert.equal(readdirSync(dir).some(name=>name.endsWith('.bak')),false)
@@ -265,7 +265,7 @@ test('Migra o perfil da v0.5.1 com histórico no WAL e reabre sem outro backup',
     for (let i=0; i<2; i++) {
       const store = new Store(file,'local')
       try {
-        assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,3)
+        assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,5)
         assert.equal(store.events(0)[0].payload.text,'texto do WAL')
         assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations').get()?.thread_id,'native')
         assert.equal(store.sql.prepare('SELECT selected FROM workspace_tabs').get()?.selected,'session')
@@ -303,7 +303,7 @@ test('Reconhece apenas o perfil 4 de desenvolvimento e preserva o backup', t => 
   known.exec('DROP TABLE future')
   known.close()
   const store = new Store(file,'local')
-  try { assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version, 3) }
+  try { assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version, 5) }
   finally { store.close() }
   const backups = readdirSync(dir).filter(name => name.includes('.schema-4-'))
   assert.equal(backups.length, 1)
@@ -412,7 +412,7 @@ test('NAME-07 AC-07 migração preserva nomes explícitos, decisões, identidade
     const {file,dir,parent,child,adopted}=legacyNamedSessions(t,version)
     const migrated=new Store(file,'local')
     try{
-      assert.equal(migrated.sql.prepare('PRAGMA user_version').get()?.user_version,3)
+      assert.equal(migrated.sql.prepare('PRAGMA user_version').get()?.user_version,5)
       const events=migrated.events(0,2048)
       const sessions=projectSessions(events,'en')
       for(const [target,storedTitle,projectedTitle,origin,suggestion] of [
@@ -497,4 +497,35 @@ test('NAME-EDGE-07 falha de migração restaura esquema 2 e dados no WAL da orig
       'Histórico de pending')
     assert.equal(backup.prepare('SELECT title_suggestion FROM chat_sessions').get()?.title_suggestion,'Sugestão antiga')
   }finally{backup.close()}
+})
+
+test('Perfil 3 preserva a seleção por evento e descarta a projeção apenas após backup',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-navigation-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'mirai.sqlite')
+  const source=new DatabaseSync(file)
+  const ddl=readFileSync('apps/service/test/fixtures/schema-v3.sql','utf8')
+  const tables=ddl.indexOf('CREATE TABLE')
+  source.exec(ddl.slice(tables)+ddl.slice(0,tables))
+  source.exec("PRAGMA user_version=3; PRAGMA journal_mode=WAL; INSERT INTO environment VALUES('local'); INSERT INTO navigation VALUES(1,'a')")
+  const target={environmentId:'local',workspaceId:'a'}
+  source.prepare("INSERT INTO events(operation_id,target,kind,payload) VALUES('op',?,'navigation.selected','{}')").run(JSON.stringify(target))
+  try {
+    for(let i=0;i<2;i++){
+      const store=new Store(file,'local')
+      try {
+        assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,5)
+        assert.equal(store.sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='navigation'").get(),undefined)
+        assert.deepEqual(store.events(0)[0].target,target)
+        assert.equal(store.sql.prepare('PRAGMA foreign_key_check').get(),undefined)
+      } finally { store.close() }
+    }
+  } finally {source.close()}
+  const backups=readdirSync(dir).filter(name=>name.includes('.schema-3-'))
+  assert.equal(backups.length,1)
+  const backup=new DatabaseSync(join(dir,backups[0]),{readOnly:true})
+  try {
+    assert.equal(backup.prepare('SELECT workspace_id FROM navigation').get()?.workspace_id,'a')
+    assert.equal(backup.prepare('SELECT count(*) AS n FROM events').get()?.n,1)
+  } finally {backup.close()}
 })
