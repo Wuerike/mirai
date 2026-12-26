@@ -36,7 +36,3 @@ export function readSessionDefaults(): SessionDefaults {
   try {return parseSessionDefaults(JSON.parse(localStorage.getItem(storageKey) ?? 'null'))}
   catch {return initialDefaults}
 }
-
-export function storeSessionDefaults(defaults: SessionDefaults) {
-  localStorage.setItem(storageKey, JSON.stringify(defaults))
-}

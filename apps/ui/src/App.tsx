@@ -38,7 +38,7 @@ import { Tools } from './worktrees/Tools'
 import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
-import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
+import { SessionDefaultsContext, sessionDefaultsFromSettings } from './sessions/defaults'
 import { ActivityResume, SessionRow,useCreateSession } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
@@ -64,8 +64,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
-  const [defaults, setDefaults] = useState(readSessionDefaults)
-  useEffect(()=>{const refresh=()=>setDefaults(readSessionDefaults());window.addEventListener("mirai-defaults",refresh);return ()=>window.removeEventListener("mirai-defaults",refresh)},[])
+  const settingsValues=useProfile().values
+  const defaults=useMemo(()=>sessionDefaultsFromSettings(settingsValues),[settingsValues])
   const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
   const [drawer, setDrawer] = useState<Sidebar>()
   const railOpener=useRef(false)

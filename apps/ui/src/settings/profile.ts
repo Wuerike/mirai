@@ -2,7 +2,7 @@ import {applyLocale} from './locale'
 import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
-import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
+import {readSessionDefaults} from '../sessions/defaults'
 import {createContext,useContext,useSyncExternalStore} from 'react'
 import {defaults,resolveTheme,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
@@ -77,7 +77,6 @@ function accept(doc:Doc,text:string,opening=false){
  // Resolve unavailable themes without rewriting the user's settings document.
  values['workbench.colorTheme']=resolveTheme(values['workbench.colorTheme'])
  publish({settings:text,values,diagnostics:state.diagnostics.filter(item=>item.doc!=='settings')})
- storeSessionDefaults(sessionDefaultsFromSettings(values))
  applyLocale(resolveLocale(values['mirai.locale']))
  window.dispatchEvent(new Event('mirai-defaults'))
  if(repaired.length)throw Error(t('fontSizeInvalid',repaired.join(', ')))
@@ -116,6 +115,7 @@ export async function bootProfile(){
      if(initial){
       localStorage.removeItem('mirai.appearance')
       localStorage.removeItem('mirai.locale.v1')
+      localStorage.removeItem("mirai.sessionDefaults.v1")
      }
     }catch(error){errors.push(diagnostic('settings',error))}
    }
