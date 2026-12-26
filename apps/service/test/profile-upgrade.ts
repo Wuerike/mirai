@@ -236,6 +236,8 @@ function profileV2(file: string) {
     CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
     CREATE TABLE chat_sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, title_suggestion TEXT);
     CREATE TABLE native_conversations (session_id TEXT NOT NULL REFERENCES chat_sessions(id), thread_id TEXT NOT NULL);
+    CREATE TABLE archived_workspaces (workspace_id TEXT PRIMARY KEY, archived_at INTEGER NOT NULL);
+    INSERT INTO archived_workspaces VALUES('activity',123);
     CREATE TABLE workspace_tabs (workspace_id TEXT PRIMARY KEY, tabs TEXT NOT NULL, selected TEXT);
     INSERT INTO environment VALUES('local');
     INSERT INTO chat_sessions VALUES('session','Sessão 1',NULL);
@@ -261,6 +263,7 @@ test('Migra o perfil da v0.5.1 com histórico no WAL e reabre sem outro backup',
   t.after(() => rmSync(dir,{recursive:true,force:true}))
   const file = join(dir,'mirai.sqlite')
   const v2 = profileV2(file)
+  let generation:unknown
   try {
     for (let i=0; i<2; i++) {
       const store = new Store(file,'local')
@@ -268,6 +271,12 @@ test('Migra o perfil da v0.5.1 com histórico no WAL e reabre sem outro backup',
         assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,5)
         assert.equal(store.events(0)[0].payload.text,'texto do WAL')
         assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations').get()?.thread_id,'native')
+        const archived=store.sql.prepare('SELECT archived_at,expires_at,generation FROM archived_workspaces').get()!
+        assert.equal(archived.archived_at,123)
+        assert.equal(archived.expires_at,null)
+        assert.match(String(archived.generation),/^[a-f0-9]{32}$/)
+        if (i===0) generation=archived.generation
+        else assert.equal(archived.generation,generation)
         assert.equal(store.sql.prepare('SELECT layout FROM workspace_tabs').get()?.layout,null)
         assert.equal(store.sql.prepare('SELECT selected FROM workspace_tabs').get()?.selected,'session')
         assert.deepEqual(store.sql.prepare('PRAGMA foreign_key_check').all(),[])

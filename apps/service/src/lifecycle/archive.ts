@@ -8,11 +8,7 @@ import { adoptLegacyFolder } from './removeActivityDisk'
 import { archivePreview } from './archivePreview'
 
 export function initArchive(store:Store) {
-  store.sql.exec('CREATE TABLE IF NOT EXISTS archived_workspaces (workspace_id TEXT PRIMARY KEY, archived_at INTEGER NOT NULL)')
-  const columns=store.sql.prepare('PRAGMA table_info(archived_workspaces)').all().map(c=>c.name)
-  if(!columns.includes('expires_at'))store.sql.exec('ALTER TABLE archived_workspaces ADD COLUMN expires_at INTEGER')
-  if(!columns.includes('generation'))store.sql.exec('ALTER TABLE archived_workspaces ADD COLUMN generation TEXT')
-  store.sql.exec("UPDATE archived_workspaces SET generation=lower(hex(randomblob(16))) WHERE generation IS NULL")
+  store.sql.exec('CREATE TABLE IF NOT EXISTS archived_workspaces (workspace_id TEXT PRIMARY KEY, archived_at INTEGER NOT NULL, expires_at INTEGER, generation TEXT)')
 }
 export function archiveState(store:Store,id:string){
   if(!store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get())return undefined

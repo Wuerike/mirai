@@ -266,6 +266,10 @@ export function migrateProfileColumns(sql: DatabaseSync) {
     title_suggestion: 'TEXT', title_is_default: 'INTEGER NOT NULL DEFAULT 0',
   })
   complete('worktrees', {commit_id: 'TEXT', local_commit: 'TEXT', error: 'TEXT', error_issue: 'TEXT', path: 'TEXT', branch: 'TEXT'})
+  if (hasTable(sql, 'archived_workspaces')) {
+    complete('archived_workspaces', {expires_at: 'INTEGER', generation: 'TEXT'})
+    sql.exec('UPDATE archived_workspaces SET generation=lower(hex(randomblob(16))) WHERE generation IS NULL')
+  }
   complete('workspace_tabs', {layout: 'TEXT'})
   complete('native_session_tool_catalogs', {version: 'INTEGER NOT NULL DEFAULT 1'})
   complete('agent_handoffs', {
