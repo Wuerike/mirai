@@ -570,7 +570,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .codex-facts { display: grid; grid-template-columns: minmax(0,auto) minmax(0,1fr); gap: 6px 10px; margin: 8px 0; }
 .codex-facts dd { margin: 0; overflow-wrap: anywhere; }
 .codex-readings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-top: 8px; }
-.codex-metric { display: grid; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.codex-metric { display: grid; overflow-wrap: anywhere; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .codex-metric progress { width: 100%; accent-color: var(--accent); }
 .codex-context, .codex-readings > .codex-note { grid-column: 1 / -1; }
 .codex-panel .codex-detail .codex-actions:empty { display: none; }
