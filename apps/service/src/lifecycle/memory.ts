@@ -10,9 +10,7 @@ import type { Chats } from '../sessions/chats'
 
 export function initMemory(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS activity_memory (workspace TEXT PRIMARY KEY, state TEXT NOT NULL,
-    generation TEXT NOT NULL, draft TEXT, approved TEXT, error TEXT)`)
-  if(!store.sql.prepare('PRAGMA table_info(activity_memory)').all().some(row=>row.name==='error_issue'))
-    store.sql.exec('ALTER TABLE activity_memory ADD COLUMN error_issue TEXT')
+    generation TEXT NOT NULL, draft TEXT, approved TEXT, error TEXT, error_issue TEXT)`)
 }
 
 export function memoryState(store:Store, workspace:string) {

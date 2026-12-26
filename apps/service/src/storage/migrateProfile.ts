@@ -270,6 +270,7 @@ export function migrateProfileColumns(sql: DatabaseSync) {
     complete('archived_workspaces', {expires_at: 'INTEGER', generation: 'TEXT'})
     sql.exec('UPDATE archived_workspaces SET generation=lower(hex(randomblob(16))) WHERE generation IS NULL')
   }
+  complete('activity_memory', {error_issue: 'TEXT'})
   complete('workspace_tabs', {layout: 'TEXT'})
   complete('native_session_tool_catalogs', {version: 'INTEGER NOT NULL DEFAULT 1'})
   complete('agent_handoffs', {
