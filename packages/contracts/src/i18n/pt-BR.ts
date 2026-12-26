@@ -453,7 +453,7 @@ export const ptBR = {
     undoImport: "Desfazer importação",
     supportedItem: "Compatível",
     conflictingItem: "Conflito",
-    unsupportedItem: "Sem suporte",
+    ignoredImportItems: "Itens ignorados ({0})",
     replaceConflicts: "Substituir conflitos",
     keepCurrentValues: "Manter atuais",
     reviewImport: "Revisar alterações",

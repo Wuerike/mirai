@@ -228,6 +228,9 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .preference-transfer .import-choice { display: flex; align-items: start; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); cursor: pointer; }
 .import-choice input { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .import-choice small { margin-top: 4px; }
+.import-ignored { min-width: 0; padding-block: 12px; border-block: 1px solid var(--line); }
+.import-ignored ul { margin: 8px 0 0; padding-inline-start: 22px; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; user-select: text; }
+.import-ignored li + li { margin-top: 4px; }
 .export-actions { border-top: 1px solid var(--line); padding-top: 18px; }
 
 .appearance-settings > button, .shortcut-settings > button { justify-self: start; }

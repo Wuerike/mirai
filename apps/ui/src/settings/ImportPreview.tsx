@@ -15,6 +15,8 @@ export async function commands(){
 }
 export function ImportPreview(){
  const [plan,setPlan]=useState<{doc:Doc,base:string,items:(Item&{id:string})[]}>()
+ const supported=plan?.items.filter(item=>item.status!=='unsupported')??[]
+ const ignored=plan?.items.filter(item=>item.status==='unsupported')??[]
  const conflicts=plan?.items.filter(item=>item.status==='conflict')??[]
  const replacing=conflicts.filter(item=>item.selected).length
  const labels=new Map(appBindings().map(row=>[commandId(row.id),row.label]))
@@ -34,8 +36,8 @@ export function ImportPreview(){
    setPlan({doc,base,items:planImport(doc,base,input,doc==='keys'?await commands():[],doc==='keys'?baseRules(commandRows()):[]).map(item=>({...item,id:crypto.randomUUID()}))})
   }catch(e){setError(String(e))}
  }
- function select(selected:boolean,index?:number){
-  if(plan)setPlan({...plan,items:plan.items.map((item,i)=>(index===undefined?item.status==='conflict':index===i)?{...item,selected}:item)})
+ function select(selected:boolean,id?:string){
+  if(plan)setPlan({...plan,items:plan.items.map(item=>(id===undefined?item.status==='conflict':id===item.id)?{...item,selected}:item)})
  }
  async function apply(){
   if(!plan)return
@@ -53,15 +55,19 @@ export function ImportPreview(){
  <p role="status">{t('importConflictCount',conflicts.length,replacing)}</p>
  {!!conflicts.length&&<div className="settings-actions"><Button data-keep-all onClick={()=>select(false)}>{t('keepCurrentValues')}</Button>
  <Button data-replace-all onClick={()=>select(true)}>{t('replaceConflicts')}</Button></div>}
- <div className="import-list">{plan.items.map((item,i)=><div className="import-choice" key={item.id}><label>
- <Check data-import-item disabled={item.status==='unsupported'} checked={item.selected} onChange={e=>select(e.target.checked,i)}/>
- <span>{plan.doc==='keys'?describe(item.value):item.name} · {item.status==='unsupported'?t('unsupportedItem'):item.status==='conflict'?t('conflictingItem'):t('supportedItem')}
+ {!!supported.length&&<div className="import-list">{supported.map(item=><div className="import-choice" key={item.id}><label>
+ <Check data-import-item checked={item.selected} onChange={e=>select(e.target.checked,item.id)}/>
+ <span>{plan.doc==='keys'?describe(item.value):item.name} · {item.status==='conflict'?t('conflictingItem'):t('supportedItem')}
  {plan.doc==='keys'?(item.current!==undefined&&<small>{t('currentShortcut',describe(item.current))}</small>):
     <small>{JSON.stringify(item.current)??'—'} → {JSON.stringify(item.value)}</small>}</span></label>
  {plan.doc==='keys'&&<details><summary>JSON</summary><pre>{JSON.stringify({current:item.current,value:item.value},null,2)}</pre></details>}
- </div>)}</div>
+ </div>)}</div>}
+ {!!ignored.length&&<details className="import-ignored" key={ignored[0].id}>
+ <summary>{t('ignoredImportItems',ignored.length)}</summary>
+ <ul>{ignored.map(item=><li key={item.id}>{plan.doc==='keys'?describe(item.value):item.name}</li>)}</ul>
+ </details>}
  <div className="settings-actions"><Button onClick={()=>setPlan(undefined)}>{t('cancel')}</Button>
- <Button variant="primary" data-apply-import onClick={()=>void apply()}>{t('applyImport')}</Button></div></section>}
+ <Button variant="primary" disabled={!supported.length} data-apply-import onClick={()=>void apply()}>{t('applyImport')}</Button></div></section>}
  {undo&&<Button data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next,undefined,undefined,'advanced'))setUndo(undefined)}}>{t('undoImport')}</Button>}
  <ExportSettings commands={commands}/>
  </details>

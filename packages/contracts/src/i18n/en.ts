@@ -451,7 +451,7 @@ export const en = {
     undoImport: "Undo import",
     supportedItem: "Supported",
     conflictingItem: "Conflict",
-    unsupportedItem: "Unsupported",
+    ignoredImportItems: "Ignored items ({0})",
     replaceConflicts: "Replace conflicts",
     keepCurrentValues: "Keep current values",
     reviewImport: "Review changes",

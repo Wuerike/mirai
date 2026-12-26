@@ -86,13 +86,6 @@ function accept(doc:Doc,text:string,opening=false){
 let submitted:string|undefined
 let revision=0
 let refreshRevision=0
-// Seti is built in. Remove the old icon preference, including explicit null.
-async function removeLegacyIconTheme(text:string){
- if(!Object.hasOwn(readConfig(text,false),'workbench.iconTheme'))return text
- const next=editConfig(text,['workbench.iconTheme'],undefined)
- const result=await window.mirai?.savePreferenceFile?.('settings',text,next)
- return result?.text??next
-}
 export async function bootProfile(){
  const open=window.mirai?.openPreferences
  if(!open)return
@@ -103,15 +96,9 @@ export async function bootProfile(){
    const files=await open!(settings,keys,initial)
    if(refreshId!==refreshRevision)return
    const errors:Diagnostic[]=[]
-   let text=files.settings
-   if(initial){
-    try{text=await removeLegacyIconTheme(text)}
-    catch(error){errors.push(diagnostic('settings',error))}
-   }
-   if(refreshId!==refreshRevision)return
-   if(!errors.length&&started===revision&&submitted===undefined){
+   if(started===revision&&submitted===undefined){
     try{
-     accept('settings',text,initial)
+     accept('settings',files.settings,initial)
      if(initial){
       localStorage.removeItem('mirai.appearance')
       localStorage.removeItem('mirai.locale.v1')
