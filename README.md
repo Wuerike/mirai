@@ -23,9 +23,10 @@ When you archive an activity, you can save a summary of its conversations.
 
 ## Supported agents
 
-You can work with Claude Code, Codex, OpenCode, GitHub Copilot, or Google Antigravity. If you hand
-a conversation over to another agent, you can review the handoff first and
-keep both agents' replies in the same chat.
+You can work with Claude Code, Codex, OpenCode, GitHub Copilot, or Google Antigravity.
+When you switch agents, you can review the destination and choose whether to
+send a summary or the conversation history. Mirai generates the summary after
+you confirm. Both agents' replies stay in the same chat.
 
 Install the agent’s CLI separately in the environment where you work. In
 Settings → Sessions, select **Detect again** and sign in if prompted.

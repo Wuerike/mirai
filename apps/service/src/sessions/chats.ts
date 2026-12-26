@@ -1,6 +1,6 @@
 import { sessionFile, readyTrees, draftsInstructions, activityTurnInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
-import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,prepareHandoff,type ContextMessage} from './handoff'
+import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,prepareHandoff,type ContextMessage} from './handoff'
 import {providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -293,11 +293,6 @@ export class Chats {
       await this.settleHandoffAccess(req.target)
       return prepareHandoff(this,req)
     })
-  }
-
-  async preview(req:Command){
-    await this.serial(req.target,()=>this.settleHandoffAccess(req.target))
-    return previewHandoff(this,req)
   }
 
   async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{

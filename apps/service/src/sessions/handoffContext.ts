@@ -27,17 +27,16 @@ function visibleContext(entries:ContextMessage[]){
   })
 }
 
-export function contextMessages(store:Store,session:ChatSession,from:number,to:number,{full=false}={}):ContextMessage[]{
-  // Keep turn boundaries before the destination's watermark: a later rewind can reach across it.
+export function contextMessages(store:Store,session:ChatSession,cut:number):ContextMessage[]{
   const rows=store.sql.prepare(`SELECT sequence,kind,json_extract(target,'$.turnId') AS turn,payload FROM events
     WHERE json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=? AND sequence<=?
-    AND (kind IN ('turn.started','chat.rewound') OR (sequence>? AND kind IN ('chat.message','chat.item')))
-    ORDER BY sequence`).all(session.id,session.conversation,to,from).map(row=>({
+    AND kind IN ('turn.started','chat.rewound','chat.message','chat.item')
+    ORDER BY sequence`).all(session.id,session.conversation,cut).map(row=>({
       kind:row.kind,turn:row.turn,sequence:Number(row.sequence),payload:JSON.parse(String(row.payload)) as Data,
     }))
   // A timeline item keeps its original position when the provider updates its contents.
   const revisions=new Map<string,{sequence:number;payload:Data}>()
-  if(full)for(const {kind,sequence,payload} of rows){
+  for(const {kind,sequence,payload} of rows){
     if(kind!=='chat.item'||typeof payload.itemId!=='string')continue
     const prior=revisions.get(payload.itemId)
     revisions.set(payload.itemId,{sequence:prior?.sequence??sequence,payload})
@@ -59,32 +58,28 @@ export function contextMessages(store:Store,session:ChatSession,from:number,to:n
       }
       continue
     }
-    const revision=full&&kind==='chat.item'&&typeof payload.itemId==='string'?revisions.get(payload.itemId):undefined
+    const revision=kind==='chat.item'&&typeof payload.itemId==='string'?revisions.get(payload.itemId):undefined
     if(revision&&revision.sequence!==sequence)continue
     const p=revision?.payload??payload
-    if(kind==='chat.item'){
-      if(full&&!finalizedItem(p))continue
-      if(!full&&(p.parentId!=null||!(p.kind==='text'&&p.streaming===false||
-        p.kind==='tool'&&(p.state==='failed'||p.state==='completed'))))continue
-    }
+    if(kind==='chat.item'&&!finalizedItem(p))continue
     // The opening prompt usually precedes turn.started and has no turn ID in the event log.
-    if(kind==='chat.message' && (p.role==='user'||p.role==='result'||full&&p.role==='session') && p.source!=='terminal' &&
+    if(kind==='chat.message' && (p.role==='user'||p.role==='result'||p.role==='session') && p.source!=='terminal' &&
       !p.steer && !starts.has(String(turn)))opener??=sequence
-    const raw=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output,...full?{state:p.state,patch:p.patch}:{}})
+    const raw=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output,state:p.state,patch:p.patch})
       :String((p.kind==='orphan'?p.output:p.text)??'')
     const text=kind==='chat.message'&&p.role==='user'?decodeSkillMentions(raw).text:raw
     const attachments=attachmentList(p.attachments)
     entries.push({sequence,role:kind==='chat.message'?String(p.role):String(p.provider??'claude'),text,
       ...attachments.length?{attachments}:{},
-      ...full&&typeof p.itemId==='string'?{itemId:p.itemId}:{},
-      ...full&&typeof p.parentId==='string'?{parentId:p.parentId}:{}})
+      ...typeof p.itemId==='string'?{itemId:p.itemId}:{},
+      ...typeof p.parentId==='string'?{parentId:p.parentId}:{}})
   }
-  return full?visibleContext(entries):entries
+  return visibleContext(entries)
 }
 
 /** The same conversation, in the order shown in the chat, up to the approved cut. */
 export function handoffHistory(store:Store,session:ChatSession,cut:number):Content {
-  const entries=contextMessages(store,session,0,cut,{full:true})
+  const entries=contextMessages(store,session,cut)
   const images=entries.flatMap(entry=>loadImages(store,entry.attachments??[]))
   return {text:JSON.stringify(entries),...(images.length?{images}:{})}
 }

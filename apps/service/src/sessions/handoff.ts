@@ -1,7 +1,7 @@
 import { blockedError, appError } from "@mirai/contracts"
 import { clearTimeout, setTimeout } from 'node:timers'
 import {ProviderRejected,type ChatProvider,type Content,type ProviderEvent,type ProviderRejection} from '../providers/provider'
-import {isRecord,isProviderName,isEffortLevel,type Command,type Data,type HandoffMode,type ProviderName} from '@mirai/contracts'
+import {isRecord,isEffortLevel,type Command,type Data,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
 import {conversationBlockers} from './lifecycle'
 import type {Chats,ChatSession} from './chats'
@@ -66,34 +66,6 @@ export function prepareHandoff(chats:Chats,request:Command){
     return {id:request.operationId,source,configuration:choice,cut,resume:!!thread,...thread?{threadId:String(thread)}:{}}
   })
 }
-export async function previewHandoff(chats:Chats,request:Command){
-  const session=chats.session(request.target),source=session.provider??'claude',destination=request.payload.provider
-  if(!isProviderName(destination)||destination===source)throw appError('chooseAnotherAgent')
-  handoffAvailable(chats,session)
-  const store=chats.store
-  const native=store.sql.prepare('SELECT thread_id,last_sequence FROM native_conversations WHERE conversation=? AND provider=?').get(session.conversation,destination)
-  let fresh=false
-  if(request.payload.replace){
-    const failed=store.sql.prepare("SELECT id FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=? AND destination=? AND state='resume_failed'").get(String(request.payload.replace),session.id,session.conversation,destination)
-    if(!failed)throw appError('resumeMustFailBeforeReplacingTheConversation')
-    fresh=true
-  }
-  const from=fresh?0:Number(native?.last_sequence??0),to=contextPosition(store,session)
-  const entries=contextMessages(store,session,from,to)
-  let text='',reason=''
-  try{if(entries.length)text=await chats.summarize(session,entries)}
-  catch(error){reason=String(error)}
-  return store.once(request,()=>{
-    const latest=chats.session(request.target)
-    handoffAvailable(chats,latest)
-    if(latest.provider!==session.provider||latest.accessMode!==session.accessMode||contextPosition(store,latest)!==to)throw appError('conversationChangedGenerateANewPreview')
-    const thread=fresh?null:native?.thread_id??null
-    store.sql.prepare("INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,requested_thread,access_mode,state) VALUES(?,?,?,?,?,?,?,?,?,'ready')")
-      .run(request.operationId,session.id,session.conversation,source,destination,from,to,thread,session.accessMode)
-    return {id:request.operationId,source,destination,from,to,resume:!!thread,...thread?{resumeThread:String(thread)}:{},text,manual:!text,messages:entries,...reason?{reason}:{}}
-  })
-}
-
 interface Transfer {id:string;session_id:string;conversation:string;source:ProviderName;destination:ProviderName;start_seq:number;end_seq:number;
   requested_thread:string|null;access_mode:string;state:string;reviewed:string|null;thread:string|null;receipt:string|null;baseline:number|null;
   selected_model:string|null;selected_effort:string|null;selected_label:string|null;mode:HandoffMode|null;turn_id:string|null}
@@ -240,7 +212,7 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
     current(chats,chats.session(request.target),row)
     if(mode==='summary'){
       phase='summary'
-      row.reviewed=await chats.summarize(session,contextMessages(store,session,0,row.end_seq,{full:true}))
+      row.reviewed=await chats.summarize(session,contextMessages(store,session,row.end_seq))
       if(!row.reviewed.trim())throw appError('theSourceDidNotFinishTheSummary')
       content={text:row.reviewed}
     }else content=handoffHistory(store,session,row.end_seq)

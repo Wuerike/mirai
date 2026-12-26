@@ -1,3 +1,4 @@
+import {contextMessages} from '../src/sessions/handoffContext'
 import './work-cost'
 import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
@@ -2174,36 +2175,30 @@ test('PKT16 reabertura distingue preparo interrompido de envio indeterminado',as
   }finally{chats.close();reopened.close()}
 })
 
-test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
+test('Preparo mantém contexto da conversa, permite cancelamento e respeita bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()
   for(const [target,text] of [[first,'já conhecido'],[other,'secreto de outra sessão'],[first,'arquivo novo.csv']] as const)
     store.append(command('chat.send',target),'chat.message',{role:'user',text})
   const known=store.events(0).find(e=>e.payload.text==='já conhecido')!.sequence
   store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','retomar',known)
-  const summaries:string[]=[]
-  t.mock.method(chats,'summarize',async(_session:unknown,entries:{text:string}[])=>{summaries.push(entries.map(e=>e.text).join('\n'));return 'Objetivo e decisões: criar novo.csv'})
-  const preview=await call('handoff.preview',first,{provider:'codex'})
-  assert.equal(preview.source,'claude');assert.equal(preview.destination,'codex')
-  assert.equal(preview.resume,true);assert.equal(preview.resumeThread,'retomar');assert.equal(preview.from,known)
-  assert.deepEqual(summaries,['arquivo novo.csv'])
-  assert.equal(preview.text,'Objetivo e decisões: criar novo.csv')
-  assert.deepEqual((preview.messages as Data[]).map(e=>e.text),['arquivo novo.csv'])
-  t.mock.method(chats,'summarize',async()=>{throw Error('origem sem login')})
-  const manual=await call('handoff.preview',first,{provider:'copilot'})
-  assert.equal(manual.manual,true)
-  assert.deepEqual((manual.messages as Data[]).map(e=>e.text),['já conhecido','arquivo novo.csv'])
-  await call('handoff.cancel',first,{id:manual.id})
-  assert.equal((await call('handoff.confirm',first,{id:manual.id,text:'não enviar'})).state,'cancelled')
+  const choice={provider:'codex',model:'default'}
+  const prepared=await call('handoff.prepare',first,choice)
+  assert.equal(prepared.source,'claude')
+  assert.equal(prepared.threadId,'retomar')
+  assert.equal(store.sql.prepare('SELECT start_seq FROM agent_handoffs WHERE id=?').get(String(prepared.id))?.start_seq,known)
+  assert.deepEqual(contextMessages(store,chats.session(first),Number(prepared.cut)).map(e=>e.text),['já conhecido','arquivo novo.csv'])
+  await call('handoff.cancel',first,{id:prepared.id})
+  assert.equal((await call('handoff.confirm',first,{id:prepared.id,mode:'history'})).state,'cancelled')
   assert.equal(chats.session(first).provider,'claude')
   assert.equal(store.events(0).filter(e=>e.kind==='handoff.pending').length,0)
   let req=command('chat.test',{...first,turnId:'ocupado'})
   store.append(req,'turn.started',{})
-  await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/turno em andamento/)
+  await assert.rejects(()=>call('handoff.prepare',first,choice),/turno em andamento/)
   store.append(req,'turn.completed',{status:'completed'})
   req=command('chat.test',first)
   store.append(req,'chat.request',{requestId:'pergunta',state:'pending',kind:'question'})
-  await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/solicitação|pedido|resposta|pergunta/)
+  await assert.rejects(()=>call('handoff.prepare',first,choice),/solicitação|pedido|resposta|pergunta/)
 })
 
 test('Ramificar daqui é recusado e deixa a sessão e a conversa intactas', async t => {
@@ -2226,8 +2221,6 @@ test('Voltar até aqui é recusado e preserva o histórico e as novidades da pas
     append('turn.completed',{status:'completed'},id)
     return start.sequence
   }
-  t.mock.method(chats,'summarize',async(_session:unknown,entries:{text:string}[])=>entries.map(e=>e.text).join('\n'))
-  const preview=(provider:string)=>call('handoff.preview',first,{provider})
   turn('primeiro')
   const known=turn('já recebido')
   store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','retomar',known)
@@ -2236,13 +2229,18 @@ test('Voltar até aqui é recusado e preserva o histórico e as novidades da pas
   await assert.rejects(call('chat.rewind',first,{turnId:'já recebido',restoreFiles:true}),
     {issue:{code:'unknownCommand',args:['chat.rewind']}})
   assert.deepEqual(store.events(0),before)
-  const full=await preview('opencode'),delta=await preview('codex')
+  const prepared=await call('handoff.prepare',first,{provider:'codex',model:'default'})
   const retained=['primeiro','resposta primeiro','já recebido','resposta já recebido','posterior','resposta posterior']
-  assert.deepEqual((full.messages as Data[]).map(m=>m.text),retained)
-  assert.equal(full.text,retained.join('\n'))
-  assert.deepEqual((delta.messages as Data[]).map(m=>m.text),retained.slice(3))
-  assert.equal(delta.text,retained.slice(3).join('\n'))
+  assert.deepEqual(contextMessages(store,chats.session(first),Number(prepared.cut)).map(m=>m.text),retained)
+  assert.equal(store.sql.prepare('SELECT start_seq FROM agent_handoffs WHERE id=?').get(String(prepared.id))?.start_seq,known)
 })
+
+// Simula as prévias persistidas antes da seleção de modelo na passagem.
+async function legacyPreview(f:Awaited<ReturnType<typeof fixture>>,target:Target,provider:string,payload:Data={}){
+  const row=await f.call('handoff.prepare',target,{provider,model:'default',...payload})
+  f.store.sql.prepare('UPDATE agent_handoffs SET selected_model=NULL WHERE id=?').run(String(row.id))
+  return row
+}
 
 test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma vez',async t=>{
   const log:string[]=[],threads:(string|undefined)[]=[]
@@ -2254,9 +2252,9 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
     send:async(_thread,{text})=>{log.push(text);if(failSend)throw Error('transporte caiu');return 'recibo'},
     close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],toolResult(){},setAccess(){},async setModel(){}
   })}
-  const {call,chats,store,first,create}=await fixture(t,{providers})
-  t.mock.method(chats,'summarize',async()=>'rascunho')
-  const preview=async(target:Target,payload:Data={})=>call('handoff.preview',target,{provider:'codex',...payload})
+  const f=await fixture(t,{providers})
+  const {call,chats,store,first,create}=f
+  const preview=(target:Target,payload:Data={})=>legacyPreview(f,target,'codex',payload)
   const p=await preview(first),submit=()=>call('handoff.confirm',first,{id:p.id,text:'  só este trecho  '})
   const pair=await Promise.all([submit(),submit()])
   assert.deepEqual(pair.map(r=>r.state),['delivered','delivered'])
@@ -2284,7 +2282,7 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   assert.equal(failed.state,'resume_failed');assert.equal(chats.session(third).provider,'claude')
   assert.equal(threads.at(-1),'antiga');assert.equal(log.length,1)
   const fresh=await preview(third,{replace:resume.id})
-  assert.equal(fresh.resume,false);assert.equal(fresh.resumeThread,undefined)
+  assert.equal(fresh.resume,false);assert.equal(fresh.threadId,undefined)
   failSend=true
   const lost=await call('handoff.confirm',third,{id:fresh.id,text:'sem recibo'})
   assert.equal(lost.state,'uncertain')
@@ -2299,9 +2297,10 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
 })
 
 test('reinício conserva prévia anterior ao envio e interrompe repetição após envio sem comprovante',async t=>{
-  const {store,db,first,call}=await fixture(t)
-  const ready=await call('handoff.preview',first,{provider:'codex'})
-  const sent=await call('handoff.preview',first,{provider:'opencode'})
+  const f=await fixture(t)
+  const {store,db,first}=f
+  const ready=await legacyPreview(f,first,'codex')
+  const sent=await legacyPreview(f,first,'opencode')
   store.sql.prepare("UPDATE agent_handoffs SET state='sending',reviewed='texto da troca',thread='ref' WHERE id=?").run(String(sent.id))
   const reopened=new Store(db,'test'),restored=chatsFor(reopened)
   try{

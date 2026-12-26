@@ -194,7 +194,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'project.remove': return removeProject(store, request)
     case 'navigation.select': return selectActivity(chatsFor(store).store,request)
     case 'handoff.confirm': case 'handoff.cancel': case 'handoff.check': return chatsFor(store).handoff(request)
-    case 'handoff.preview': return chatsFor(store).preview(request)
     case 'handoff.prepare': return chatsFor(store).prepareHandoff(request)
     case 'session.create': return chatsFor(store).createSession(request)
     case 'session.decideTitle':
