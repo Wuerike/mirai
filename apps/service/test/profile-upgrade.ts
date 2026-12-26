@@ -529,3 +529,35 @@ test('Perfil 3 preserva a seleção por evento e descarta a projeção apenas ap
     assert.equal(backup.prepare('SELECT count(*) AS n FROM events').get()?.n,1)
   } finally {backup.close()}
 })
+
+test('A migração preserva saídas de ferramentas e separa itens homônimos por sessão', t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-outputs-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'mirai.sqlite')
+  const source=new DatabaseSync(file)
+  source.exec(`PRAGMA user_version=3;
+    CREATE TABLE environment(id TEXT PRIMARY KEY);
+    INSERT INTO environment VALUES('local');
+    CREATE TABLE events(sequence INTEGER PRIMARY KEY,kind TEXT,target TEXT);
+    CREATE TABLE operations(id TEXT PRIMARY KEY);
+    CREATE TABLE chat_sessions(id TEXT PRIMARY KEY);
+    INSERT INTO chat_sessions VALUES('a'),('b');
+    CREATE TABLE chat_outputs (item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_sessions(id), output TEXT NOT NULL, cut INTEGER NOT NULL);
+    INSERT INTO chat_outputs VALUES('same','a','first',1);
+    ALTER TABLE chat_outputs ADD COLUMN unknown TEXT DEFAULT 'preserve'`)
+  source.close()
+  const store=new Store(file,'local')
+  try {
+    assert.equal(store.sql.prepare('SELECT unknown FROM chat_outputs_legacy').get()?.unknown,'preserve')
+    store.sql.exec("INSERT INTO chat_outputs VALUES('b','same','second',0)")
+    assert.deepEqual(store.sql.prepare('SELECT * FROM chat_outputs ORDER BY session_id').all().map(row=>({...row})),[
+      {session_id:'a',item_id:'same',output:'first',cut:1},
+      {session_id:'b',item_id:'same',output:'second',cut:0},
+    ])
+  } finally {store.close()}
+  const reopened=new Store(file,'local')
+  try {
+    assert.equal(reopened.sql.prepare('SELECT count(*) AS n FROM chat_outputs').get()?.n,2)
+    assert.equal(reopened.sql.prepare('SELECT unknown FROM chat_outputs_legacy').get()?.unknown,'preserve')
+  } finally {reopened.close()}
+})

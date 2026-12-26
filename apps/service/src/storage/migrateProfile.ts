@@ -233,3 +233,21 @@ export function migrateSessionTitles(sql: DatabaseSync) {
     update.run(Number(isDefault), isDefault && !decisions.length ? null : '', row.id)
   }
 }
+
+// Early builds keyed tool outputs by item alone.
+export function migrateChatOutputs(sql: DatabaseSync) {
+  const columns = sql.prepare('PRAGMA table_xinfo(chat_outputs)').all()
+  const key = columns.filter(c => c.pk)
+  if (key.length !== 1 || key[0].name !== 'item_id') return
+  const required = ['session_id', 'item_id', 'output', 'cut']
+  if (!required.every(name => columns.some(c => c.name === name))) throw appError('incompatibleDatabaseVersion')
+
+  // Preserve additional values without carrying old constraints into new writes.
+  if (columns.length > required.length) sql.exec('CREATE TABLE chat_outputs_legacy AS SELECT * FROM chat_outputs')
+  sql.exec(`CREATE TABLE migrated_outputs (
+    session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL,
+    output TEXT NOT NULL, cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id));
+    INSERT INTO migrated_outputs SELECT session_id,item_id,output,cut FROM chat_outputs;
+    DROP TABLE chat_outputs;
+    ALTER TABLE migrated_outputs RENAME TO chat_outputs`)
+}

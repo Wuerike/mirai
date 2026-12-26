@@ -79,7 +79,6 @@ export class Chats {
   private titleCandidates = new Map<string, TitleOffer>()
   private cancelledNaming = new Set<string>()
   constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
-    if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, thread_id TEXT,
@@ -453,7 +452,7 @@ export class Chats {
     if (item.kind === 'tool' && before !== undefined) { this.replaced.delete(item.itemId); item = { ...item, before } }
     if (output !== undefined) {
       const bytes = Buffer.from(output), cut = bytes.length > maxOutput
-      this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs(item_id,session_id,output,cut) VALUES(?,?,?,?)')
+      this.store.sql.prepare('INSERT INTO chat_outputs(item_id,session_id,output,cut) VALUES(?,?,?,?) ON CONFLICT(session_id,item_id) DO UPDATE SET output=excluded.output,cut=excluded.cut')
         .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
     }
     this.store.append(request, 'chat.item', {...item,provider:session.provider??'claude'})

@@ -55,6 +55,11 @@ A migração `3 → 5` remove a tabela `navigation`. O Mirai restaura a atividad
 pelos eventos `navigation.selected`. A versão `4` é reservada ao perfil de
 desenvolvimento descrito acima.
 
+Na mesma transação, se `chat_outputs` usa apenas `item_id` como chave,
+o Mirai copia as saídas para a chave composta por sessão e item. Caso haja
+colunas adicionais, preserva também os valores originais em
+`chat_outputs_legacy`. As novas gravações usam apenas `chat_outputs`.
+
 Ao atualizar, escolha **Reiniciar o serviço** se o Mirai detectar o processo
 anterior. O serviço antigo recusa o banco já migrado para o esquema `5`.
 Para testar a versão anterior, use uma cópia do backup pré-migração em um
