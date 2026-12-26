@@ -4,7 +4,6 @@ import { useTabScroll } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { command, tabKey, type FileDiffVersions, type Target } from '@mirai/contracts'
-import type { OpenFile } from '../files/FileView'
 import { errorText } from '../ui/useAction'
 
 import { parseGitPatch, type PatchBlock } from '../chat/diff'
@@ -13,7 +12,6 @@ import { PatchView } from '../diff/PatchView'
 const FileDiff = lazy(()=>import('../diff/FileDiff'))
 
 export interface CheckoutTool {kind:'diff'|'terminal';target:Target; name:string;path:string;terminalId?:string;file?:string;staged?:boolean}
-export type WorkspaceItem = OpenFile | CheckoutTool
 const TerminalView = lazy(()=>import('./TerminalView'))
 
 function hasBoth(versions?:FileDiffVersions): versions is {kind:'text';original:string;modified:string} {

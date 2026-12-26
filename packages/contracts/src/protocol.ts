@@ -226,7 +226,6 @@ export function unavailableConfiguration(choice:{model?:string|null;effort?:Effo
 }
 
 export type HandoffMode = 'summary' | 'history'
-export type HandoffStatus = 'ready' | 'preparing' | 'sending' | 'delivered' | 'rejected' | 'uncertain' | 'cancelled' | 'resume_failed'
 
 // Workspaces under either UNC alias use the agents of the named WSL distribution.
 export const wslPath=(path:string)=>/^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(.*)$/i.exec(path)

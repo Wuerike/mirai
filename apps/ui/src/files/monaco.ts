@@ -137,4 +137,3 @@ function tokens(core:HighlighterCore,language:string){
     },
   })
 }
-export async function prepareTheme() {await highlighter()}

@@ -1,5 +1,5 @@
 import { appError, decodeSkillMentions } from "@mirai/contracts"
-import { type Command, type Target } from '@mirai/contracts'
+import { type Command } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { Store } from '../storage/database'
 import { initNativeConversations } from './nativeConversations'

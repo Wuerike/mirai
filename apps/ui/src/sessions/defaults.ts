@@ -2,7 +2,7 @@ import { t } from '../settings/text'
 import {isProviderName,isEffortLevel,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import {defaultModelKey,defaultEffortKey,type Settings} from '../../../../packages/contracts/src/catalog'
 import { type AccessMode, accessModes } from '@mirai/contracts'
-import { createContext, useContext, useState } from 'react'
+import { createContext } from 'react'
 import type { ToolCalls } from '../chat/timeline'
 
 export interface SessionDefaults { provider:ProviderName; model?:string; effort?:EffortLevel; archiveDays:number; accessMode:AccessMode; toolCalls:ToolCalls }
@@ -39,10 +39,4 @@ export function readSessionDefaults(): SessionDefaults {
 
 export function storeSessionDefaults(defaults: SessionDefaults) {
   localStorage.setItem(storageKey, JSON.stringify(defaults))
-}
-
-export function useSessionAccessMode() {
-  const defaults=useContext(SessionDefaultsContext)
-  const [override,setOverride]=useState<AccessMode>()
-  return [override ?? defaults.accessMode,setOverride] as const
 }
