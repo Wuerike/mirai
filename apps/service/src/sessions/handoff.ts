@@ -16,11 +16,7 @@ export function initHandoffs(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS agent_handoffs(
     id TEXT PRIMARY KEY,session_id TEXT NOT NULL,conversation TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,
     start_seq INTEGER NOT NULL,end_seq INTEGER NOT NULL,requested_thread TEXT,access_mode TEXT NOT NULL,
-    state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT)`)
-  if(!store.sql.prepare('PRAGMA table_info(agent_handoffs)').all().some(c=>c.name==='baseline'))store.sql.exec('ALTER TABLE agent_handoffs ADD COLUMN baseline INTEGER')
-  for(const column of ['selected_model','selected_effort','selected_label','mode','turn_id'])
-    if(!store.sql.prepare('SELECT 1 FROM pragma_table_info(\'agent_handoffs\') WHERE name=?').get(column))
-      store.sql.exec(`ALTER TABLE agent_handoffs ADD COLUMN ${column} TEXT`)
+    state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT, baseline INTEGER, selected_model TEXT, selected_effort TEXT, selected_label TEXT, mode TEXT, turn_id TEXT)`)
   store.sql.exec('CREATE TRIGGER IF NOT EXISTS remove_session_handoffs AFTER DELETE ON chat_sessions BEGIN DELETE FROM agent_handoffs WHERE session_id=OLD.id; END;')
   const interrupted=store.sql.prepare("SELECT * FROM agent_handoffs WHERE state IN ('sending','preparing')").all()
   for(const row of interrupted){

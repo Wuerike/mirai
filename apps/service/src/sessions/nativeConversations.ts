@@ -4,8 +4,10 @@ import type { ChatSession } from './chats'
 /** Runs inside the restore transaction. Legacy references belong to Claude, including resets. */
 export function initNativeConversations(store:Store) {
   const {sql}=store
-  if(sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='provider'").get()) return
-  sql.exec(`ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude';
+  if(sql.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='native_conversations'").get()) return
+  if(!sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='provider'").get())
+    sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
+  sql.exec(`
     CREATE TABLE native_conversations (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
       conversation TEXT NOT NULL, provider TEXT NOT NULL, thread_id TEXT NOT NULL, last_sequence INTEGER NOT NULL DEFAULT 0,

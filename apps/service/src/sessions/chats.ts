@@ -83,27 +83,17 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, thread_id TEXT,
       accessMode TEXT NOT NULL, next_access_mode TEXT
-    );
+    , model TEXT, effort TEXT, display_locale TEXT NOT NULL DEFAULT 'en', title_suggestion TEXT, ended_at INTEGER, provider TEXT NOT NULL DEFAULT 'claude', title_is_default INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
-    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
-    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='effort'").get()) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN effort TEXT')
-    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='display_locale'").get())
-      store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN display_locale TEXT NOT NULL DEFAULT 'en'")
     store.sql.exec('CREATE INDEX IF NOT EXISTS chat_sessions_workspace ON chat_sessions(workspace)')
-    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='title_suggestion'").get())
-      store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN title_suggestion TEXT')
     initMemory(store)
     initArchive(store)
     initRestore(store)
-    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='title_is_default'").get())
-      store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN title_is_default INTEGER NOT NULL DEFAULT 0')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS native_session_tool_catalogs (
-      conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL,
+      conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY(conversation,provider,thread),
       FOREIGN KEY(conversation,provider) REFERENCES native_conversations(conversation,provider) ON DELETE CASCADE)`)
-    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('native_session_tool_catalogs') WHERE name='version'").get())
-      store.sql.exec('ALTER TABLE native_session_tool_catalogs ADD COLUMN version INTEGER NOT NULL DEFAULT 1')
     initHandoffs(store)
     initQueue(store)
     store.sql.exec("CREATE INDEX IF NOT EXISTS session_message_delivery ON events(operation_id,sequence) WHERE kind='chat.messageDelivery'")

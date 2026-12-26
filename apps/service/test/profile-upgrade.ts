@@ -561,3 +561,30 @@ test('A migração preserva saídas de ferramentas e separa itens homônimos por
     assert.equal(reopened.sql.prepare('SELECT unknown FROM chat_outputs_legacy').get()?.unknown,'preserve')
   } finally {reopened.close()}
 })
+
+test('Perfil 3 parcial completa sessões, passagens e catálogo na atualização', t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-columns-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'mirai.sqlite')
+  const source=new DatabaseSync(file)
+  source.exec(`PRAGMA user_version=3;
+    CREATE TABLE environment(id TEXT PRIMARY KEY);
+    INSERT INTO environment VALUES('local');
+    CREATE TABLE events(sequence INTEGER PRIMARY KEY,kind TEXT,target TEXT);
+    CREATE TABLE operations(id TEXT PRIMARY KEY);
+    CREATE TABLE chat_sessions(id TEXT PRIMARY KEY,model TEXT);
+    INSERT INTO chat_sessions VALUES('a','custom');
+    CREATE TABLE agent_handoffs(id TEXT PRIMARY KEY,mode TEXT);
+    INSERT INTO agent_handoffs VALUES('b','history');
+    CREATE TABLE native_session_tool_catalogs(conversation TEXT);
+    INSERT INTO native_session_tool_catalogs VALUES('c')`)
+  source.close()
+  const store=new Store(file,'local')
+  try {
+    const session=store.sql.prepare('SELECT model,effort,display_locale,title_suggestion,title_is_default FROM chat_sessions').get()
+    assert.deepEqual({...session},{model:'custom',effort:null,display_locale:'en',title_suggestion:null,title_is_default:0})
+    const handoff=store.sql.prepare('SELECT mode,baseline,selected_model,selected_effort,selected_label,turn_id FROM agent_handoffs').get()
+    assert.deepEqual({...handoff},{mode:'history',baseline:null,selected_model:null,selected_effort:null,selected_label:null,turn_id:null})
+    assert.equal(store.sql.prepare('SELECT version FROM native_session_tool_catalogs').get()?.version,1)
+  } finally {store.close()}
+})
