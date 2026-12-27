@@ -229,7 +229,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .workspace-tabs .tab-strip, .explorer-tabs {
   display: flex; align-items: stretch; gap: 10px; min-width: 0; padding-inline: var(--tab-shoulder);
 }
-.tab-viewport { display: flex; flex: 1; min-width: 0; }
+.tab-viewport { display: flex; min-width: 0; }
 .workspace-tabs .tab-strip {
   flex: 1; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   mask-image: linear-gradient(to right, transparent, black var(--fade-left, 0px),

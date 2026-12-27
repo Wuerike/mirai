@@ -7,7 +7,7 @@ import {Fragment,useState} from 'react'
 import {Icon} from '../Icon'
 import {useSidebarOrder} from '../workspaces/OrderedSection'
 import {useActivitySwitch} from '../workspaces/useActivitySwitch'
-import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, Select, SearchChoice} from './index'
+import { Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow,settingDescription} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
@@ -126,7 +126,11 @@ export function Trabalho(){
     <div className="workspace-panes" style={{flex:'1 1 260px'}}>
       <WorkspaceTabs group={{id:'primary',keys:tabs.map(tabKey),selected}} tabs={tabs}
         area="auto" label={en?'Open files':'Arquivos abertos'} focused focus={()=>{}} sessions={[]}
-        editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}/>
+        editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}>
+        <MenuButton label={t('newTab')} className="icon-button" role="menu" button={<Icon name="add"/>}>
+          {dismiss=>files.map(file=><MenuItem key={file.path} onClick={()=>{dismiss();open(file)}}>{file.path}</MenuItem>)}
+        </MenuButton>
+      </WorkspaceTabs>
       {current?.kind==='file'?<section className="workspace-pane-content" role="tabpanel" id={tabPanelId(tabKey(current))} aria-labelledby={tabButtonId(tabKey(current))}>
         <pre style={{whiteSpace:'pre-wrap',padding:'var(--space-4)'}}>{current.path==='README.md'?'# Mirai':'export const version = 1'}</pre>
       </section>:<div className="workspace-pane-content"><EmptyState title={en?'No open files':'Nenhum arquivo aberto'}>{en?'Select a file.':'Selecione um arquivo.'}</EmptyState></div>}
