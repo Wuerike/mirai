@@ -192,6 +192,7 @@ Claude.prototype.commands = async () => []
 Claude.prototype.history = async () => []
 const original=Claude.prototype.send
 const trace=row=>appendFileSync(join(dir,'agent-transport.jsonl'),JSON.stringify(row)+'\n')
+if(nativeCommands)Claude.prototype.mcpServers=async()=>[{name:'fixture-docs',state:'connected',tools:[],resources:[],templates:[],editable:false}]
 if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
   trace({action,agent:'codex',thread:this.commandThread,refresh:payload.refresh})
   const hold=join(dir,'hold-codex-composer-'+action)
@@ -201,9 +202,10 @@ if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
     return {skills:existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[]}
   }
   if(action==='status.read')return {threadId:this.commandThread,version:'0.178.0',account:'chatgpt'}
+  if(action==='mcp.login')return {url:'https://example.invalid/login'}
   if(action==='mcp.list')return {servers:[
-    {name:'fixture-docs',state:'failed'},{name:'fixture-search',state:'connected'},{name:'fixture-clock',state:'notStarted'},
-  ].map(server=>({...server,tools:[],resources:[],templates:[]}))}
+    {name:'fixture-docs',state:'failed'},{name:'fixture-search',state:'authenticationRequired'},{name:'fixture-clock',state:'notStarted'},
+  ].map(server=>({...server,editable:false,tools:[],resources:[],templates:[]}))}
   return {}
 }
 for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,antigravity:AntigravityAcpx,copilot:Copilot})){
@@ -225,6 +227,8 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(nativeCommands&&!this.summary&&existsSync(unavailable)){
       const status=readFileSync(unavailable,'utf8')
       trace({action:'acpxOpenRejected',agent,status})
+      if(agent==='codex'&&status==='history')throw appError('codexHistoryUnavailable')
+      if(agent==='codex'&&status==='auth')throw appError('codexRequiresSignInRunCodexLoginIn')
       throw Error(status==='login'?'Claude Code sem login no ensaio':'Claude Code indisponível no ensaio')
     }
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
@@ -232,6 +236,9 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     const thread=id??randomUUID()
     if(nativeCommands&&!this.summary){
       this.commandThread=thread
+      Object.defineProperty(this,'nativeCommands',{configurable:true,value:{
+        ...this.nativeCommands,execute:this.runCommand.bind(this),
+      }})
       const change=join(dir,'native-command-change-'+agent)
       const scoped=join(dir,`native-command-change-${agent}-${thread}`)
       const revision=()=>[change,scoped].map(file=>existsSync(file)?readFileSync(file,'utf8'):'').join('\n')
@@ -423,12 +430,17 @@ if(mode==='setup-history'){
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})
 }
 store.close()
-const agents=scripted?{...providerRegistry(),checkInstallation:undefined,copilot:(cwd,emit,permissions)=>
+const agents=scripted?{...providerRegistry(),offline:undefined,checkInstallation:undefined,copilot:(cwd,emit,permissions)=>
   new Copilot(cwd,emit,permissions),
   opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions),
   codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions),
   claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions),
 }:controlledAgents(mode==='offline',mode==='picker-acp')
+if(nativeCommands){
+  const configured=async()=>[{name:'fixture-docs',state:'configured',origin:'stdio',tools:[]}]
+  const mcp=async()=>({servers:await configured(),profileOnly:false})
+  agents.offline={copilot:{mcp,offersMcpCommand:true},opencode:{mcp},antigravity:{mcp}}
+}
 if(setup)agents.checkInstallation=async id=>{
   if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)
 }
