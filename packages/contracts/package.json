@@ -3,7 +3,10 @@
   "version": "0.10.0",
   "private": true,
   "type": "module",
-  "exports": "./src/protocol.ts",
+  "exports": {
+    ".": "./src/protocol.ts",
+    "./jsonc": "./src/jsonc.ts"
+  },
   "dependencies": {
     "jsonc-parser": "^3.3.1"
   }

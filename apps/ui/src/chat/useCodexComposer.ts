@@ -1,23 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { command, type CodexPanel, type CodexSkill, type Data, type Target } from '@mirai/contracts'
+import { command, type CodexSkill, type Data, type Target } from '@mirai/contracts'
 import type { Session } from '../navigation'
 import { errorText } from '../ui/useAction'
 
 export function requestCodex(target: Target, action: string, payload: Data = {}) {
   return window.mirai!.command(command('chat.codexComposer', target, {...payload, action}))
-}
-
-export function codexPanelCommand(text: string): {panel: CodexPanel; reconnect?: boolean} | undefined {
-  switch (text.trim().toLowerCase().replace(/^\/\s*/, '/').replace(/\s+/g, ' ')) {
-    case '/mcp': case '/mcp verbose': return {panel: 'mcp'}
-    case '/mcp reconnect': return {panel: 'mcp', reconnect: true}
-    case '/skills': return {panel: 'skills'}
-    case '/status': return {panel: 'status'}
-  }
-}
-
-export function startsWithCodexPanel(text: string) {
-  return /^\s*\/\s*(mcp|skills|status)(?:\s|$)/i.test(text)
 }
 
 const emptySkills: CodexSkill[] = []

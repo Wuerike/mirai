@@ -189,6 +189,24 @@ app.onRequest('_mirai/answer',{parse:value=>value},ctx=>{
     Object.values(answers).every(answer=>typeof answer==='string')))finish(answers)
   return {}
 })
+app.onRequest('_mirai/skill_files',{parse:value=>value},async ctx=>{
+  const sessionId=ctx.params?.sessionId
+  if(typeof sessionId!=='string'||!Object.hasOwn(agent.sessions,sessionId))throw Error('Unknown Claude session')
+  const usage=await agent.sessions[sessionId].query.getContextUsage()
+  // Claude also reports legacy .claude/commands/*.md here.
+  return {skills:(usage.skills?.skillFrontmatter??[]).filter(skill=>!skill.path||/(^|[\\/])SKILL\.md$/i.test(skill.path))
+    .map(({name,path})=>({name,path}))}
+})
+app.onRequest('_mirai/mcp_servers',{parse:value=>value},async ctx=>{
+  const sessionId=ctx.params?.sessionId
+  if(typeof sessionId!=='string'||!Object.hasOwn(agent.sessions,sessionId))throw Error('Unknown Claude session')
+  const servers=await agent.sessions[sessionId].query.mcpServerStatus()
+  // Keep connection settings, headers, environment and credentials inside Claude.
+  return {servers:servers.map(({name,status,tools})=>({
+    name,state:status==='needs-auth'?'authenticationRequired':status==='pending'?'starting':status,
+    tools:tools?.map(({name,description})=>({name,description})),
+  }))}
+})
 app.onRequest('_mirai/reload_commands',{parse:value=>value},async ctx=>{
   const sessionId=ctx.params?.sessionId
   if(typeof sessionId!=='string'||!Object.hasOwn(agent.sessions,sessionId))throw Error('Unknown Claude session')

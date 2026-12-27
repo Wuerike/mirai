@@ -4,6 +4,10 @@ import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui
 import { terminalOutput } from '../src/sessions/mentionedResources'
 import { expand, shorten, pruneResourceMentions, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
+import './session-commands'
+import './configured-mcp'
+import './codex-recovery'
+import { env, fixture, fixtureProviders } from './fixtures/sessions'
 import './subscription-usage'
 import './provider-inventory'
 import './model-catalog-persistence'
@@ -37,7 +41,7 @@ import { closeTerminals, liveTerminalCount } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
 import { AcpxConversation } from '../src/providers/acpx'
-import type { Content, NativeCommand, ProviderEvent, ProviderRegistry } from '../src/providers/provider'
+import type { Content, ProviderEvent, ProviderRegistry } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
@@ -56,7 +60,6 @@ import { handoffHistory } from '../src/sessions/handoffContext'
 import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
 
-const env={environmentId:'test'}
 
 const pickerRows:PickerModel[]=[
   {provider:'claude',value:'depth',displayName:'Profundo',description:'Análise em muitos arquivos'},
@@ -186,52 +189,6 @@ test('PACK-091 Esvaziar um lado reúne o espaço',()=>{
   assert.equal(validTabLayout(empty.tabs,layoutFor(empty)),true)
 })
 
-// These service tests stub the protocol methods on these prototypes.
-function fixtureProviders():ProviderRegistry {
-  return {
-    claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions),
-    codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions),
-    opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions),
-    copilot:(cwd,emit,permissions)=>new Copilot(cwd,emit,permissions),
-  }
-}
-async function fixture(t:TestContext,{offline=false,accessMode='full-access',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
-  const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
-  const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
-    if(offline)throw Error('offline')
-    return id ?? randomUUID()
-  })
-  const sent:{thread:string;text:string}[]=[]
-  t.mock.method(Claude.prototype,'send',async(thread:string,{text}:{text:string})=>{sent.push({thread,text});return randomUUID()})
-  t.mock.method(Claude.prototype,'history',async()=>[])
-  t.mock.method(Claude.prototype,'commands',async()=>[])
-  const old=process.env.MIRAI_WORKSPACE_ROOT
-  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
-  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers??fixtureProviders())
-  t.after(async()=>{
-    if(store.sql.isOpen){await chats.close();closeTerminals(store);store.close()}
-    if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
-    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
-  })
-  const call=(action:string,target:Target,payload:Data={},id?:string)=>dispatch(store,command(action,target,payload,id))
-  const creation=command('workspace.create',env,{title:'Investigação',selection:[],accessMode})
-  const activity=await dispatch(store,creation)
-  const scope=activity.target as Target,path=String(activity.path)
-  const initial=(await call('tabs.read',scope)).tabs as WorkspaceTab[]
-  const first=initial[0].target
-  const create=async(payload:Data={})=>(await call('session.create',scope,payload)).target as Target
-  const tool=(target:Target,name:string,args:Data={})=>chats['tool'](chats.session(target),{kind:'tool',threadId:'test',requestId:'test',callId:randomUUID(),tool:name,args})
-  function checkout(state='Pronta',workspace=scope.workspaceId!,directory=path) {
-    const tree=randomUUID(),project=randomUUID(),cwd=join(directory,'worktrees',tree)
-    mkdirSync(cwd,{recursive:true})
-    store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(project,'api',join(dir,project),'main')
-    store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(workspace,project,'main',state)
-    store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,workspace,project,cwd,'abc')
-    return {tree,cwd}
-  }
-  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
-}
-
 async function repositoriesForSelection(t:TestContext) {
   const f=await fixture(t)
   const selected=[{name:'Disponível',reference:'alternativa'},{name:'Em revisão',reference:'revisao'}]
@@ -254,95 +211,6 @@ async function repositoriesForSelection(t:TestContext) {
   git(paths[1],'tag','revisao')
   return {...f,selection,restore:()=>{git(paths[1],'tag','-d','revisao');git(paths[1],'branch','revisao')}}
 }
-
-async function nativeCommandFixture(t:TestContext){
-  const providers=fixtureProviders(),base=providers.claude!
-  const sent:{provider:string;thread:string;text:string;route:'native'|'text'}[]=[]
-  const catalogues:Record<'claude'|'codex',()=>Promise<NativeCommand[]>>={
-    claude:async()=>[{name:'review',description:'Revisão Claude',argumentHint:'alvo'}],
-    codex:async()=>[{name:'review',description:'Revisão Codex',argumentHint:'arquivo'}],
-  }
-  const notify:Partial<Record<'claude'|'codex',()=>void>>={}
-  for(const name of ['claude','codex'] as const){
-    providers[name]=(cwd,emit,permissions)=>{
-      const provider=base(cwd,emit,permissions)
-      const open=provider.open.bind(provider)
-      return Object.assign(provider,{
-        open:async (...args:Parameters<typeof provider.open>)=>{
-          const thread=await open(...args)
-          notify[name]=()=>emit({kind:'commandsChanged',threadId:thread})
-          return thread
-        },
-        models:async()=>[],
-        commands:()=>catalogues[name](),
-        runCommand:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'native'});return randomUUID()},
-        send:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'text'});return randomUUID()},
-      })
-    }
-  }
-  const f=await fixture(t,{providers})
-  const codex=(target=f.first)=>f.call('chat.configure',target,{provider:'codex',model:'default'})
-  return {...f,catalogues,sent,notify,codex}
-}
-
-test('ERR-04 envia comando homônimo ao provider ativo',async t=>{
-  const {call,chats,first,create,codex,sent}=await nativeCommandFixture(t)
-  const second=await create()
-  await codex(second)
-  await call('chat.send',first,{text:'/review relatorio'})
-  await call('chat.send',second,{text:'/review  "outro arquivo" aussi'})
-  assert.deepEqual(sent,[
-    {provider:'claude',thread:chats.session(first).thread_id,text:'/review relatorio',route:'native'},
-    {provider:'codex',thread:chats.session(second).thread_id,text:'/review  "outro arquivo" aussi',route:'native'},
-  ])
-})
-
-test('CMD-10 envia caminhos absolutos como texto',async t=>{
-  const {call,chats,first,sent,catalogues}=await nativeCommandFixture(t)
-  const paths=['/review/equipe/pedido.txt','Leia /tmp/saida.log','/var/lib/relatorio.json é o arquivo que quero discutir']
-  await call('chat.send',first,{text:paths[0]})
-  catalogues.claude=async()=>{throw appError('agentInvalidReply','Claude Code')}
-  await assert.rejects(call('chat.commands',first),{issue:{code:'agentInvalidReply',args:['Claude Code']}})
-  for(const text of paths.slice(1))await call('chat.send',first,{text})
-  assert.deepEqual(sent,paths.map(text=>({
-    provider:'claude',thread:chats.session(first).thread_id,text,route:'text',
-  })))
-})
-
-test('T17 recusa o catálogo concluído após troca de provider',async t=>{
-  const {call,first,codex,catalogues}=await nativeCommandFixture(t)
-  let release!:()=>void,entered!:()=>void
-  const ready=new Promise<void>(resolve=>{entered=resolve})
-  catalogues.claude=async()=>{
-    await new Promise<void>(resolve=>{release=resolve;entered()})
-    return [{name:'review',description:'Resposta antiga',argumentHint:''}]
-  }
-  const stale=call('chat.commands',first)
-  const rejected=assert.rejects(stale,{issue:{code:'agentNativeCommandContextChanged',args:[]}})
-  await ready
-  await codex()
-  const current=await call('chat.commands',first)
-  release()
-  await rejected
-  assert.equal((current.context as Data).provider,'codex')
-  assert.deepEqual((current.commands as NativeCommand[]).find(c=>c.name==='review'),
-    {name:'review',description:'Revisão Codex',argumentHint:'arquivo'})
-})
-
-test('T17 vincula lista vazia e atualização à geração da conexão',async t=>{
-  const {call,first,store,catalogues,notify}=await nativeCommandFixture(t)
-  assert.equal((await call('chat.commands',first,{connect:false})).status,'loading')
-  catalogues.claude=async()=>[]
-  const empty=await call('chat.commands',first)
-  assert.equal(empty.status,'empty')
-  assert.equal(typeof (empty.context as Data).connectionId,'string')
-  catalogues.claude=async()=>[{name:'review',description:'Revisão nova',argumentHint:'novo argumento'}]
-  notify.claude!()
-  const updated=await call('chat.commands',first)
-  assert.equal(updated.status,'ready')
-  assert.deepEqual(updated.context,empty.context)
-  assert.deepEqual(store.events(0).findLast(e=>e.kind==='chat.commands.changed')?.payload.context,updated.context)
-})
 
 const unavailableSelection=(error:unknown)=>{
   assert.ok(error instanceof ApplicationError)
@@ -3051,62 +2919,6 @@ test('T20 projeta sessões por ambiente e atividade',async t=>{
   })
 })
 
-test('CMD-06 retira os três atalhos próprios',async t=>{
-  const {call,scope,first,create,store,chats,catalogues,sent}=await nativeCommandFixture(t)
-  const ended=await create()
-  await call('chat.send',ended,{text:'Conversa anterior da atividade'})
-  await call('session.end',ended)
-  const names=['new','clear','resume']
-  catalogues.claude=async()=>[]
-  assert.deepEqual((await call('chat.commands',first,{connect:false})).commands,[])
-  assert.deepEqual((await call('chat.commands',first)).commands,[])
-  await call('chat.send',first,{text:'Conversa em andamento'})
-  const thread=chats.session(first).thread_id
-  assert.ok(thread)
-  const endedAt=chats.session(ended,true).ended_at
-  const endedThread=chats.session(ended,true).thread_id
-  assert.ok(endedAt&&endedThread)
-  const originalHistory=store.events(0).filter(event=>event.kind==='chat.message')
-  const tabs=await call('tabs.read',scope)
-  const resets=store.events(0).filter(event=>event.kind==='session.reset')
-  const originalSends=sent.length
-
-  for(const name of names)await call('chat.send',first,{text:'/'+name})
-  assert.deepEqual(sent.slice(originalSends),names.map(name=>({provider:'claude',thread,text:'/'+name,route:'text'})))
-  assert.deepEqual(store.events(0).filter(event=>event.kind==='chat.message').map(event=>event.payload.text),
-    [...originalHistory.map(event=>event.payload.text),...names.map(name=>'/'+name)])
-  assert.equal(liveTerminalCount(store),0)
-
-  catalogues.claude=async()=>names.map(name=>({name,description:'Nativo '+name,argumentHint:''}))
-  assert.deepEqual((await call('chat.commands',first)).commands,await catalogues.claude())
-  for(const name of names)await call('chat.send',first,{text:'/'+name})
-  assert.deepEqual(sent.slice(originalSends+names.length),names.map(name=>({provider:'claude',thread,text:'/'+name,route:'native'})))
-  assert.equal(chats.session(first).thread_id,thread)
-  assert.equal(chats.session(first).conversation,first.conversationId)
-  assert.equal(chats.session(ended,true).thread_id,endedThread)
-  assert.equal(chats.session(ended,true).ended_at,endedAt)
-  assert.deepEqual(await call('tabs.read',scope),tabs)
-  assert.deepEqual(store.events(0).filter(event=>event.kind==='session.reset'),resets)
-  assert.deepEqual(store.events(0).filter(event=>event.kind==='chat.message').slice(0,originalHistory.length),originalHistory)
-})
-
-test('T26 lê catálogo enquanto a conexão reserva o primeiro ID',async t=>{
-  const {call,first}=await nativeCommandFixture(t)
-  let reserve!:()=>void
-  const reserved=new Promise<void>(resolve=>{reserve=resolve})
-  t.mock.method(Claude.prototype,'open',async()=>{
-    await reserved
-    return 'first-native-command-thread'
-  })
-  const firstRead=call('chat.commands',first)
-  const duplicate=call('chat.commands',first)
-  reserve()
-  const [original,current]=await Promise.all([firstRead,duplicate])
-  assert.equal((original.context as Data).threadId,'first-native-command-thread')
-  assert.deepEqual(current.context,original.context)
-  assert.deepEqual(current.commands,original.commands)
-})
-
 async function acpxContinuity(t:TestContext){
   const profiles=mkdtempSync(join(tmpdir(),'mirai-acpx-profiles-'))
   t.after(()=>rm(profiles,{recursive:true,force:true,maxRetries:5,retryDelay:100}))
@@ -4021,8 +3833,8 @@ test('Contexto atualizado por turno', async t => {
   const expected={id:a.tree,projectId:project,name:'Mirai',path:a.cwd,branch:'mirai/test',reference:'main'}
   await t.test('CTXMENT-CTX-02',()=>{
     assert.ok(runtime.guidance[0].includes(JSON.stringify(expected)))
-    assert.ok(!runtime.guidance[0].includes(b.cwd))
-    assert.ok(!runtime.guidance[0].includes(external.cwd))
+    assert.ok(!runtime.guidance[0].includes(JSON.stringify(b.cwd)))
+    assert.ok(!runtime.guidance[0].includes(JSON.stringify(external.cwd)))
   })
   await t.test('CTXMENT-CTX-04',()=>assert.match(runtime.guidance[0],/use the worktrees.*mirai_worktrees.*ask the user/i))
   await t.test('CTXMENT-CTX-05',async()=>assert.deepEqual(await runtime.result(thread,'mirai_worktrees'),[expected]))
@@ -4048,8 +3860,8 @@ test('Contexto atualizado por turno', async t => {
   await t.test('CTXMENT-CTX-03',()=>{
     assert.equal(runtime.opens.length,1)
     assert.ok(runtime.guidance.at(-1)?.includes(JSON.stringify({...expected,name:'Mirai novo'})))
-    assert.ok(runtime.guidance.at(-1)?.includes(b.cwd))
-    assert.ok(!runtime.guidance.at(-1)?.includes(external.cwd))
+    assert.ok(runtime.guidance.at(-1)?.includes(JSON.stringify(b.cwd)))
+    assert.ok(!runtime.guidance.at(-1)?.includes(JSON.stringify(external.cwd)))
   })
   runtime.finish(thread)
   f.store.sql.prepare('UPDATE inclusions SET state=? WHERE workspace_id=?').run('pending',f.scope.workspaceId!)

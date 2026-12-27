@@ -1,3 +1,4 @@
+import { validateCommand } from './commandRoute'
 import { appError } from "@mirai/contracts"
 import { createHash, randomUUID } from 'node:crypto'
 import type { AccessMode, Command, Data, ProviderName, SessionMessageSender, Target } from '@mirai/contracts'
@@ -69,13 +70,14 @@ export function remove(store: Store, request: Command): Data {
 }
 
 /** Replaces the text of a waiting message; one with images may be left without text. */
-export function edit(store: Store, request: Command): Data {
+export function edit(store: Store, request: Command, provider:ProviderName|undefined): Data {
   return store.once(request, () => {
     const text = typeof request.payload.text === 'string' ? request.payload.text : ''
     const item = queued(store, request.target).find(i => i.id === String(request.payload.id))
     if (!item) throw appError('thisMessageWasAlreadySent')
     if (item.sender) throw appError('sessionMessagesCannotBeEdited')
     if (!text.trim() && !item.attachments.length) throw appError('theMessageCannotBeEmpty')
+    validateCommand(provider,text)
     store.sql.prepare('UPDATE chat_queue SET text=? WHERE id=?').run(text, item.id)
     publish(store, request)
     return { edited: true }

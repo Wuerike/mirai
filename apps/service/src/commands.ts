@@ -208,7 +208,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)
     case 'chat.configure': return chatsFor(store).configure(request)
-    case 'chat.commands': return chatsFor(store).commands(request)
+    case 'chat.commands': return chatsFor(store).composer.commands(request)
+    case 'chat.agentMcp': return chatsFor(store).composer.agentMcp(request)
     case 'chat.codexComposer': return chatsFor(store).codexComposer(request)
     case 'session.setAccessMode': return chatsFor(store).setAccessMode(request)
     case 'chat.queue.remove':

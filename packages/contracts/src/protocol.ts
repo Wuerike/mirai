@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 33
+export const SERVICE_API_REVISION = 34
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -30,7 +30,7 @@ export interface SessionCommandContext extends Data {
 export interface SessionCommandCatalog extends Data {
   status:'loading'|'ready'|'empty'
   context:SessionCommandContext
-  commands:{name:string;description:string;argumentHint:string}[]
+  commands:{name:string;description:string;argumentHint:string;skill?:{path?:string}}[]
 }
 
 export interface Command {
@@ -179,6 +179,8 @@ export * from './git.ts'
 export * from './tabLayout.ts'
 export * from './resourceMentions.ts'
 export * from './codexComposer.ts'
+export * from './composerCommands.ts'
+export * from './mcp.ts'
 
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',antigravity:'Google Antigravity',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames

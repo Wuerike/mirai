@@ -36,7 +36,7 @@ if (import.meta.main) {
   const assets=[`// acpx-runtime ${createHash('sha256').update(await readFile(runtime)).digest('hex')}`]
   for(const agent of ['codex','claude']){
     const outfile=`dist/service/${agent}-acp.mjs`
-    await build({entryPoints:[`scripts/${agent}-acp-entry.mjs`],outfile,bundle:true,format:'esm',platform:'node',target:'node24'})
+    await build({entryPoints:[`scripts/${agent}-acp-entry.mjs`],alias:nodeBuildOptions.alias,outfile,bundle:true,format:'esm',platform:'node',target:'node24'})
     assets.push(`// ${agent}-acp ${createHash('sha256').update(await readFile(outfile)).digest('hex')}`)
   }
   const { 'service/main':service, ...desktopEntries }=nodeBuildOptions.entryPoints

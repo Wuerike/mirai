@@ -11,7 +11,7 @@ import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
 import { accessUnchanged, currentAccess, isNativeCommandName, providerCommandName, providerMessageText, ProviderRejected,
-  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
+  type NativeCommands, type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
 
 export function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -240,6 +240,11 @@ export class Claude implements ChatProvider {
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
   send(thread:string,prompt:Content,options?:{priority?:'now';composed?:boolean}){
     return this.sendTurn(thread,prompt,options)
+  }
+  readonly nativeCommands: NativeCommands = {
+    list: () => this.commands(),
+    supportsImages: true,
+    execute: (thread,content) => this.sendTurn(thread,content,{command:true}),
   }
   async runCommand(thread:string,prompt:Content){
     const name=providerCommandName(providerMessageText(prompt).trimStart())

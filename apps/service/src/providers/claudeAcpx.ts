@@ -84,14 +84,20 @@ export class ClaudeAcpx extends AcpxConversation {
       return claudeHandoffReceipt(this.cwd,thread,marker,undefined,await claudeTranscriptLocation(program))
   }
 
-  override async commands(){return (await super.commands()).filter(command=>command.name!=='clear')}
+  override async commands(includeSkills=false){
+    // Older Claude clients may lack getContextUsage. Keep the native catalog usable.
+    const skills=includeSkills?await this.metadata.skillFiles(this.thread).catch(()=>undefined):undefined
+    const commands=(await super.commands()).filter(command=>command.name!=='clear')
+    return skills ? commands.map(command=>({...command,skill:skills.get(command.name)})) : commands
+  }
 
   override async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
     // Claude Code rotates its session UUID on /clear.
     if(providerCommandName(providerMessageText(content).trimStart())==='clear')throw appError('agentNativeCommandUnavailable')
     return super.send(thread,content,options)
   }
-  async refreshCommands(){await this.metadata.refreshCommands(this.thread)}
+  mcpServers(){return this.metadata.mcpServers(this.thread)}
+  override async refreshCommands(){await this.metadata.refreshCommands(this.thread)}
 
   override async setAccess(mode:AccessMode,mediated:boolean,note:string){
     await this.setNativeMode(mode==='full-access'?'bypassPermissions':'default')

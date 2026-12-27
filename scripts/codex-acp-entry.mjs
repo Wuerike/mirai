@@ -12,9 +12,10 @@ processControl.spawn=(file,args,options)=>{
   const official=file===process.env.CODEX_PATH&&['app-server','--version','login'].includes(args?.[0])
   const child=official&&command?spawn(command,[...prefix,...args],options):spawn(file,args,options)
   if(!official||args[0]!=='app-server'||!child.stdin)return child
-  composer.attach(child)
+  const observeRequest=composer.attach(child)
   const stdin=child.stdin
   const input=mapAcpLines(message=>{
+    observeRequest?.(message)
     const params=message?.params
     if(!params)return message
     if(message.method==='thread/start'||message.method==='thread/resume'){

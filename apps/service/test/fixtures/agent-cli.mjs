@@ -156,6 +156,10 @@ async function handle({method,params,id,result,error}){
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true},
       ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})
+  if(name==='codex'&&process.env.MIRAI_FIXTURE_ACCOUNT==='signed-out'&&method==='account/read')
+    return reply(id,{account:null,requiresOpenaiAuth:true})
+  if(name==='codex'&&process.env.MIRAI_FIXTURE_ACCOUNT==='catalog-401'&&method==='model/list')
+    return send({id,error:{code:401,message:'secret'}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(installed&&name==='codex'){
     if(method==='config/read')reply(id,composerFixture?composerConfig():{config:{},layers:[],origins:{}})
@@ -202,6 +206,12 @@ async function handle({method,params,id,result,error}){
   if(method==='model/list'&&behavior==='catalog-incomplete')reply(id,{})
   if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
     reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
+  if(name==='codex'&&installed&&process.env.MIRAI_FIXTURE_MISSING_THREAD&&params?.threadId){
+    const mode=process.env.MIRAI_FIXTURE_MISSING_THREAD
+    const message=method==='thread/resume'?'no rollout found for thread id '+params.threadId:
+      method==='thread/read'?mode==='missing'?'thread not loaded: '+params.threadId:mode:undefined
+    if(message)return send({id,error:{code:message==='Unauthorized'?401:-32600,message}})
+  }
   if(method==='thread/start'||method==='thread/resume'){
     if(composerFixture&&params.ephemeral===true){
       assert.equal(method,'thread/start')

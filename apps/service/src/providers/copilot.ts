@@ -9,7 +9,7 @@ import type { AcpLaunch } from './acp'
 import { AcpxConversation, type AcpxLaunch } from './acpx'
 import { acpxProgram } from './acpxProgram'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import { currentAccess,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
+import { currentAccess,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
 import {LineRpc} from './rpc'
 
 const copilotSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -123,6 +123,7 @@ function copilotArguments(tools:Parameters<AcpLaunch>[1],options:{accessMode:str
 }
 
 export class CopilotAcpx extends AcpxConversation {
+  protected override readonly supportsCommandImages=false
   readonly reopenOnAccessChange=true
 
   constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,source=copilotProgram){
@@ -143,9 +144,11 @@ export class CopilotAcpx extends AcpxConversation {
     return super.open(thread,tools,mediated?[instructions,guidance].filter(Boolean).join('\n'):instructions,options)
   }
 
-  override async runCommand(thread:string,content:Content){
-    if(content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
-    return super.runCommand(thread,content)
+  override async commands(includeSkills=false){
+    const commands=await super.commands()
+    // Copilot identifies skills by their argument hint and omits the file path.
+    return includeSkills ? commands.map(command=>command.argumentHint==='instructions for the skill'
+      ? {...command,skill:{}} : command) : commands
   }
 
   async history(thread:string){

@@ -1,15 +1,16 @@
-import { sessionFile, readyTrees, draftsInstructions, activityTurnInstructions } from './files'
+import { deliverPrepared, messageText, prepareMessage, type PreparedMessage } from './commandRoute'
+import { sessionFile, readyTrees, activityTurnInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,prepareHandoff,type ContextMessage} from './handoff'
 import {providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { accessModes, command, decodeSkillMentions, sessionAccessMode, sessionKey, sessionNameOptions, type TitleOffer, type AccessMode, type Command, type Data,
-  type EffortLevel, type SessionCommandCatalog, type SessionCommandContext, type Target } from '@mirai/contracts'
-import { accessUnchanged, providerCommandName, providerMessageText, ProviderRejected,
+import { accessModes, command, sessionAccessMode, sessionKey, sessionNameOptions, type TitleOffer, type AccessMode, type Command, type Data,
+  type EffortLevel, type Target } from '@mirai/contracts'
+import { accessUnchanged, providerMessageText, ProviderRejected,
   type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
-import { codexComposerActions, codexComposerReads } from '../providers/codexComposer'
+import { SessionComposer } from './composer'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
 import { Requests, type Ask } from './requests'
@@ -21,9 +22,10 @@ import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal, listTerminals, sessionHistory } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles, expirePendingTitleOffer, publishTitleOffer } from './titles'
-import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
+import { SessionConnections, modeInstructions } from './connections'
 import type { Store } from '../storage/database'
 
+import { hasConversationUse } from './sessionStatus'
 import { advanceNativeCursor } from './nativeConversations'
 import { allowHistory, initRestore, previousMessages } from './restore'
 
@@ -51,26 +53,15 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
-const catalogVersion = 9
-const modeInstructions: Record<AccessMode,string> = {
-  'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
-  'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
-}
-
-interface Staging { receive:(event:ProviderEvent)=>void; promoted:boolean; connection?:Promise<ChatProvider> }
-
 export class Chats {
   readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
   private sending=0
   private update?:{started:boolean;drains:Map<string,Target>}
-  private closed = false
   private preparing=new Set<string>()
-  private connections = new Map<string, Promise<ChatProvider>>()
-  private commandConnections = new WeakMap<ChatProvider,string>()
-  private closing = new Map<string,Promise<void>>()
+  private readonly connections: SessionConnections
+  readonly composer: SessionComposer
   private messageApprovals = new Map<string, AbortController>()
-  private staging = new Set<Promise<ChatProvider>>()
   private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
@@ -79,6 +70,13 @@ export class Chats {
   private titleCandidates = new Map<string, TitleOffer>()
   private cancelledNaming = new Set<string>()
   constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
+    this.connections = new SessionConnections(this, {
+      preparing: id => this.preparing.has(id),
+      access: target => this.liveAccess(target),
+      receive: (session,app,event) => this.onEvent(session,app,event),
+      interrupt: id => this.endTurns(id,'interrupted'),
+    })
+    this.composer = new SessionComposer(this, providers)
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, thread_id TEXT,
@@ -168,7 +166,7 @@ export class Chats {
   cancelUpdate(){
     const held=this.update
     this.update=undefined
-    if(!held || this.closed)return
+    if(!held || this.connections.closed)return
     for(const target of held.drains.values())void this.drain(target).catch(()=>{})
   }
 
@@ -273,7 +271,7 @@ export class Chats {
   }
   private async settleHandoffAccess(target:Target){
     const session=this.session(target)
-    if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
+    if (!(await this.connectedProvider(session.id))?.running) await this.applyPendingMode(session)
     return session
   }
 
@@ -319,112 +317,12 @@ export class Chats {
     return factory
   }
 
-  async stageDestination(session:ChatSession, receive:Staging['receive']){
-    const startsThread = !session.thread_id
-    const stage:Staging={receive,promoted:false}
-    const app=await this.connect(session,{strictResume:true},false,stage)
-    const connection=stage.connection!
-    return {
-      app,
-      promote:()=>{
-        const source=this.connections.get(session.id)
-        stage.promoted=true
-        this.staging.delete(connection)
-        this.connections.set(session.id,connection)
-        void source?.then(agent=>agent.close()).catch(()=>{})
-        if(startsThread&&session.provider==='codex'&&session.thread_id)
-          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
-            .run(session.conversation,session.provider,session.thread_id,catalogVersion)
-      },
-      discard:()=>{
-        if(this.staging.delete(connection))app.close()
-      },
-    }
+  stageDestination(session:ChatSession, receive:(event:ProviderEvent)=>void) {
+    return this.connections.stageDestination(session,receive)
   }
 
-  /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
-  async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging): Promise<ChatProvider> {
-    await this.closing.get(session.id)
-    this.session(this.target(session))
-    if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
-    if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
-    const factory=await this.requireInstalled(session)
-    const latest = this.session(this.target(session))
-    if (persist && this.preparing.has(session.id)) throw appError('agentSwitchInProgress')
-    if (persist && latest.provider !== session.provider) {
-      return this.connect(latest,options)
-    }
-    if (persist) Object.assign(session,latest)
-    const current = this.connections.get(session.id)
-    if (current&&!stage) return current
-    const fileInstructions = draftsInstructions(this, session)
-    const target = this.target(session)
-    const active=()=>stage?stage.promoted:
-      (persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider)
-    let opened = false
-    const receive = (event:ProviderEvent) => {
-      if (this.closed) return
-      if(stage&&!stage.promoted){
-        if(!this.staging.has(connection))return
-        if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
-        else stage.receive(event)
-        return
-      }
-      if (this.connections.get(session.id) !== connection) return
-      if(!active()){
-        if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
-        return
-      }
-      if (event.kind === 'disconnected') {
-        this.connections.delete(session.id)
-        this.requests.expire({ sessionId: session.id })
-        this.endTurns(session.id, 'interrupted')
-        pause(this.store, command('queue.pause', target))
-        this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text,...(event.issue && {issue:event.issue}) })
-        if (opened) {
-          this.store.append(command('provider.reconnect',target),'provider.reconnecting',{})
-          void this.reconnect(target).catch(()=>{})
-        }
-      } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
-    }
-    const provider=session.provider ?? 'claude'
-    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,
-      current:()=>this.liveAccess(target),
-      ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.authorize({...this.target(session),...(turnId ? {turnId} : {})},ask)})
-    this.commandConnections.set(app,randomUUID())
-    const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
-    const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
-    const priorThread = session.thread_id
-    const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
-      WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
-    const namingInstructions = session.title_is_default === 1 && session.title_suggestion === null ? sessionNamingInstructions : ''
-    const connection = app.open(priorThread??undefined, sessionTools(!!hasPrevious),
-      `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions} ${namingInstructions}`.trim(),
-      { model:session.model==='default'?undefined:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
-        strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
-          .get(session.conversation,provider),
-      }:{}, ...options })
-      .then(async thread => {
-        if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
-        if (options.strictResume && priorThread && thread!==priorThread)
-          throw appError('nativeConversationUnverified')
-        opened = true
-        session.thread_id = thread
-        if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
-        if (persist && provider === 'codex' && !priorThread)
-          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
-            .run(session.conversation, provider, thread, catalogVersion)
-        return app
-      }).catch(async error => {
-        this.staging.delete(connection)
-        if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
-        await app.close()
-        if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
-        throw error
-      })
-    if(stage){stage.connection=connection;this.staging.add(connection)}
-    else this.connections.set(session.id, connection)
-    return connection
+  connect(session:ChatSession, options:OpenOptions={}, persist=true) {
+    return this.connections.connect(session,options,persist)
   }
 
   async reconnect(target:Target) {
@@ -462,9 +360,9 @@ export class Chats {
     const turnId = event.turnId ?? (parent ? this.launchTurn(session.id, parent) : undefined)
     const target = { ...this.target(session), ...(turnId ? { turnId } : {}) }
     const req = command('provider.event', target)
-    if(event.kind==='commandsChanged')this.store.append(req,'chat.commands.changed',{context:this.commandContext(session,app)})
+    if(event.kind==='commandsChanged')this.store.append(req,'chat.commands.changed',{context:this.composer.context(session,app)})
     if(event.kind==='codexComposerChanged')this.store.append(req,'chat.codexComposer.changed',{
-      context:this.commandContext(session,app),panel:event.panel,login:event.login,
+      context:this.composer.context(session,app),panel:event.panel,login:event.login,
     })
     if (event.kind === 'item') {
       this.recordItem(session, req, event.item, event.output)
@@ -544,7 +442,7 @@ export class Chats {
     const turnId = event.turnId
     if (session.title_is_default !== 1 || session.title_suggestion !== null || archived(this.store,session.workspace))
       throw appError('theTitleSuggestionIsAlreadyClosed')
-    if (!turnId || this.cancelledNaming.has(session.id) || event.threadId !== session.thread_id || !this.connections.has(session.id) ||
+    if (!turnId || this.cancelledNaming.has(session.id) || event.threadId !== session.thread_id || !this.connectedProvider(session.id) ||
       !this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.started' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.conversationId')=? AND json_extract(target,'$.turnId')=?
         AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
@@ -563,19 +461,6 @@ export class Chats {
   send(request: Command): Promise<Data> {
     if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(appError('activityArchived'))
     return this.serial(request.target, () => this.sendNow(request))
-  }
-
-  private commandContext(session:ChatSession,app?:ChatProvider):SessionCommandContext {
-    return {provider:session.provider??'claude',threadId:session.thread_id,
-      connectionId:app?this.commandConnections.get(app)??null:null}
-  }
-
-  private async commandRoute(app:ChatProvider,text:string) {
-    const name=providerCommandName(text.trimStart())
-    if(!name)return 'text'
-    const commands = app.runCommand ? await app.commands().catch(() => []) : []
-    if(commands.some(command=>command.name===name))return 'native'
-    return 'text'
   }
 
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
@@ -597,8 +482,7 @@ export class Chats {
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     if (!waiting) app = await this.applyPendingMode(session) ?? app
-    if(app.validateCodexPrompt)await app.validateCodexPrompt(text)
-    const route=await this.commandRoute(app,text)
+    const prepared=await prepareMessage(session.provider,app,text,images.length)
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
@@ -616,9 +500,9 @@ export class Chats {
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     const thread=session.thread_id??this.session(request.target).thread_id!
-    const content:Content={text:session.provider==='codex'?text:decodeSkillMentions(text).text,
+    const content:Content={text:prepared.text,
       images:images.map(({mediaType,data})=>({mediaType,data})),turnInstructions:activityTurnInstructions(this,this.session(request.target),text)}
-    const delivery=route==='native'?app.runCommand!(thread,content):app.send(thread,content,{composed})
+    const delivery=deliverPrepared(app,thread,prepared,content,{composed})
     this.trackSend(delivery.then(() => {
       advanceNativeCursor(this.store,session,sequence)
     }, error => {this.store.append(request, 'chat.failed', eventErrorFields(error))}))
@@ -680,9 +564,9 @@ export class Chats {
       ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
   }
 
-  private deliver(session: ChatSession, app: ChatProvider, item: Queued, sequence: number, steer = false) {
+  private deliver(session: ChatSession, app: ChatProvider, item: Queued, sequence: number, prepared:PreparedMessage, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    const content: Content = { text: session.provider==='codex'?item.text:decodeSkillMentions(item.text).text, images: loadImages(this.store, item.attachments),
+    const content: Content = { text: prepared.text, images: loadImages(this.store, item.attachments),
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
     this.trackSend(Promise.resolve().then(async()=>{
@@ -690,12 +574,7 @@ export class Chats {
         item.sender&&'This turn is an incoming message from another Mirai session. If it asks for a response or the result of work, reply using mirai_send_message to the sender identified in miraiSessionMessage, without asking for another human request. A regular chat answer here does not deliver the reply. Respect any approval required by the service. If this message is a result of work you requested for the user, report that result to the user in the chat. Do not reply to a mere acknowledgment or create message loops.'
       ].filter(Boolean).join('\n\n')
       if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content),content.turnInstructions)
-      const route=item.sender?'text':await this.commandRoute(app,content.text)
-      if(route==='native'){
-        if(steer)throw appError('turnInProgress')
-        return app.runCommand!(thread,content)
-      }
-      return app.send(thread,content,{composed:item.composed,...steer&&{priority:'now'}})
+      return deliverPrepared(app,thread,prepared,content,{composed:item.composed,...steer&&{priority:'now'}})
     })
       .then(turnId => {
         advanceNativeCursor(this.store, session, sequence)
@@ -760,7 +639,7 @@ export class Chats {
     }).finally(()=>{
       if (this.messageApprovals.get(entry.id)!==controller) return
       this.messageApprovals.delete(entry.id)
-      if (!this.closed) void this.drain(recipient).catch(()=>{})
+      if (!this.connections.closed) void this.drain(recipient).catch(()=>{})
     }).catch(()=>{})
   }
 
@@ -794,29 +673,43 @@ export class Chats {
         }
         this.cancelMessageApproval(waiting.id)
         if (app && route?.approved !== false) app = await this.applyPendingMode(session) ?? app
+        // Editing and removing remain available while the agent resolves a command.
+        const stillFirst=()=>{
+          const first=queued(this.store,target)[0]
+          return first?.id===waiting.id && first.text===waiting.text
+        }
+        let prepared:PreparedMessage={text:waiting.sender?messageText(session.provider,waiting.text):waiting.text,kind:'text'}
+        if(app&&!waiting.sender){
+          try { prepared=await prepareMessage(session.provider,app,waiting.text,waiting.attachments.length) }
+          catch(error){
+            if(!stillFirst())continue
+            pause(this.store,command('queue.pause',target))
+            throw error
+          }
+        }
         const delivery = this.store.transaction(() => {
-          if (queued(this.store, target)[0]?.id !== waiting.id) return undefined
+          if (!stillFirst()) return undefined
           const item = next(this.store, command('queue.next', target))
           if (!item) return undefined
           if (app && item.route?.approved !== false && valid(item)) return { item, sequence: this.recordQueued(session, item).sequence }
           this.recordMessageDelivery(command('session.message', target, {}, item.operation), item.route?.approved===false ? 'denied' : 'unavailable')
           return undefined
         })
-        if (delivery && app) { this.deliver(session, app, delivery.item, delivery.sequence); return }
+        if (delivery && app) { this.deliver(session, app, delivery.item, delivery.sequence,prepared); return }
       }
     })
   }
 
   /** `chat.queue.remove`, `chat.queue.edit`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
   queue(request: Command): Promise<Data> | Data {
-    this.session(request.target)
+    const current=this.session(request.target)
     if (request.action === 'chat.queue.remove') {
       const result=remove(this.store,request)
       this.cancelMessageApproval(String(request.payload.id))
       void this.drain(request.target).catch(()=>{})
       return result
     }
-    if (request.action === 'chat.queue.edit') return edit(this.store, request)
+    if (request.action === 'chat.queue.edit') return edit(this.store,request,current.provider)
     if (request.action === 'chat.queue.resume') {
       const result = resume(this.store, request)
       void this.drain(request.target).catch(() => {})
@@ -830,25 +723,25 @@ export class Chats {
       const candidate=queued(this.store,request.target).find(item=>item.id===request.payload.id)
       if (!app.running && candidate && !candidate.sender)
         app = await this.applyPendingMode(session) ?? app
-      if(candidate&&!candidate.sender){
-        const route=await this.commandRoute(app,candidate.text)
-        if(route==='native'&&app.running)throw appError('turnInProgress')
-      }
+      if(!candidate)throw appError('thisMessageIsNoLongerQueued')
+      if(candidate.sender)throw appError('sessionMessagesFollowQueueOrder')
+      const prepared=await prepareMessage(session.provider,app,candidate.text,candidate.attachments.length)
+      if(prepared.kind==='native'&&app.running)throw appError('turnInProgress')
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
         steer = app.running
         if(steer&&app.supportsSteering===false)throw appError('immediateSendUnavailableWhileRunning',providerNames[session.provider??'claude'])
         item = next(this.store, request, String(request.payload.id))
-        if (!item) throw appError('thisMessageIsNoLongerQueued')
+        if (!item||item.text!==candidate.text) throw appError('thisMessageIsNoLongerQueued')
         sequence = this.recordQueued(session, item, steer).sequence
         return { sent: true }
       })
-      if (item) this.deliver(session, app, item, sequence, steer)
+      if (item) this.deliver(session, app, item, sequence, prepared, steer)
       return result
     })
   }
 
-  connectedProvider(sessionId:string){return this.connections.get(sessionId)}
+  connectedProvider(sessionId:string){return this.connections.connectedProvider(sessionId)}
 
   models(request:Command){return sessionCatalog(this,request)}
 
@@ -861,23 +754,22 @@ export class Chats {
       const provider=session.provider??'claude'
       const choice=configuration(request.payload)
       const switching=provider!==choice.provider
-      if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
-        AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
+      if(switching&&hasConversationUse(this.store,session))throw appError('useAHandoffAfterTheFirstSend')
       const model=await validateConfiguration(this,session,choice,request.payload.catalogRevision)
       this.session(request.target)
-      const connection=this.connections.get(session.id)
+      const connection=this.connectedProvider(session.id)
       const app=await connection
       if(request.payload.useAgentDefault===true&&choice.effort===undefined&&(switching||!app)){
         await validateDelegation(this,session,choice)
         this.session(request.target)
       }
-      const resetToDefault=choice.model==='default'&&session.model&&session.model!=='default'&&!this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started') LIMIT 1").get(session.conversation)
+      const resetToDefault=choice.model==='default'&&session.model&&session.model!=='default'&&!hasConversationUse(this.store,session)
       if(switching||resetToDefault){
         await this.disconnectSession(session.id)
       }else if(app){
-        while(app.running&&!this.closed&&this.connections.get(session.id)===connection)await delay(25)
+        while(app.running&&!this.connections.closed&&this.connectedProvider(session.id)===connection)await delay(25)
         this.session(request.target)
-        if(this.closed||this.connections.get(session.id)!==connection)throw appError('agentDisconnected',providerNames[provider])
+        if(this.connections.closed||this.connectedProvider(session.id)!==connection)throw appError('agentDisconnected',providerNames[provider])
         try{
           if(choice.model!==(session.model??'default'))await app.setModel(choice.model)
           if(choice.effort||session.effort){
@@ -903,46 +795,8 @@ export class Chats {
     })
   }
 
-  async commands(request: Command):Promise<SessionCommandCatalog> {
-    const session=this.session(request.target)
-    const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
-    if(!app)return {commands:[],status:'loading',context:this.commandContext(session)}
-    const connection=this.connections.get(session.id)
-    const thread=this.session(request.target).thread_id
-    if(request.payload.refresh===true)await app.refreshCommands?.()
-    const native=app.runCommand?await app.commands():[]
-    const bound=connection&&await connection===app
-    const current=this.session(request.target)
-    if(!bound||this.connections.get(session.id)!==connection||
-      current.provider!==session.provider||current.thread_id!==thread||current.accessMode!==session.accessMode||
-      (session.thread_id!==null&&session.thread_id!==thread))
-      throw appError('agentNativeCommandContextChanged')
-    const offered=[...new Map(native.map(({name,description,argumentHint})=>[name,{name,description,argumentHint}])).values()]
-    return {commands:offered,status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
-  }
-
-  async codexComposer(request: Command):Promise<Data> {
-    const {action,connectionId}=request.payload
-    if(typeof action!=='string'||!codexComposerActions.has(action))throw appError('codexComposerUnavailable')
-    const read=codexComposerReads.has(action)
-    const execute=async()=>{
-      const session=this.session(request.target)
-      if(session.provider!=='codex')throw appError('codexComposerUnavailable')
-      const app=await this.connect(session)
-      const connection=this.connections.get(session.id)
-      const current=this.session(request.target)
-      const context=this.commandContext(current,app)
-      const valid=()=>{
-        const latest=this.session(request.target)
-        return this.connections.get(session.id)===connection&&latest.provider==='codex'&&latest.accessMode===current.accessMode&&latest.thread_id===context.threadId
-      }
-      if(!app.codexComposer||!context.threadId||!connection||await connection!==app||!valid()||!read&&connectionId!==context.connectionId)
-        throw appError('agentNativeCommandContextChanged')
-      const result=await app.codexComposer(action,request.payload)
-      if(!valid())throw appError('agentNativeCommandContextChanged')
-      return {...result,context}
-    }
-    return read?execute():this.serial(request.target,execute)
+  codexComposer(request: Command) {
+    return this.composer.codex(request, run => this.serial(request.target, run))
   }
 
   setAccessMode(request: Command) {
@@ -951,7 +805,7 @@ export class Chats {
       const accessMode = accessModes.find(mode => mode === request.payload.accessMode)
       if (!accessMode) throw appError('invalidAccessMode')
       if (archived(this.store,session.workspace)) throw appError('activityArchived')
-      const running = (await this.connections.get(session.id))?.running
+      const running = (await this.connectedProvider(session.id))?.running
       let changed = false
       const result = this.store.once(request, () => {
         if (running) {
@@ -1013,7 +867,7 @@ export class Chats {
   async refreshAccess(session: ChatSession) {
     this.accessRevisions.set(session.id,(this.accessRevisions.get(session.id) ?? 0)+1)
     this.requests.expire({sessionId:session.id},p=>p.kind==='approval')
-    const app=await this.connections.get(session.id)?.catch(()=>undefined)
+    const app=await this.connectedProvider(session.id)?.catch(()=>undefined)
     if(!app)return
     if (app.reopenOnAccessChange) {
       await this.disconnectSession(session.id)
@@ -1037,27 +891,14 @@ export class Chats {
     let fresh = false
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
     if(fresh){this.titleCandidates.delete(session.id);this.cancelledNaming.add(session.id)}
-    const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
+    const app = fresh ? await this.connectedProvider(session.id)?.catch(() => undefined) : undefined
     if (fresh) { this.requests.expire({ sessionId: session.id }); this.endTasks(session.id) }
     if (app?.running) await app.interrupt()
     return result
   }
 
-  private trackAgentExit(id:string,closing:Promise<void>) {
-    const clear=()=>{if (this.closing.get(id)===closing) this.closing.delete(id)}
-    this.closing.set(id,closing)
-    void closing.then(clear,clear)
-    return closing
-  }
-
-  /** Closes the chat transport and reports when its process has exited. */
   disconnectSession(id:string) {
-    const connection=this.connections.get(id)
-    this.connections.delete(id)
-    this.requests.expire({ sessionId: id })
-    this.endTurns(id,'interrupted')
-    if (!connection) return this.closing.get(id)
-    return this.trackAgentExit(id,connection.then(app=>app.close(),()=>{}))
+    return this.connections.disconnectSession(id)
   }
 
   disconnectWorkspace(workspace: string) {
@@ -1067,9 +908,8 @@ export class Chats {
   }
 
   close() {
-    this.closed = true
+    this.connections.close()
     for (const id of this.messageApprovals.keys()) this.cancelMessageApproval(id)
-    for (const connection of [...this.connections.values(), ...this.staging]) void connection.then(app => app.close(), () => {})
     return closeSessionCatalog(this)
   }
 }

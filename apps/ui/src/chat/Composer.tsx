@@ -2,21 +2,21 @@ import { MenuButton, MenuOption } from '../ui'
 import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, appError, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention, resourceMention } from '@mirai/contracts'
+import { accessModes, appError, composerCommand, type PanelRequest, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention, resourceMention } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { useProviderModelPicker } from './ProviderModelPicker'
 import { type Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
-import { removedComposerCommand, useComposerMenus } from './ComposerMenus'
+import { useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 import { expand, mentionParts, shorten, pruneResourceMentions, type Mentions } from './mentions'
 import { composerFieldId, composerFills, composerKey, fillComposer, readComposerDraft, writeComposerDraft } from './composerTarget'
 import { composerImages, finishComposerImages, setComposerImages, takeComposerImages, useComposerImages } from './composerImages'
-import { CodexPanels } from './CodexPanels'
-import { codexPanelCommand, startsWithCodexPanel, useCodexSkills } from './useCodexComposer'
+import { ComposerPanels } from './panels/ComposerPanels'
+import { useCodexSkills } from './useCodexComposer'
 import { decodeSkillMentions, encodeSkills, moveSkillMentions, moveTextRanges, skillMentionsFor, skillParts } from './skillDraft'
 import { atHistoryBoundary, bulletAtCaret, bulletMarkers, indentLines, listBreak, moveSelection, syncComposerScroll, type TextEdit, type TextRange } from './composerEditing'
 import { promptHistory } from './composerHistory'
@@ -65,16 +65,16 @@ export function ComposerAccess({ current, disabled, onChange, onOpen }: {
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
 export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }) {
-  const {picker,status,configurationJob,transferBlocked,initialIssue}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
+  const {picker,status,openModels,configurationJob,transferBlocked,initialIssue}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
   const canSend = canExecute && !failed && !transferBlocked && !initialIssue
   const conversation = composerKey(session.target)
   const fieldId = composerFieldId(session.key)
   const codex = session.provider==='codex'
   const skillCatalog = useCodexSkills(session,codex&&canSend)
-  const [panel,setPanel] = useState<{key:string;open:NonNullable<ReturnType<typeof codexPanelCommand>>}>()
+  const [panel,setPanel] = useState<{key:string;open:PanelRequest}>()
   const panelKey = JSON.stringify([conversation,session.provider,session.accessMode])
-  const openPanel = codex && canExecute && !transferBlocked && panel?.key===panelKey ? panel.open : undefined
+  const openPanel = canExecute && !transferBlocked && panel?.key===panelKey ? panel.open : undefined
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const directory=useContext(MentionDirectoryContext)
   const mentions = useRef<Mentions>(new Map())
@@ -145,6 +145,19 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     setCaret(at)
     closePanel()
   }
+  function showPanel(open:PanelRequest){
+    history.current=undefined
+    setError('')
+    if(open.panel==='model')openModels()
+    else setPanel({key:panelKey,open})
+  }
+  function insertCommand(text:string){
+    const next=text+' '
+    pendingCaret.current=next.length
+    setDraft(next)
+    setCaret(next.length)
+    closePanel()
+  }
   const menus = useComposerMenus(session, draft, focused&&!openPanel ? caret : 0, canExecute&&!initialIssue&&!openPanel, (text, at) => {
     const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
     pendingCaret.current=before.length
@@ -156,7 +169,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       start += part.text.length
     }
     return false
-  }, otherSessions, codex?{skills:skillCatalog.skills,open:panel=>{setError('');setPanel({key:panelKey,open:{panel}})},insert:insertSkill}:undefined)
+  }, panel=>showPanel({panel}), otherSessions, codex?{skills:skillCatalog.skills,insert:insertSkill}:undefined)
   useEffect(() => {
     const fill = (event: globalThis.Event) => {
       const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
@@ -277,12 +290,10 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   async function send(event?: FormEvent) {
     event?.preventDefault()
     if ((!text && !images.length) || !canSend) return
-    const action=codex&&!explicitSkills.length?codexPanelCommand(text):undefined
-    if(action){history.current=undefined;setError('');setDraft('');setCaret(0);setPanel({key:panelKey,open:action});return}
-    if(codex&&!explicitSkills.length&&startsWithCodexPanel(text)){
-      setError(t('codexPanelArguments'))
-      return
-    }
+    const action=codex&&explicitSkills.length?undefined:composerCommand(session.provider,text)
+    if(action==='arguments'){setError(t(codex?'codexPanelArguments':'agentPanelArguments'));return}
+    if(action==='blocked'){setError(errorText(appError('agentNativeCommandUnavailable')));return}
+    if(action){setDraft('');setCaret(0);showPanel(action);return}
     if (configurationJob.current) {
       if (waitingToSend.current) return
       waitingToSend.current = true
@@ -291,7 +302,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     const submitted = readComposerDraft(session.target)
     const currentImages = composerImages(session.target)
     if (!submitted.trim() && !currentImages.length) return
-    if (removedComposerCommand(session.provider, submitted)) {
+    if (composerCommand(session.provider, submitted)) {
       setError(errorText(appError('agentNativeCommandUnavailable')))
       return
     }
@@ -427,7 +438,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   }
   let offset=0
   return <>{status}<form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
-    {openPanel?<CodexPanels key={panelKey+openPanel.panel} open={openPanel} session={session} catalog={skillCatalog} close={closePanel} insert={insertSkill}/>:menus.node}
+    {openPanel?<ComposerPanels key={panelKey+openPanel.panel} open={openPanel} session={session} catalog={skillCatalog} close={closePanel} insert={insertSkill} insertCommand={insertCommand}/>:menus.node}
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor={fieldId}>{t('message')}</label>
     <div className="composer-field">

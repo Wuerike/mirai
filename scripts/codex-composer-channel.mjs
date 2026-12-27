@@ -34,7 +34,31 @@ export function codexComposerChannel() {
     skills.clear()
     if (attached) write({method:codexComposerMethod,params:{method:'skills/changed',params:{}}})
     attached = true
+    // ACP flattens native errors. Correlate IDs within this child only, before
+    // forwarding the original response. Never send raw error text to the UI.
+    const opening=new Map()
+    let missing
     const stream = mapAcpLines(frame => {
+      const request=opening.get(frame?.id)
+      if(request&&!frame.method){
+        opening.delete(frame.id)
+        const {method,threadId}=request
+        const error=frame.error
+        const code=error?.code
+        const text=error?.message
+        let reason=error?'failed':'ok'
+        if(method==='thread/resume'){
+          missing=code===-32600&&threadId&&text==='no rollout found for thread id '+threadId?threadId:undefined
+        }
+        if(method==='thread/read'&&threadId){
+          if(code===-32600&&(text==='thread not loaded: '+threadId||text==='thread not found: '+threadId))
+            reason=missing===threadId?'missing':'unloaded'
+          missing=undefined
+        }
+        if(error&&(code===401||error.data?.statusCode===401||error.data?.code==='token_expired'||
+          /^(authentication required|unauthorized|401 unauthorized|token_expired)$/i.test(text)))reason='auth'
+        write({method:codexComposerMethod,params:{method:'opening',params:{method,threadId,reason,code}}})
+      }
       if (typeof frame?.id === 'string' && frame.id.startsWith(codexComposerIdPrefix)) {
         const rows = frame.result?.data
         if (Array.isArray(rows) && rows.some(row => Array.isArray(row?.skills))) {
@@ -54,6 +78,10 @@ export function codexComposerChannel() {
     output.on('error', error => stream.destroy(error))
     output.pipe(stream)
     child.stdout = stream
+    return frame=>{
+      if(frame?.id==null||!['thread/start','thread/resume','thread/read','model/list'].includes(frame.method))return
+      opening.set(frame.id,{method:frame.method,threadId:frame.params?.threadId})
+    }
   }
   return {attach, addSkills:params=>addCodexSkillInputs(params,skills)}
 }

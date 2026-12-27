@@ -325,12 +325,14 @@ test('Reconhece apenas o perfil 4 de desenvolvimento e preserva o backup', t => 
 /** Build a v2 profile with the historical DDL and operation/event shapes. */
 function namingProfile(t: TestContext) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-naming-upgrade-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const file=join(dir,'mirai.sqlite'), legacy=new DatabaseSync(file)
+  t.after(()=>{
+    if(legacy.isOpen)legacy.close()
+    rmSync(dir,{recursive:true,force:true})
+  })
   const ddl=readFileSync('apps/service/test/fixtures/schema-v2.sql','utf8'), tables=ddl.indexOf('CREATE TABLE')
   legacy.exec(ddl.slice(tables)+ddl.slice(0,tables))
   legacy.exec("PRAGMA user_version=2; PRAGMA journal_mode=WAL; INSERT INTO environment VALUES('local')")
-  t.after(()=>{if(legacy.isOpen)legacy.close()})
   function add(id:string,title:string,suggestion:string|null,decision?:string,explicit=false,renamed?:string){
     const target={environmentId:'local',workspaceId:'activity',sessionId:id,conversationId:id+'-chat'}
     const request=command(explicit?'session.createFromSession':'workspace.create',{environmentId:'local',workspaceId:'activity'},

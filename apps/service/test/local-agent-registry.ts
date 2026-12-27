@@ -378,3 +378,37 @@ test('APROV-02 APROV-04 Operações restritas aguardam aprovação e a negativa 
     await untouched()
   })
 })
+
+test('Codex recupera vínculo vazio após abrir cards e preserva o primeiro envio',async t=>{
+  env(t,'MIRAI_FIXTURE_CODEX_COMPOSER','1')
+  const {target,call,chats,records}=await localFixture(t,'codex')
+  const panel=(action:string)=>call('chat.codexComposer',target,{action})
+  await panel('skills.list')
+  assert.equal(chats.session(target).thread_id,null)
+  await panel('status.read')
+  const before=chats.session(target).thread_id
+  assert.ok(before)
+  await panel('status.read')
+  assert.equal(chats.session(target).thread_id,before)
+  await chats.disconnectSession(target.sessionId!)
+  env(t,'MIRAI_FIXTURE_MISSING_THREAD','missing')
+  await Promise.all([call('chat.reconnect',target),call('chat.reconnect',target)])
+  const recovered=chats.session(target).thread_id
+  assert.ok(recovered&&recovered!==before)
+  assert.equal(records().filter(e=>e.kind==='provider.restored').length,1)
+  assert.equal(records().filter(e=>e.kind==='chat.message').length,0)
+  delete process.env.MIRAI_FIXTURE_MISSING_THREAD
+  await call('chat.send',target,{text:'primeiro envio'})
+  await t.waitFor(()=>assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed'),{timeout:8000})
+  await chats.disconnectSession(target.sessionId!)
+  await call('chat.reconnect',target)
+  assert.equal(chats.session(target).thread_id,recovered)
+  assert.equal(records().filter(e=>e.kind==='chat.message').length,1)
+})
+
+for(const provider of ['claude','codex'] as const)
+  test('Handshake ACP do adaptador compilado de '+provider,async t=>{
+    const {target,call,chats}=await localFixture(t,provider)
+    await call('chat.reconnect',target)
+    assert.ok(chats.session(target).thread_id)
+  })

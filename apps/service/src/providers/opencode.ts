@@ -80,6 +80,11 @@ export class OpenCodeAcpx extends AcpxConversation {
   private restricted(){return this.access().mode!=='full-access'}
   override async commands(){return this.restricted()?[]:super.commands()}
 
+  protected override async executeCommand(thread:string,content:Content){
+    if(this.restricted())throw appError('agentNativeCommandUnavailable')
+    return super.executeCommand(thread,content)
+  }
+
   override send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
     // OpenCode expands shell blocks in slash command templates before requesting tool permission.
     const unrecognizedCommand=this.restricted()&&providerCommandName(content.text.trimStart())

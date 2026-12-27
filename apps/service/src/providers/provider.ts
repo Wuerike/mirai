@@ -1,4 +1,4 @@
-import type { AccessMode, ChatModel, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
+import type { AccessMode, ChatModel, CodexSkill, McpServer, SessionCommandCatalog, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
@@ -26,11 +26,7 @@ export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
 
-export interface NativeCommand {
-  name:string
-  description:string
-  argumentHint:string
-}
+export type NativeCommand = SessionCommandCatalog['commands'][number]
 
 // OpenCode can advertise commands under a nested path inside its commands directory.
 const nativeCommandSegment='[a-zA-Z0-9][a-zA-Z0-9_.:-]*'
@@ -68,6 +64,14 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot' | 'antigravity'
 
+export interface NativeCommands {
+  list(includeSkills?:boolean):Promise<NativeCommand[]>
+  refresh?():Promise<void>
+  readonly supportsImages:boolean
+  /** The session already resolved the catalog. Enforce current access at delivery. */
+  execute(thread:string,content:Content):Promise<string>
+}
+
 export interface ChatProvider {
   readonly running:boolean
   readonly openedModel?:{model:string;effort?:EffortLevel}
@@ -88,16 +92,23 @@ export interface ChatProvider {
   /** Disposable catalog sessions with private storage can stay open briefly for effort queries. */
   readonly reusableCatalogProbe?:boolean
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
-  commands():Promise<NativeCommand[]>
-  refreshCommands?():Promise<void>
+  readonly nativeCommands?: NativeCommands
+  preparePrompt?(text:string):Promise<string>
+  readonly historyRecovery?: {confirmMissing(thread:string):Promise<boolean>}
+  mcpServers?():Promise<McpServer[]>
   codexComposer?(action:string,payload:Data):Promise<Data>
-  validateCodexPrompt?(text:string):Promise<string>
-  runCommand?(thread:string,content:Content):Promise<string>
   setModel(model?:string):Promise<void>
   setEffort?(effort?:EffortLevel):Promise<void>
 }
 
 export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
+export interface OfflineCatalog {
+  skills?:(cwd:string,refresh:boolean)=>Promise<{skills:CodexSkill[];errors:number}>
+  mcp?:(cwd:string,mode:AccessMode)=>Promise<{servers:McpServer[];profileOnly:boolean}>
+  readonly offersMcpCommand?:boolean
+}
+
 export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>> & {
+  offline?:Partial<Record<ProviderId,OfflineCatalog>>
   checkInstallation?: (provider:ProviderId,cwd:string)=>Promise<unknown>
 }

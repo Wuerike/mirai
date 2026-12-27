@@ -61,12 +61,27 @@ function normalizeServer(server: Data, config: Data): CodexMcpServer[] {
   }]
 }
 
+export function readSkills(rpc:Pick<CodexComposerRpc,'request'>,cwd:string,refresh:boolean){
+  return rpc.request('skills/list', {cwds: [cwd], forceReload: refresh}).then(result => {
+    const roots = records(result.data)
+    const skills = new Map<string, CodexSkill>()
+    for (const entry of roots.flatMap(row => records(row.skills))) {
+      const {name, path} = entry
+      if (entry.enabled === false || typeof name !== 'string' || !validSkillName(name) || typeof path !== 'string' || !path) continue
+      skills.set(path, {name, path, scope: string(entry.scope) ?? '',
+        plugin: string(entry.pluginId), description: string(object(entry.interface).shortDescription) ??
+          string(entry.shortDescription) ?? string(entry.description) ?? ''})
+    }
+    return {skills: [...skills.values()], errors: roots.reduce((sum, row) => sum + records(row.errors).length, 0)}
+  })
+}
+
 export class CodexComposerData {
   private catalog?: Promise<{skills: CodexSkill[]; errors: number}>
   private catalogAt = 0
   private context?: {used:number;window?:number}
 
-  constructor(private rpc: CodexComposerRpc, private thread: string, private cwd: string, private localMcp: string) {}
+  constructor(private rpc: Pick<CodexComposerRpc,'request'>, private thread: string, private cwd: string, private localMcp: string) {}
 
   invalidateSkills() { this.catalogAt = 0; this.catalog = undefined }
 
@@ -79,18 +94,7 @@ export class CodexComposerData {
   skills(refresh = false) {
     if (!refresh && this.catalog && Date.now() - this.catalogAt < 300_000) return this.catalog
     this.catalogAt = Date.now()
-    const catalog = this.rpc.request('skills/list', {cwds: [this.cwd], forceReload: refresh}).then(result => {
-      const roots = records(result.data)
-      const skills = new Map<string, CodexSkill>()
-      for (const entry of roots.flatMap(row => records(row.skills))) {
-        const {name, path} = entry
-        if (entry.enabled === false || typeof name !== 'string' || !validSkillName(name) || typeof path !== 'string' || !path) continue
-        skills.set(path, {name, path, scope: string(entry.scope) ?? '',
-          plugin: string(entry.pluginId), description: string(object(entry.interface).shortDescription) ??
-            string(entry.shortDescription) ?? string(entry.description) ?? ''})
-      }
-      return {skills: [...skills.values()], errors: roots.reduce((sum, row) => sum + records(row.errors).length, 0)}
-    }).catch(error => {
+    const catalog = readSkills(this.rpc,this.cwd,refresh).catch(error => {
       if (this.catalog === catalog) this.invalidateSkills()
       throw error
     })

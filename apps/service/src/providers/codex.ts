@@ -1,18 +1,18 @@
 import { AcpxConversation } from './acpx'
 import { acpxAdapter } from './acpxAdapter'
 import manifest from '../../package.json'
-import { appError } from "@mirai/contracts"
+import { ApplicationError, appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile,type ChildProcess} from 'node:child_process'
 import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
-import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {currentAccess,providerMessageText,ProviderRejected,type NativeCommands, type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 import {CodexComposerRpc} from './codexComposerRpc'
-import {CodexComposerData,type CodexMcpSession} from './codexComposer'
+import {CodexComposerData,readSkills,type CodexMcpSession} from './codexComposer'
 
 import {matchingNativeDirectory,resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
 
@@ -46,6 +46,30 @@ type CodexLaunch=(cwd:string,env?:NodeJS.ProcessEnv,restricted?:boolean,signal?:
   ReturnType<AgentLaunch> | ReturnType<typeof launchCodex>
 const codexThreadId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
 const codexInitialize={clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}}
+
+async function withRestrictedCodex<T>(program:AgentProgram, read:(rpc:LineRpc)=>Promise<T>, signal?:AbortSignal) {
+  const {child}=await launchCodexProgram(program,true,signal)
+  const rpc=new LineRpc(child,'Codex',async()=>{throw appError('invalidAccess')},()=>{},false)
+  const stop=()=>rpc.close()
+  signal?.addEventListener('abort',stop,{once:true})
+  try {
+    signal?.throwIfAborted()
+    await rpc.request('initialize',codexInitialize,8000)
+    rpc.notify('initialized')
+    return await read(rpc)
+  } finally {
+    signal?.removeEventListener('abort',stop)
+    await rpc.closeAndWait({graceful:true})
+  }
+}
+
+export async function readCodexSkills(cwd:string,refresh:boolean){
+  const program=await resolveAgentProgram('codex',cwd)
+  try {
+    return await withRestrictedCodex(program,rpc=>
+      readSkills({request:(method,params={})=>rpc.request(method,params,12000)},program.cwd,refresh))
+  } catch {throw appError('codexComposerUnavailable')}
+}
 
 function supportsModernSessionOperations(userAgent:unknown) {
   const version=typeof userAgent==='string'?/^mirai\/(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(userAgent):null
@@ -222,6 +246,11 @@ export class Codex implements ChatProvider {
       throw error
     }finally{this.sending=false}
   }
+  readonly nativeCommands: NativeCommands = {
+    list: () => this.commands(),
+    supportsImages: false,
+    execute: (thread,content) => this.runCommand(thread,content),
+  }
   async runCommand(thread:string,content:Content){
     if(!this.rpc||thread!==this.thread)throw appError('codexSessionUnavailable')
     if(!this.canCompact||providerMessageText(content).trim()!=='/compact')throw appError('agentNativeCommandUnavailable')
@@ -295,7 +324,12 @@ export class CodexAcpx extends AcpxConversation {
   private composerData?:CodexComposerData
   private mcpManager?:{rpc:LineRpc; ready:Promise<CodexMcpSession>}
   private readonly internalMcpName:string
+  private opening?:Data
   private readonly composerRpc=new CodexComposerRpc((method,params)=>{
+    if(method==='opening'&&!this.thread){
+      if(params.method!=='model/list'||this.opening?.reason==='ok'||!this.opening)this.opening=params
+      return
+    }
     if(!this.thread)return
     if(method==='skills/changed'){
       this.composerData?.invalidateSkills()
@@ -351,17 +385,11 @@ export class CodexAcpx extends AcpxConversation {
   async readModelCatalog(signal:AbortSignal){
     const program=await this.source(this.cwd)
     signal.throwIfAborted()
-    const {child}=await launchCodexProgram(program,true,signal)
-    const rpc=new LineRpc(child,'Codex',async()=>{throw appError('invalidAccess')},()=>{},false)
-    const stop=()=>rpc.close()
-    signal.addEventListener('abort',stop,{once:true})
-    try{
-      await rpc.request('initialize',codexInitialize,8000)
-      rpc.notify('initialized')
-      return await codexModels(rpc,true)
-    }finally{
-      signal.removeEventListener('abort',stop)
-      await rpc.closeAndWait({graceful:true})
+    try {
+      return await withRestrictedCodex(program,rpc=>codexModels(rpc,true),signal)
+    } catch(error) {
+      if(error instanceof RpcRequestError&&error.code===401)throw appError('codexCatalogAuth')
+      throw error
     }
   }
 
@@ -383,10 +411,43 @@ export class CodexAcpx extends AcpxConversation {
     const restricted=this.access().mode==='ask-for-approval'
     const guidance='Use mirai_file for local reads, searches and edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.'
     const thread=await super.open(id,tools,restricted?[instructions,guidance].filter(Boolean).join('\n'):instructions,options)
+      .catch(error=>{
+        const detail=this.opening
+        if(error instanceof ApplicationError||options.signal?.aborted)throw error
+        if(isRecord(error)&&error.code===-32000&&String(error.message).startsWith('Authentication required'))
+          throw appError('codexRequiresSignInRunCodexLoginIn')
+        if((detail?.reason==='missing'||detail?.reason==='unloaded')&&id&&detail.threadId===id&&detail.method==='thread/read')
+          throw appError('codexHistoryUnavailable')
+        if(detail?.reason==='auth'&&detail.method!=='model/list')throw appError('codexRequiresSignInRunCodexLoginIn')
+        if(/AgentStartupError|before initialize completed/.test(String(error)))
+          throw appError('codexAdapterStartup',manifest.version,/Dynamic require/.test(String(error))?'ERR_DYNAMIC_REQUIRE':'ACP_INITIALIZE')
+        const stage=detail&&detail.reason!=='ok'?detail.method:(id?'session/resume':'session/new')
+        throw appError('codexOpenFailed',stage,typeof detail?.code==='number'?detail.code:'ACP')
+      })
     try{await this.setNativeMode(restricted||options.summary?'read-only':'agent-full-access')}
     catch(error){await this.close();throw error}
     this.composerData=new CodexComposerData(this.composerRpc,thread,this.program?.cwd??this.cwd,this.internalMcpName)
     return thread
+  }
+
+  // With MCP servers, ACP may fail its preliminary thread/read before issuing
+  // thread/resume. Confirm the exact missing rollout on an isolated, restricted
+  // app-server only after the service has established that no turn was sent.
+  readonly historyRecovery = {confirmMissing:(thread:string)=>this.confirmMissingHistory(thread)}
+
+  private async confirmMissingHistory(threadId:string){
+    if(!codexThreadId.test(threadId)||this.opening?.threadId!==threadId)return false
+    if(this.opening.reason==='missing')return true
+    if(this.opening.reason!=='unloaded')return false
+    const program=await this.source(this.cwd)
+    try {
+      await withRestrictedCodex(program,rpc=>rpc.request('thread/resume',
+        {threadId,excludeTurns:true,sandbox:'read-only',approvalPolicy:'never',environments:[]},8000))
+      return false
+    } catch(error) {
+      if(error instanceof RpcRequestError&&error.code===401)throw appError('codexRequiresSignInRunCodexLoginIn')
+      return error instanceof RpcRequestError&&error.code===-32600&&error.message==='Codex: no rollout found for thread id '+threadId
+    }
   }
 
   async codexComposer(action:string,payload:Data){
@@ -436,17 +497,7 @@ export class CodexAcpx extends AcpxConversation {
     await Promise.all([super.close(),this.closeMcpManager()])
   }
 
-  async validateCodexPrompt(text:string){return await this.composerData?.prompt(text)??text}
-
-  override async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
-    const text=await this.validateCodexPrompt(content.text)
-    return super.send(thread,{...content,text},options)
-  }
-
-  override async runCommand(thread:string,content:Content){
-    const text=await this.validateCodexPrompt(content.text)
-    return super.runCommand(thread,{...content,text})
-  }
+  async preparePrompt(text:string){return await this.composerData?.prompt(text)??text}
 
   async history(threadId:string){
     if(threadId!==this.thread||!codexThreadId.test(threadId))throw appError('invalidCodexConversation')

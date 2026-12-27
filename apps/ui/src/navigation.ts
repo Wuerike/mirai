@@ -1,6 +1,6 @@
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
-import {type Message,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
+import {type Message,isMessage,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { projectSessionTitles, readTitleOffer, type TitleOffer, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
@@ -13,9 +13,10 @@ export interface Session { provider?:ProviderName; titleOffer?:TitleOffer; ended
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
   promptEvents?: Event[]
+  connectionRevision?: number
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
-  initialConfiguration?:boolean; model?: string; modelLabel?: string; effort?: EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string }
+  initialConfiguration?:boolean; model?: string; modelLabel?: string; effort?: EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string; failureCode?:Message['code'] }
 export { sessionKey } from '@mirai/contracts'
 
 export function projectSessions(events: Event[], language=locale()): Session[] {
@@ -38,7 +39,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const session = sessions.get(key)
     if (!session) continue
     if(event.kind==='session.provider' && isProviderName(event.payload.provider) && event.target.conversationId===session.target.conversationId){
-      session.provider=event.payload.provider;session.failure=undefined;session.model=undefined;session.modelLabel=undefined;session.effort=undefined
+      session.provider=event.payload.provider;session.failure=undefined;session.failureCode=undefined;session.model=undefined;session.modelLabel=undefined;session.effort=undefined
     }
     if (event.kind === 'session.reset') {
       session.initialConfiguration=false
@@ -52,6 +53,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.showPreviousConversations = true
       session.archivedHistory = undefined
       session.historyAllowed = false
+      session.failureCode = undefined
       session.failure = undefined
     }
     // The mode belongs to the session, whatever conversation it is in.
@@ -76,13 +78,17 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.archivedHistory.push(event.payload.conversationId)
     }
     if (event.kind === 'history.allowed') session.historyAllowed = true
+    if (event.kind==='provider.reconnected' || event.kind==='provider.restored')
+      session.connectionRevision=event.sequence
     if (event.kind === 'provider.reconnecting') session.status = translate(language, 'agentReconnecting')
     if (event.kind === 'provider.intervention') {
       session.status = undefined
+      session.failureCode = isMessage(event.payload.issue)?event.payload.issue.code:undefined
       session.failure = eventErrorText(event.payload,language).replace(/^Error: /,'')
     }
     if (event.kind === 'provider.restored' || event.kind === 'provider.reconnected') {
       session.status = undefined
+      session.failureCode = undefined
       session.failure = undefined
     }
     const p = event.payload
@@ -95,7 +101,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.model=p.model
       session.modelLabel=typeof p.modelLabel==='string'?p.modelLabel:undefined
       session.effort=isEffortLevel(p.effort)?p.effort:undefined
-      if(session.initialConfiguration&&!session.events.some(item=>item.kind==='chat.message'||item.kind==='turn.started'))session.failure=undefined
+      if(session.initialConfiguration&&!session.events.some(item=>item.kind==='chat.message'||item.kind==='turn.started')){session.failure=undefined;session.failureCode=undefined}
     }
     if (event.kind === 'turn.started') session.running = true
     if (event.kind === 'turn.completed') {

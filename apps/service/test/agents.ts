@@ -12,13 +12,14 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
-import {command,type Target} from '@mirai/contracts'
+import {ApplicationError,command,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {OpenCodeAcpx} from '../src/providers/opencode'
 import {providerRegistry} from '../src/providers/registry'
+import {prepareMessage} from '../src/sessions/commandRoute'
 import {Codex,CodexAcpx} from '../src/providers/codex'
 import {ClaudeAcpx} from '../src/providers/claudeAcpx'
 import { acpxProgram,wslAcpPath } from '../src/providers/acpxProgram'
@@ -505,7 +506,15 @@ test('ACPX-AGENT opencode usa acpx pelo fluxo padrão e conserva o perfil',{time
   permissions.mode='full-access'
   assert.equal(await full.open(thread,[],'',{strictResume:true}),thread)
   await t.waitFor(async()=>assert.equal((await full.commands())[0]?.name,'inspect'),{timeout:10000})
-  const command=await full.runCommand(thread,{text:'/inspect file'})
+  const prepared=await prepareMessage('opencode',full,'/inspect file',0)
+  assert.equal(prepared.kind,'native')
+  // A catalog update after preparation must not change the route after persistence.
+  const catalog=t.mock.method(full,'commands',async()=>[])
+  permissions.mode='ask-for-approval'
+  await assert.rejects(prepared.commands.execute(thread,{text:prepared.text}),{issue:{code:'agentNativeCommandUnavailable',args:[]}})
+  permissions.mode='full-access'
+  const command=await prepared.commands.execute(thread,{text:prepared.text})
+  assert.equal(catalog.mock.callCount(),0)
   await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===command&&event.status==='completed')),
     {timeout:15000})
   const recorded=(await readFile(profile,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
@@ -928,3 +937,21 @@ test('Antigravity usa agy acp, recupera mensagens e bloqueia envios restritos',a
 })
 import './baseT8'
 import './baseT9'
+
+test('Codex ACP distingue histórico ausente, autenticação e falha de leitura sem vazar a resposta',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-resume-'))
+  t.after(()=>rm(cwd,{recursive:true,force:true,maxRetries:8}))
+  for(const [failure,code] of [['catalog-401','codexCatalogAuth'],['signed-out','codexRequiresSignInRunCodexLoginIn'],['missing','codexHistoryUnavailable'],['Unauthorized','codexRequiresSignInRunCodexLoginIn'],['secret','codexOpenFailed']]){
+    const app=new CodexAcpx(cwd,()=>{},{mode:'full-access',mediated:false,ask:async()=>({decision:'deny'})},async()=>({
+      binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,
+      prefix:[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','installed'],
+      env:{...process.env,CODEX_HOME:cwd,MIRAI_TEST_AGENT_STATE:cwd,MIRAI_FIXTURE_MISSING_THREAD:failure,MIRAI_FIXTURE_ACCOUNT:failure},
+    }))
+    try{await assert.rejects(failure==='catalog-401'?app.readModelCatalog(AbortSignal.timeout(15000)):app.open(randomUUID()),(error:unknown)=>{
+      assert.doesNotMatch(String(error),/secret/)
+      assert.ok(error instanceof ApplicationError,String(error))
+      assert.equal(error.issue.code,code,String(error))
+      return true
+    })}finally{await app.close()}
+  }
+})

@@ -175,6 +175,9 @@ export function Catalogo(){
       <ModelCatalogPanel checkingAgents={checking} confirmed={confirmed} selection={selection}
         agents={[
           {id:'codex',label:'Codex',state:'ready',models:[confirmed.model]},
+          {id:'claude',label:'Claude Code',state:'ready',models:[]},
+          {id:'antigravity',label:'Google Antigravity',state:'ready',models:[]},
+          {id:'copilot',label:'GitHub Copilot',state:'ready',models:[]},
           ...checking?[]:[{id:'opencode',label:'OpenCode',state:'ready' as const,models:[
             {provider:'opencode',value:'plain',displayName:'Plain',description:'',efforts:[]},
             {provider:'opencode',value:'fast',displayName:'Fast',description:'',efforts:['low' as const],defaultEffort:'low' as const},

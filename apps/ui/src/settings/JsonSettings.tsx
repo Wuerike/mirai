@@ -95,7 +95,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   {saveError&&<div className="json-save-error">
     <p role="alert">{invalidKey?t(isFontSize(saveError)?'fontSizeInvalid':'invalidPreference',saveError):position?t(position[3]==='InvalidSymbol'?'jsonInvalidSymbol':'jsonInvalidPosition',position[1],position[2],file.doc==='keys'?'keybindings.json':'settings.json'):t('settingsSaveFailed')}</p>
     {!invalidKey&&<details><summary>{t('technicalInfo')}</summary><code style={{userSelect:'text'}}>{saveError}</code>
-      <Button onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('codexStatusCopy')}</Button>
+      <Button onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('copyDiagnostics')}</Button>
     </details>}
   </div>}
  <div className="settings-actions"><Button data-close-json onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</Button>

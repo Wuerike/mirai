@@ -1,3 +1,4 @@
+
 export interface CodexSkill {
   name: string
   path: string
@@ -44,20 +45,4 @@ export function decodeSkillMentions(text: string) {
     offset = token.end
   }
   return { text: plain + text.slice(offset), mentions }
-}
-
-export type CodexPanel = 'mcp' | 'skills' | 'status'
-
-export interface CodexMcpServer {
-  name: string
-  environmentId?: string
-  state?: string
-  auth?: string
-  origin?: string
-  plugin?: string
-  error?: string
-  editable: boolean
-  tools: { name: string; description?: string; schema?: unknown; readOnly: boolean }[]
-  resources: { uri: string; name: string; description?: string }[]
-  templates: { uri: string; name: string; description?: string }[]
 }

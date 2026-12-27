@@ -77,7 +77,7 @@ async function readLocal(path: string, operation: 'list'|'read') {
   } finally { await file.close() }
 }
 
-export function draftsInstructions(chats:Chats,session:ChatSession) {
+export function draftsInstructions(chats:Pick<Chats,'store'>,session:ChatSession) {
   const root=chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(session.workspace)?.path
   if(typeof root!=='string')throw appError('activityUnavailable')
   const relativePaths=root===session.cwd ? 'Relative mirai_file paths without a worktreeId start at this root.'

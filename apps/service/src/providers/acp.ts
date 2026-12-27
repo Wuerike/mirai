@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import { accessUnchanged,currentAccess,isNativeCommandName,providerCommandName,providerMessageText,
-  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
+  type NativeCommands, type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
 import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
 
@@ -183,8 +183,19 @@ export class AcpConversation implements ChatProvider {
     return this.agent!=='OpenCode'||currentAccess(this.permissions).mode==='full-access'
   }
   send(threadId:string,content:Content){
-    return this.prompt(threadId,content,this.isCommand(content))
+    // Only the prepared native route can omit the prompt instructions.
+    if(!this.canExecuteCommands() && this.isCommand(content))return Promise.reject(appError('agentNativeCommandUnavailable'))
+    return this.prompt(threadId,content,false)
   }
+  get supportsCommandImages(){return this.agent!=='Copilot'}
+  get nativeCommands(): NativeCommands {
+    return {
+      list: () => this.commands(),
+      supportsImages: this.supportsCommandImages,
+      execute: (thread,content) => this.prompt(thread,content,true),
+    }
+  }
+
   async runCommand(threadId:string,content:Content){
     if(!this.isCommand(content))throw appError('agentNativeCommandUnavailable')
     return this.prompt(threadId,content,true)
@@ -192,7 +203,7 @@ export class AcpConversation implements ChatProvider {
   private async prompt(threadId:string,content:Content,command:boolean){
     if(!this.rpc||threadId!==this.thread||this.turn)throw appError('agentAcpSessionUnavailable',this.agent)
     if(command&&!this.canExecuteCommands())throw appError('agentNativeCommandUnavailable')
-    if(command&&this.agent==='Copilot'&&content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
+    if(command&&!this.supportsCommandImages&&content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
     if(content.images?.length&&!this.images)throw appError('agentAcpImagesUnavailable',this.agent)
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId

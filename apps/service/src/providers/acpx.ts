@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { approveAcpx,askAcpx } from './acpxPermissions'
 import { sessionMcp } from './mcp'
 import { currentAccess,isNativeCommandName,providerCommandName,providerMessageText,
-  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
+  type NativeCommands, type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
 import type { AgentProgram } from './program'
 import { filterAcpOutput,mapAcpInput } from './acpxInput'
 import { wslAcpPath } from './acpxProgram'
@@ -252,7 +252,9 @@ export class AcpxConversation implements ChatProvider {
     this.emit({kind:'commandsChanged',threadId:this.thread})
   }
 
-  async commands(){
+  protected readonly supportsCommandImages:boolean=true
+  async refreshCommands(){}
+  async commands(_includeSkills=false){
     if(this.commandUpdate)return this.catalog
     const {runtime,handle}=this.live()
     const status=await runtime.getStatus?.({handle})
@@ -263,10 +265,25 @@ export class AcpxConversation implements ChatProvider {
     })
   }
 
+  get nativeCommands(): NativeCommands {
+    return {
+      list: includeSkills => this.commands(includeSkills),
+      refresh: () => this.refreshCommands(),
+      supportsImages: this.supportsCommandImages,
+      execute: (thread,content) => this.executeCommand(thread,content),
+    }
+  }
+
   async runCommand(thread:string,content:Content){
     const text=content.text.trimStart()
     const name=providerCommandName(text)
     if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
+    return this.executeCommand(thread,content)
+  }
+
+  protected async executeCommand(thread:string,content:Content){
+    if(!this.supportsCommandImages && content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
+    const text=content.text.trimStart()
     // Native ACP commands are identified from the first prompt block, so leave the command literal.
     return this.deliver(thread,{...content,text,turnInstructions:undefined},true)
   }

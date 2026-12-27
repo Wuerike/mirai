@@ -1,3 +1,4 @@
+import { ConnectionError } from './ConnectionError'
 import { Button, Notice } from '../ui'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
@@ -19,21 +20,6 @@ import { composerKey } from './composerTarget'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { errorText } from '../ui/useAction'
 import { MentionDirectoryContext, useMentionDirectory } from './mentionDirectory'
-
-function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:string;failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
-  const [copied,setCopied]=useState(false)
-  const detail=failure
-  return <Notice tone="warn" className="connection-error" role="alert" label={t('connectionFailurePrefix')+agent} actions={
-    <Button variant="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? t('reconnecting') : t('reconnect')}</Button>}>
-    <h2 className="notice-title"><Icon name="alert"/>{t('couldNotConnectPrefix')} {agent}</h2>
-    <p>{/login|sign[ -]?in|authenticat|autentica/i.test(detail)?agent+t('signInRequiredSuffix'):agent+t('providerUnavailableSuffix')} {t('savedConversationHint')}</p>
-    <details><summary>{t('errorDetails')}</summary>
-      <pre>{detail}</pre>
-      <Button size="sm" variant="ghost" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? t('copied') : t('copy')}</Button>
-    </details>
-    {error && <p className="attention-text">{t('theRetryAlsoFailed')} {error}</p>}
-  </Notice>
-}
 
 /** What an empty conversation teaches: how to call commands, mention files and attach images. */
 function ChatStart() {
@@ -105,7 +91,8 @@ export function Conversation({ configure, session, connected, inventory, catalog
     </Notice>}
     <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
-    {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {failure && <div className="conversation-alert"><ConnectionError key={failure} session={session} failure={failure} error={error} busy={busy} connected={connected}
+        canExecute={canExecute} open={open} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}

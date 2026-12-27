@@ -388,5 +388,5 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     {consultationError&&<div className="composer-configuration-query" role="status">{t('defaultModelCatalogError')} {consultationError} <Button variant="ghost" onClick={()=>void loadCatalog(provider,true)}>{t('pickerRetryCatalog')}</Button></div>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
     busy={checking||preparing} error={attempt?.state==='uncertain'?chatError:undefined} onRecover={recovery=>void recover(recovery)}/>
     {chatError&&attempt?.state!=='uncertain'&&<p className="chat-note composer-error" role="alert">{chatError}</p>}</>
-  return {picker,status,configurationJob,transferBlocked,initialIssue}
+  return {picker,status,configurationJob,transferBlocked,initialIssue,openModels:()=>{if(canOpen)element.current?.showPopover()}}
 }
