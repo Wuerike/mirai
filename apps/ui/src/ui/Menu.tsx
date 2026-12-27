@@ -1,5 +1,5 @@
 import { moveMenuFocus } from './moveMenuFocus'
-import { useId, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
 /**
  * A button that opens a list in the top layer, anchored to it: Esc or a click outside closes it,
@@ -14,7 +14,17 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
   const anchor={'--menu-anchor':`--menu${id.replace(/[^a-zA-Z0-9_-]/g,'')}`} as CSSProperties
   const menu=useRef<HTMLDivElement>(null)
   const trigger=useRef<HTMLButtonElement>(null)
-  const [open,setOpen]=useState(false)
+  // A rapid close and reopen can produce only one native toggle event.
+  const [opening,setOpening]=useState(0)
+  const open=opening!==0
+  // The next animation frame can run before React mounts the menu contents.
+  useLayoutEffect(()=>{
+    const popup=menu.current
+    if(!opening||!popup?.matches(':popover-open'))return
+    const selector=role==='dialog'?'[data-menu-focus]:not([inert] *)':'[aria-selected=true]:not(:disabled)'
+    const initial=popup.querySelector<HTMLElement>(selector) ?? popup.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    initial?.focus()
+  },[opening,role])
   const close=()=>{
     const restore=menu.current?.contains(document.activeElement)
     menu.current?.hidePopover()
@@ -51,15 +61,9 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
       }} onToggle={event=>{
         if(event.target!==event.currentTarget)return
         const opened=event.newState==='open'
-        setOpen(opened)
+        setOpening(previous=>opened?previous+1:0)
         if(!opened)return
         onOpen?.()
-        requestAnimationFrame(()=>{
-          if(!menu.current?.matches(':popover-open'))return
-          const selector=role==='dialog'?'[data-menu-focus]:not([inert] *)':'[aria-selected=true]:not(:disabled)'
-          const initial=menu.current?.querySelector<HTMLElement>(selector) ?? items()[0]
-          initial?.focus()
-        })
       }}>
       {open && children(close)}
     </div>
