@@ -22,7 +22,7 @@ para escolher entre Storybook e Electron.
 | [Check e Select](../../apps/ui/src/ui/Input.tsx) · [Escolhas](../../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como idioma e tema em [Aparência](../../apps/ui/src/settings/AppearanceSettings.tsx). O seletor de tema mostra três famílias sem campo de busca. Em cada par, exiba o nome da família seguido da variante clara ou escura, nessa ordem. Confira Tab, setas, Espaço e o estado desabilitado. Em preferências e no guia inicial, preserve a caixa de 16 × 16 px à esquerda do texto, inclusive quando o texto quebra. |
 | [SearchChoice](../../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../../apps/ui/src/ui/Layouts.stories.tsx) | O botão mostra o valor selecionado. O painel abre com foco na busca, seguida pela lista, sem repetir o valor, contar opções ou exibir prévia. Se o filtro não encontrar opções, uma mensagem substitui a lista. Cada [Choice](../../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, seleção e confirmação ao filtrar ou intercalar grupos. Use a busca para listas de tamanho variável, como as [branches de um projeto](../../apps/ui/src/projects/BranchPicker.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. A ordem da navegação e de aria-activedescendant segue a ordem dos grupos exibidos. A rolagem por teclado mantém a opção ativa com o ponteiro parado. |
 | [MenuButton](../../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../../apps/ui/src/ui/Menu.tsx) · [Menus](../../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Tab fecha também um menu sem itens habilitados e o menu deve caber quando há restrições simultâneas nos dois eixos. Um destino explicitamente focado pela ação tem prioridade. |
-| [AnchoredPanel](../../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
+| [AnchoredPanel](../../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos dos agentes, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
 | [RailAction](../../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../../apps/ui/src/App.tsx), informe label, icon, current e panel. Clicar no ícone ativo, pressionar Enter ou Espaço recolhe ou reabre o painel sem trocar de página. Em janelas largas, escolher outra seção reabre o painel. Em janelas estreitas, o trilho de 48 px permanece visível. Cada ícone abre a seção em um painel flutuante sobre o conteúdo, sem deslocar as abas. Escape fecha o painel e devolve o foco ao acionador. A ação ativa compartilha o estado de expansão com a barra de título. Confira o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px por ícone, com Atividades no início e a marca na barra de título. |
 | [Dialog e ConfirmDialog](../../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
 | [Page, EmptyState e Notice](../../apps/ui/src/ui/Page.tsx) · [Composições](../../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../../apps/ui/src/settings/Settings.tsx), [Conversa](../../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../../apps/ui/src/App.tsx). |
@@ -149,7 +149,9 @@ Até 415 px o esforço fica disponível no seletor. Confira em [Conversa](../../
 a troca de acesso e o retorno do foco com Escape.
 
 O menu de modelos acompanha as bordas esquerda e direita do compositor, inclusive ao
-redimensionar a conversa. Em conversas com mais de 555 px, a coluna Esforço
+redimensionar a conversa. Acima de 555 px, reserve 180 px para exibir
+os nomes completos dos agentes. Até 555 px, use o menu de agentes.
+Em conversas com mais de 555 px, a coluna Esforço
 permanece visível e a lista de modelos mantém sua largura. Antes da seleção,
 a coluna pede um modelo. Em conversas mais estreitas, o pedido aparece no
 rodapé e a seção recolhe até a seleção. Para um modelo sem níveis, mostre
@@ -166,13 +168,32 @@ No aplicativo, cada agente fica disponível assim que confirma
 a conta. Enquanto a detecção continua, a lista geral e os favoritos indicam
 a espera e já permitem usar os resultados disponíveis.
 
-Os [comandos do Codex](../../apps/ui/src/ui/Codex.stories.tsx) `/mcp`,
+Os [painéis dos agentes](../../apps/ui/src/ui/ComposerCommands.stories.tsx) `/mcp`,
 `/skills` e `/status` acompanham as duas bordas do compositor até o limite
-de 800 px. A altura disponível vem da conversa. Até 32 rem de altura,
+de 800 px. Consulte a [matriz por agente](agent-commands.md) para as ações disponíveis.
+Um atalho local exato, inclusive um alias como `/usage`, recebe o destaque inicial antes de comandos mais longos. As setas permitem escolher outra opção.
+O atalho `/model` abre o seletor do compositor em todos os agentes.
+Ao atualizar um painel, preserve o foco no botão e bloqueie novas ativações
+até a resposta. Mantenha as ações MCP disponíveis na tela durante a consulta,
+desabilitadas até confirmar o novo catálogo.
+Em MCP, diferencie configuração local de conexão confirmada. No Copilot,
+mostre as ações de inserir comandos MCP somente quando a sessão anunciar
+`mcp`. A lista de servidores configurados continua disponível sem o comando.
+Ao reconectar o Codex, recarregue os servidores e descarte links de login
+e resultados de ferramentas da conexão anterior.
+A altura disponível vem da conversa. Até 32 rem de altura,
 o cabeçalho omite a descrição e a lista permanece ao lado dos detalhes.
 Acima disso, em conversas de até 38 rem de largura, a lista fica acima
 dos detalhes e ocupa no máximo 45% da área compartilhada. Cada região
 rola separadamente. Em `/status`, as seções ficam em uma coluna até 38 rem.
+
+O [aviso de reconexão](../../apps/ui/src/ui/ConnectionError.stories.tsx)
+acompanha a largura do compositor. Mostre a causa da última tentativa e
+mantenha os detalhes técnicos recolhidos, com opção de copiar. Se o Codex
+exigir autenticação, destaque a entrada na conta. Se o histórico estiver
+indisponível, destaque Reconectar e ofereça Nova sessão como ação separada.
+Mantenha falhas exclusivas do catálogo no seletor de modelos. Ao reconectar,
+remova o aviso e preserve o rascunho.
 
 ## Composição de menus
 
@@ -402,7 +423,8 @@ usa o fluxo do editor.
   marcar respostas. Uma sugestão de título aplica a escolha imediatamente.
 - Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
   abas por aria-owns. Fechar e renomear têm controles próprios na mesma
-  faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
+  faixa de rolagem. O botão Nova aba fica logo após a última aba e permanece
+  visível fora da área rolável. Verifique a ordem após arrastar e ao editar o nome.
   Use **Abrir 20 abas** para conferir a prioridade de largura da ativa.
   As demais encolhem antes de a faixa rolar. A roda percorre a faixa sem
   trocar a seleção. Cada painel lista as abas ocultas ou cortadas, agrupadas

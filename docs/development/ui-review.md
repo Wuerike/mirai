@@ -33,6 +33,13 @@ rg -n 'SearchChoice|MenuOption|<Select|<select|combobox|listbox|aria-selected|da
 rg -n 'choice|option|listbox|aria-selected' apps/ui/src apps/desktop/src
 ```
 
+Em **Composições → Trabalho**, abra e feche abas e confira se o botão Nova aba
+acompanha a última. Abra 20 abas, role a faixa e verifique se o botão continua
+acessível ao lado do menu de abas ocultas.
+
+Em **Ações → Catálogo**, conclua a detecção e confira os cinco nomes completos
+na lateral em 800 e 556 px de conversa. Em 555 e 320 px, abra o menu de agentes.
+
 Ao revisar o catálogo de modelos, compare o compositor, a configuração inicial
 e os ajustes de sessão. Confira se descrições longas ocupam uma linha com
 reticências e se o texto completo aparece ao passar o ponteiro. Pesquise e altere o esforço pelas setas. Verifique
@@ -68,12 +75,35 @@ volte ao tamanho de fonte original. Confira se o alerta desaparece e a descriç�
 continua vinculada. Compare com o prazo de Arquivamento. Em Aparência e idioma,
 altere a posição da atividade e confira se Cores permanece no lugar.
 
-Em **Composições → Codex → Comandos**, digite `/mcp`, `/skills` e `/status`
+Em **Composições → Reconexão**, confira Histórico, Login, Inicialização e Falha
+em português e inglês, com 320 e 1440 px de largura e em alto contraste.
+Use Tab e Enter para abrir os detalhes e acessar as ações. Confira se o
+texto quebra sem ocultar os botões. Execute
+`node --test apps/desktop/test/composer-commands.mjs` após o build.
+Na janela mínima, acompanhe a mudança de causa entre tentativas e confira
+se o aviso some e o rascunho permanece ao reconectar.
+
+Em **Composições → Comandos → Comandos**, digite `/mcp`, `/skills` e `/status`
 e pressione Enter. Com o painel aberto, redimensione a conversa pelos dois
 lados de 532 px de largura e 448 px de altura. Compare as bordas com o
 compositor em 800 px e na janela mínima do Electron (500 × 480 px).
 Confira título, fechamento, rolagem até a última ação e foco após Escape.
 Filtre e selecione uma skill, use Tab nos argumentos MCP e atualize o status.
+Com resposta demorada, acione Atualizar pelo teclado e confira se o foco
+permanece no botão. No Copilot, confira se as ações de inserção permanecem
+visíveis e desabilitadas durante a consulta. Em 320 px, confira o rótulo
+Atualizar em uma linha.
+No teste do Electron, inicie o login MCP simulado e reconecte o Codex com
+o painel aberto. Volte ao mesmo servidor e confira se o link antigo sumiu.
+Repita nas variantes dos demais agentes conforme a [matriz](agent-commands.md).
+Confira o filtro Só skills quando disponível, a inserção sem envio, o seletor
+de modelo com `/model` nos cinco agentes e o aviso do OpenCode em Pedir aprovação.
+Feche o seletor com Escape e reabra imediatamente com `/model`. A digitação
+deve ir para a busca do seletor em todas as tentativas.
+Em `/mcp`, alterne servidores, confira Configurado e Desativado e teste a
+inserção de `/mcp show` no Copilot sem enviar a mensagem. Em **Copilot sem
+comando MCP**, confirme que a lista de servidores e Atualizar continuam
+disponíveis e que as ações de inserir `/mcp list` e `/mcp show` estão ausentes.
 
 Na história **Segmentos**, alterne a visualização com teclado, confira o
 nome acessível quando o texto estiver oculto e teste o bloqueio antes de
@@ -81,6 +111,8 @@ executar a consulta. Compare a troca de modo no editor, no diff, no uso da
 assinatura e em MCP. Em **Trabalho**, meça o fechamento de aba com e sem
 edição e os gatilhos dos menus. Em **Menus**, varie apenas o recuo do
 painel e confirme que a altura das opções permanece estável.
+
+Em **Composições → Comandos**, no Claude, digite `/usage` e pressione Enter. Confira o status, feche com Escape e repita com seta para baixo e Enter. Confira a inserção de `/usage-report` sem envio.
 
 ## Escolha do alcance
 
