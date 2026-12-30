@@ -71,3 +71,55 @@ test('BASE T3 C46 Previsão indisponível é distinta de zero conflitos',async t
  assert.equal(await forecast(r.dir,'missing','HEAD'),null)
  assert.deepEqual(await forecast(r.dir,r.head,r.head),[])
 })
+
+test('Base · prévia obsoleta não inicia operação e consulta posterior não grava',async t=>{
+ const r=diverge(t)
+ const project=await boundProject(t,r)
+ const p=await preview(r.dir,'develop')
+ const payload={preview:p,operationId:'outdated'}
+ r.write('local')
+ await assert.rejects(project.call('base.start',payload))
+ assert.deepEqual(await project.call('base.pending',payload),{status:'changed',op:null})
+ assert.equal(r.git('rev-parse','HEAD'),p.head)
+ assert.equal(r.read(),'local')
+ assert.equal(r.git('stash','list'),'')
+})
+
+test('Base · recibo confirma avanço perdido e nova edição não é enviada outra vez',async t=>{
+ const r=repo(t)
+ r.git('branch','feature')
+ r.write('incoming')
+ r.git('commit','-am','incoming')
+ r.git('checkout','feature')
+ r.git('remote','add','origin',r.dir)
+ const project=await boundProject(t,r)
+ const p=await preview(r.dir,'develop')
+ const payload={preview:p,operationId:'advance'}
+ assert.equal((await project.call('base.pending',payload)).status,'unknown')
+ assert.deepEqual(await project.call('base.start',payload),{op:null})
+ r.write('new draft')
+ assert.deepEqual(await project.call('base.pending',payload),{status:'completed',op:null})
+ assert.equal((await project.call('base.pending',{...payload,preview:{...p,branch:'other'}})).status,'unknown')
+ await assert.rejects(project.call('base.start',payload))
+ assert.equal(r.git('rev-parse','HEAD'),p.commit)
+ assert.equal(r.read(),'new draft')
+})
+
+test('Base · consulta encaminha para conflito pendente sem iniciar outra integração',async t=>{
+ const r=diverge(t)
+ const project=await boundProject(t,r)
+ const payload={preview:await preview(r.dir,'develop'),operationId:'conflict'}
+ const {op}=await project.call('base.start',payload)
+ assert.ok(op)
+ assert.deepEqual(await project.call('base.pending',payload),{status:'pending',op})
+})
+
+test('Base · troca do remoto para o mesmo commit exige uma nova prévia',async t=>{
+ const r=diverge(t)
+ const project=await boundProject(t,r)
+ const p=await preview(r.dir,'develop')
+ r.git('remote','set-url','origin',r.dir+'/.git')
+ await assert.rejects(project.call('base.start',{preview:p,operationId:'remote-changed'}),(e:any)=>e.issue.code==='baseStale')
+ assert.equal(r.git('rev-parse','HEAD'),p.head)
+ assert.equal(r.git('stash','list'),'')
+})

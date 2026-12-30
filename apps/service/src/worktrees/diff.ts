@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { appError,ApplicationError } from "@mirai/contracts"
 import { nativeTools } from '../environment/native'
 import { runTool, runBinaryTool } from '../environment/process'
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises'
@@ -8,22 +8,41 @@ import type { Store } from '../storage/database'
 import { checkoutStatus } from '../git/actions'
 import { readyCheckout } from '../files/files'
 
-export async function checkoutDiff(store:Store, target:Target, file?:unknown, side?:unknown) {
+export async function checkoutDiff(store:Store, target:Target, file?:unknown, side?:unknown,inspect=false) {
   const {path,commit} = readyCheckout(store,target)
   const run = (args:string[]) => runTool(nativeTools().git,['--no-optional-locks','--literal-pathspecs',...args],{cwd:path,timeout:30000,maxBuffer:16*1024*1024})
   const diff = ['diff','--find-renames','--no-ext-diff','--no-textconv','--no-color']
-  if (file !== undefined) return {path,file,...await fileDiff(path,run,diff,file,side===true)}
-  const [committed,staged,unstaged,untracked] = await Promise.all([
-    run([...diff,commit,'HEAD','--']),run([...diff,'--cached','HEAD','--']),
-    run([...diff,'--']),run(['ls-files','--others','--exclude-standard','-z']),
-  ])
-  const working = [unstaged.stdout]
-  for (const name of untracked.stdout.split('\0').filter(Boolean)) {
-    const stat = await lstat(join(path,name))
-    if (!stat.isFile() && !stat.isSymbolicLink()) continue
-    working.push(await addedPatch(run,diff,name))
+  if(file!==undefined){
+    try{return {path,file,...await fileDiff(path,run,diff,file,side===true)}}
+    catch(error){
+      if(error instanceof ApplicationError&&error.issue.code==='invalidFile')throw error
+      throw appError('gitDiffFailed')
+    }
   }
-  return {path,committed:committed.stdout,staged:staged.stdout,working:working.join('')}
+  const missing=new Set<string>()
+  async function section(label:string,args:string[]){
+    try{return (await run(args)).stdout}
+    catch{missing.add(label);return ''}
+  }
+  const [committed,staged,unstaged,untracked]=await Promise.all([
+    section('committed',[...diff,commit,'HEAD','--']),section('staged',[...diff,'--cached','HEAD','--']),
+    section('working',[...diff,'--']),section('working',['ls-files','--others','--exclude-standard','-z']),
+  ])
+  const patches=[unstaged]
+  let bytes=Buffer.byteLength(unstaged)
+  for(const name of untracked.split('\0').filter(Boolean)){
+    try{
+      const stat=await lstat(join(path,name))
+      if(!stat.isFile()&&!stat.isSymbolicLink())continue
+      const patch=await addedPatch(run,diff,name)
+      bytes+=Buffer.byteLength(patch)
+      if(bytes>16*1024*1024){missing.add('working');break}
+      patches.push(patch)
+    }catch{missing.add('working')}
+  }
+  const working=patches.join('')
+  if(missing.size&&(!inspect||!committed&&!staged&&!working))throw appError('gitDiffFailed')
+  return {path,committed,staged,working,...missing.size?{missing:[...missing]}:{}}
 }
 
 type Run = (args:string[])=>Promise<{stdout:string}>
@@ -76,8 +95,15 @@ async function fileDiff(root:string,run:Run,diff:string[],file:unknown,staged:bo
   const change=(staged?status.staged:status.changes).find(c=>c.path===file)
   const from=change?.from
   const paths=from ? [from,file] : [file]
-  const before=change?.letter==='A' || change?.letter==='U' ? null : await blob(root,run,(staged?'HEAD:':':')+(from??file))
-  const after=staged ? await blob(root,run,':'+file) : await workingVersion(root,file)
+  async function optional(read:Promise<Buffer|null|undefined>){
+    try{return await read}
+    catch(error){
+      if(error instanceof ApplicationError&&error.issue.code==='invalidFile')throw error
+      return undefined
+    }
+  }
+  const before=change?.letter==='A' || change?.letter==='U' ? null : await optional(blob(root,run,(staged?'HEAD:':':')+(from??file)))
+  const after=await optional(staged ? blob(root,run,':'+file) : workingVersion(root,file))
   let patch:string
   if (staged) patch=(await run([...diff,'--cached','--',...paths])).stdout
   else {
@@ -87,5 +113,6 @@ async function fileDiff(root:string,run:Run,diff:string[],file:unknown,staged:bo
     else if (after===null) patch=''
     else patch=await addedPatch(run,diff,file)
   }
+  if(!patch&&change&&(before===undefined||after===undefined))throw appError('gitDiffFailed')
   return {diff:patch,versions:versions(before,after,patch),...(from?{previousPath:from}:{})}
 }

@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import {syncBuiltinESMExports} from 'node:module'
+import {ApplicationError} from '@mirai/contracts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -28,4 +31,26 @@ test('prova efetiva preserva arquivos existentes e identifica negação do siste
     assert.throws(()=>verifyDirectoryWrite(path),(e:Error)=>e.message.includes(path) && /criar.*EACCES/i.test(e.message))
     assert.deepEqual(readdirSync(path),['existente'])
   }
+})
+
+for(const changed of [false,true])test(`Verificação de escrita · falha ao limpar e ${changed?'arquivo substituído':'retomada segura'}`,t=>{
+  const directory=mkdtempSync(join(tmpdir(),'mirai-probe-'))
+  t.after(()=>rmSync(directory,{recursive:true,force:true}))
+  const cleanup=(error:unknown)=>error instanceof ApplicationError&&error.issue.code==='removeProbeFailed'
+  const blocked=t.mock.method(fs,'unlinkSync',()=>{throw Object.assign(Error('denied'),{code:'EACCES'})})
+  syncBuiltinESMExports()
+  try{
+    assert.throws(()=>verifyDirectoryWrite(directory),cleanup)
+    assert.throws(()=>verifyDirectoryWrite(directory),cleanup)
+    assert.equal(readdirSync(directory).length,1)
+  }finally{blocked.mock.restore();syncBuiltinESMExports()}
+  if(changed){
+    const path=join(directory,readdirSync(directory)[0])
+    writeFileSync(path,'preservar')
+    assert.throws(()=>verifyDirectoryWrite(directory),cleanup)
+    assert.equal(fs.readFileSync(path,'utf8'),'preservar')
+    rmSync(path)
+  }
+  verifyDirectoryWrite(directory)
+  assert.deepEqual(readdirSync(directory),[])
 })

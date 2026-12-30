@@ -58,7 +58,7 @@ function apply(value:Appearance){
   }else for(const surface of ['rail','side','field','raised','hover','line','field-line','line-strong'])root.style.removeProperty('--'+surface)
   for(const listener of listeners)listener()
 }
-export function saveAppearance(value:Appearance){apply(value);void updateSettings({"workbench.colorTheme":value.preset,"mirai.colors":value.colors})}
+export function saveAppearance(value:Appearance){void updateSettings({"workbench.colorTheme":value.preset,"mirai.colors":value.colors})}
 
 export function applyColors(preset:Preset,source:Record<string,string>,custom?:Record<string,string>){
  const colors:Appearance['colors']={}

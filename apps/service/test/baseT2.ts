@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {boundProject} from './fixtures/boundProject'
 import {repo} from './fixtures/baseRepo'
 import {checkBase,shareFetch} from '../src/worktrees/checkBase'
-import {monitorBase} from '../../ui/src/explorer/baseMonitor'
+import {checkedBase,monitorBase} from '../../ui/src/explorer/baseMonitor'
 function remote(t:import('node:test').TestContext){
  const r=repo(t)
  r.git('checkout','-b','feature')
@@ -21,7 +21,7 @@ test('BASE T2 C4 Ativação consulta a origem em projetos novos e existentes com
  for(const project of [a,b,a]){
   const first=await new Promise<string>((resolve,reject)=>{
    const monitor=monitorBase(()=>project.call('base.check'),s=>{
-    if(s.error)reject(Error(s.error))
+    if(s.issue)reject(Error(s.issue.cause))
     if(s.value){monitor.stop();resolve(String(s.value.label))}
    })
   })
@@ -74,7 +74,8 @@ test('BASE T2 C10 Rede, credencial ou referência inválida permitem repetir e i
  for(const reason of ['offline','authentication failed','missing ref']){
   fail=reason
   await m.read()
-  assert.deepEqual(states.at(-1),{error:reason})
+  assert.equal((states.at(-1) as {issue:{operation:string}}).issue.operation,'base.check')
+  assert.equal(JSON.stringify(states.at(-1)).includes(reason),false)
  }
  fail=''
  await m.read()
@@ -107,4 +108,17 @@ test('BASE T2 C12 Pull continua restrito a avanço direto do upstream',async t=>
  const project=await boundProject(t,r)
  await assert.rejects(project.call('git.pull'),(e:any)=>e.issue.code==='gitPull')
  assert.equal(r.git('rev-parse','HEAD'),before)
+})
+
+test('Base · invalida contagem incorreta e impede seleção duplicada durante consulta',async()=>{
+ assert.throws(()=>checkedBase({label:'main',head:'a',commit:'b',count:-1}))
+ assert.throws(()=>checkedBase({label:'main',choices:['one','one']}))
+ assert.throws(()=>checkedBase({label:'main',count:0}))
+ assert.deepEqual(checkedBase({label:'main',local:true}),{label:'main',local:true})
+ const calls:(string|undefined)[]=[]
+ const m=monitorBase(async remote=>{calls.push(remote);return remote},()=>{})
+ await Promise.all([m.read('one'),m.read('two'),m.read()])
+ m.stop()
+ await m.read()
+ assert.deepEqual(calls,[undefined,'one'])
 })

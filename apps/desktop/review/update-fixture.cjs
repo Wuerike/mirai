@@ -25,7 +25,7 @@ exports.updateFixture = function updateFixture(dir,profile) {
   let version=existsSync(published) ? readFileSync(published,'utf8') : '0.2.0', manifest, signature, stream, attempt, response, release
   const pending=join(dir,'fixture-pending')
   if (existsSync(pending)) response='hold'
-  let sent=0
+  let sent=0,prepareError
   const tasks = new Map()
   let now = Date.now()
   const clock = {
@@ -43,8 +43,10 @@ exports.updateFixture = function updateFixture(dir,profile) {
   const controller = updateController({
     cache, packaged:true, clock, publicKey, installed, attempt:outcome,
     status:async()=>existsSync(pending) ? new Promise(()=>{}) : work,
+    availableSpace:async()=>response==='space'?0:Number.MAX_SAFE_INTEGER,
     openNotes:async url=>{metrics.notes.push(url)},
     prepare:async pkg=>{
+      if (prepareError) return prepareError
       if (attempt) {
         const {id} = attempts.begin(pkg)
         attempts.shutdown(id)
@@ -60,6 +62,13 @@ exports.updateFixture = function updateFixture(dir,profile) {
       if (url.endsWith('/latest')) {
         metrics.checks++
         if (response==='error') throw Error('offline')
+        if (response==='check-certificate') throw Object.assign(Error('SECRET /private-folder/'),{code:'CERT_HAS_EXPIRED'})
+        if (response==='check-invalid') return new Response('{SECRET')
+        if (response==='check-limited') {
+          // Align the test deadline with the renderer's wall clock.
+          now=Date.now()
+          return new Response(null,{status:429,headers:{'Retry-After':'4'}})
+        }
         if (response==='hold') await new Promise(resolve=>{release=resolve})
         const packages = installerFiles(version).map(item=>({...item,size:bytes.length,sha256}))
         const tag = 'v'+version
@@ -85,6 +94,7 @@ exports.updateFixture = function updateFixture(dir,profile) {
   return {
     controller,
     async control(value={}) {
+      if (Object.hasOwn(value,'prepareError')) prepareError=value.prepareError
       if (value.attempt) attempt=value.attempt
       if (value.version) version=value.version
       if (value.response) {
@@ -106,7 +116,9 @@ exports.updateFixture = function updateFixture(dir,profile) {
       }
       if (value.received || value.finish) {
         const next=value.received ?? bytes.length
-        stream.enqueue(bytes.subarray(sent,next))
+        const chunk=Buffer.from(bytes.subarray(sent,next))
+        if(value.corrupt&&chunk.length)chunk[0]^=1
+        stream.enqueue(chunk)
         sent=next
         if (value.finish) stream.close()
       }

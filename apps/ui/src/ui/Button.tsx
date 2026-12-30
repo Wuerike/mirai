@@ -17,7 +17,7 @@ const variants = { secondary: '', primary: 'primary', danger: 'danger', ghost: '
 /** Ação com texto. O envio exige type="submit". Loading conserva o rótulo e bloqueia ativação. */
 export function Button({deferDisabledFeedback,variant='secondary', size, loading, disabled, type='button', children, ...props}:
   Action & ButtonRole & {deferDisabledFeedback?: boolean; variant?: keyof typeof variants; children: ReactNode}) {
-  return <button {...props} type={type} className={variants[variant] || undefined} data-action="text" data-size={size} data-defer-disabled={deferDisabledFeedback||undefined}
+  return <button {...props} type={type} className={variants[variant] || undefined} data-action="text" data-variant={variant} data-size={size} data-defer-disabled={deferDisabledFeedback||undefined}
     aria-busy={loading || props['aria-busy']} disabled={disabled || loading}>
     {loading && <span className="action-spinner" aria-hidden="true"/>}{children}
   </button>

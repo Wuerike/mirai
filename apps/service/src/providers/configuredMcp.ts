@@ -61,7 +61,10 @@ export async function openCodeMcp(program:AgentProgram,mode:AccessMode){
     let repository=false
     for(let dir=cwd;dirname(dir)!==dir;dir=dirname(dir)){
       directories.unshift(dir)
-      if(await lstat(join(dir,'.git')).then(()=>true,()=>false)){repository=true;break}
+      if(await lstat(join(dir,'.git')).then(()=>true,error=>{
+        if(isRecord(error)&&error.code==='ENOENT')return false
+        throw error
+      })){repository=true;break}
     }
     for(const dir of repository?directories:[cwd]){add(dir);add(join(dir,'.opencode'))}
   }
@@ -71,9 +74,11 @@ export async function openCodeMcp(program:AgentProgram,mode:AccessMode){
     const text=await optionalFile(file)
     if(!text?.trim())continue
     const config=readConfig(text)
-    if(!isRecord(config)||!isRecord(config.mcp))continue
+    if(!isRecord(config))throw appError('agentNativeCommandUnavailable')
+    if(config.mcp===undefined)continue
+    if(!isRecord(config.mcp))throw appError('agentNativeCommandUnavailable')
     for(const [name,item] of Object.entries(config.mcp)){
-      if(!isRecord(item))continue
+      if(!isRecord(item))throw appError('agentNativeCommandUnavailable')
       const previous=servers.get(name)
       const origin=item.type==='local'?'stdio':item.type==='remote'?'HTTP':previous?.origin
       servers.set(name,entry(name,item.enabled===undefined?previous?.state==='disabled':item.enabled===false,origin))

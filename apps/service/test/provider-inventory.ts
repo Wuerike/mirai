@@ -138,3 +138,25 @@ require(process.argv[1])\n`,{mode:0o700})
   assert.deepEqual(await inspectAgent('opencode',{...here,env:{...env,MIRAI_OPENCODE_PATH:join(home,'absent')}}),
     {id:'opencode',status:'missing'})
 })
+
+test('Configuração de agentes · cliente travado não impede a detecção seguinte',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const late=pendingProbe()
+  let slow=true
+  const inventory=new AgentInventory(async id=>{
+    if(id==='codex'&&slow)return late.promise
+    return {id,status:'ready'}
+  })
+  const first=inventory.detect(here)
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  t.mock.timers.tick(25000)
+  const result=await first
+  assert.equal(result.status,'failed')
+  assert.deepEqual(result.clients.filter(client=>client.status!=='ready'),[{id:'codex',status:'failed'}])
+  slow=false
+  const current=await inventory.detect(here)
+  assert.equal(current.status,'checked')
+  late.resolve({id:'codex',status:'missing'})
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  assert.deepEqual(inventory.read(here.id),current)
+})

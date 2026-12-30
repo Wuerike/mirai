@@ -24,7 +24,7 @@ function availableAt(time:number,language:Locale){
   return date.toDateString()===new Date().toDateString()?date.toLocaleTimeString(language,{timeStyle:'short'}):
     date.toLocaleString(language,{dateStyle:'short',timeStyle:'short'})
 }
-export function updateCheckError({checkFailure,retryAt}:UpdateSnapshot, language:Locale) {
+export function updateCheckError({checkFailure,retryAt}:Pick<UpdateSnapshot,'checkFailure'|'retryAt'>, language:Locale) {
   if (retryAt && retryAt>Date.now()) return translate(language,'updateRateLimit',availableAt(retryAt,language))
   return translate(language,checkFailureKeys[checkFailure ?? 'network'])
 }

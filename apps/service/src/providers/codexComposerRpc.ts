@@ -53,6 +53,8 @@ export class CodexComposerRpc {
         if (!frame) reject(appError('codexComposerUnavailable'))
         else if (isRecord(frame.error)) reject(new RpcRequestError(String(frame.error.message ?? 'Codex'),
           typeof frame.error.code === 'number' ? frame.error.code : undefined))
+        else if (!isRecord(frame.result) && (method === 'config/value/write' || method === 'config/mcpServer/reload'))
+          reject(appError('codexComposerUnavailable'))
         else resolve(isRecord(frame.result) ? frame.result : {})
       }
       const timeout = setTimeout(finish, 12_000)

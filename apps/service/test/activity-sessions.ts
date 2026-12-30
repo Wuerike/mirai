@@ -1,6 +1,6 @@
 import {contextMessages} from '../src/sessions/handoffContext'
 import './work-cost'
-import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
+import {initialPickerFilter,readModelFavorites,saveModelFavorite,resetFavorites} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
 import { expand, shorten, pruneResourceMentions, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
@@ -375,8 +375,11 @@ test('PACK Cliente indisponível mantém a fila e a sessão',async t=>{
   paths.MIRAI_CLAUDE_PATH=join(dir,'absent')
   const waiting=command('chat.send',first)
   enqueue(store,waiting,'texto em espera',false,[])
-  await assert.rejects(call('chat.queue.sendNow',first,{id:waiting.operationId}),/Claude Code/)
+  await assert.rejects(call('chat.queue.sendNow',first,{id:queued(store,first)[0].id,expectedText:'texto em espera'}),/Claude Code/)
   assert.equal(queued(store,first)[0]?.text,'texto em espera')
+  await assert.rejects(chats['drain'](first),/Claude Code/)
+  assert.ok(queued(store,first)[0].paused)
+  assert.equal(store.events(0).filter(e=>e.kind==='queue.updated').at(-1)?.payload.cause,'queueDrainFailed')
   assert.deepEqual(chats.session(first).thread_id,null)
   assert.ok(!store.events(0).some(event=>event.kind==='chat.message'))
 })
@@ -695,6 +698,23 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
   assert.deepEqual(store.events(0),before)
 })
 
+test('chat.historyStatus consulta sem autorizar e rejeita conversa substituída',async t=>{
+  const {store,create,call,tool}=await fixture(t)
+  const {legacyConversation}=await import('./fixtures/legacy-conversation')
+  const target=await create()
+  assert.deepEqual(await call('chat.historyStatus',target),{previous:false,allowed:false})
+  const next=legacyConversation(store,target,'/clear','privado')
+  await assert.rejects(call('chat.historyStatus',target))
+  const count=store.events(0).length
+  assert.deepEqual(await call('chat.historyStatus',next,{operationId:randomUUID()}),{previous:true,allowed:false})
+  assert.equal(store.events(0).length,count)
+  await assert.rejects(tool(next,'mirai_history'),/Autorize/)
+  await call('chat.allowHistory',next)
+  assert.deepEqual(await call('chat.historyStatus',next),{previous:true,allowed:true})
+  const fresh=legacyConversation(store,next,'/new','outro')
+  assert.deepEqual(await call('chat.historyStatus',fresh),{previous:true,allowed:false})
+})
+
 test('reset e conferencia',async t=>{
   const {store,db,create,call,tool}=await fixture(t)
   const {legacyConversation}=await import('./fixtures/legacy-conversation')
@@ -719,7 +739,14 @@ test('reset e conferencia',async t=>{
 test('pendencias de encerramento',async t=>{
   const {call,chats,store,create}=await fixture(t)
   const a=await create(),req=command('provider.event',{...a,turnId:randomUUID()})
-  const blocks=async(reason:RegExp)=>{await assert.rejects(call('session.end',a),reason);assert.equal(chats.session(a).ended_at,null)}
+  async function blocks(reason:RegExp,code:string){
+    const operationId=randomUUID()
+    await assert.rejects(call('session.end',a,{},operationId),reason)
+    assert.equal(chats.session(a).ended_at,null)
+    const status=await call('session.lifecycle',a,{operationId,action:'session.end'})
+    assert.equal(status.applied,false)
+    assert.deepEqual(status.blockers,[code])
+  }
   let release!:(thread:string)=>void
   const opening=new Promise<string>(resolve=>{release=resolve})
   t.mock.method(Claude.prototype,'open',()=>opening)
@@ -727,16 +754,46 @@ test('pendencias de encerramento',async t=>{
   const send=call('chat.send',a,{text:'começar'}),end=call('session.end',a)
   release(randomUUID());await send;await assert.rejects(end,/turno/)
   store.append(req,'turn.completed',{})
-  store.append(req,'chat.task',{taskId:'background',state:'running'});await blocks(/tarefa/)
+  store.append(req,'chat.task',{taskId:'background',state:'running'});await blocks(/tarefa/,'agentTaskRunning')
   store.append(req,'chat.task',{taskId:'background',state:'completed'})
   for(const [kind,reason] of [['question',/pergunta/],['approval',/aprovação/]] as const){
-    const card={kind,requestId:randomUUID()};store.append(req,'chat.request',{...card,state:'pending'});await blocks(reason)
+    const card={kind,requestId:randomUUID()};store.append(req,'chat.request',{...card,state:'pending'});await blocks(reason,kind==='question'?'pendingQuestion':'pendingApproval')
     store.append(req,'chat.request',{...card,state:'answered'})
   }
   store.sql.prepare("INSERT INTO chat_queue VALUES('q',?,?,'op','esperar','[]',0,1,1)").run(a.sessionId!,a.conversationId!)
-  await blocks(/fila/);await call('chat.queue.remove',a,{id:'q'})
+  await blocks(/fila/,'queuedMessage');await call('chat.queue.remove',a,{id:'q'})
   await call('session.end',a)
   assert.ok(chats.session(a,true).ended_at)
+})
+
+test('Encerramento · consulta separa o recibo do estado atual e respeita a ordem dos pedidos',async t=>{
+  const {first,create,call,store,scope}=await fixture(t)
+  const other=await create()
+  const operationId=randomUUID(),end={operationId,action:'session.end'}
+  const read=()=>call('session.lifecycle',first,end)
+  const blocked=command('provider.event',{...first,turnId:randomUUID()})
+  store.append(blocked,'turn.started',{})
+  await assert.rejects(call('session.end',first,{},operationId))
+  assert.deepEqual(await read(),{target:first,ended:false,applied:false,archived:false,blockers:['activeTurnBlocker']})
+  store.append(blocked,'turn.completed',{})
+  const closing=call('session.end',first,{},operationId)
+  const status=await read()
+  await closing
+  assert.deepEqual(status,{target:first,ended:true,applied:true,archived:false,blockers:[]})
+  const resume={action:'session.resume',operationId:randomUUID()}
+  await call('session.resume',first,{},resume.operationId)
+  const events=store.events(0)
+  assert.deepEqual(await read(),{target:first,ended:false,applied:true,archived:false,blockers:[]})
+  assert.equal((await call('session.lifecycle',first,resume)).applied,true)
+  await assert.rejects(call('session.lifecycle',other,end),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  await assert.rejects(call('session.lifecycle',first,{...end,action:'session.create'}),{issue:{code:'invalidOperation',args:[]}})
+  assert.deepEqual(store.events(0),events)
+  await call('session.end',first)
+  const {token}=await call('archive.preview',scope)
+  await call('workspace.archive',scope,{token})
+  const pending={action:'session.resume',operationId:randomUUID()}
+  await assert.rejects(call('session.resume',first,{},pending.operationId),{issue:{code:'activityArchived',args:[]}})
+  assert.deepEqual(await call('session.lifecycle',first,pending),{target:first,ended:true,applied:false,archived:true,blockers:[]})
 })
 
 test('encerrar e retomar',async t=>{
@@ -829,13 +886,89 @@ test('migracao e protecoes',async t=>{
   assert.match(String(impediment(store,item)),/Sessão em uso/);await call('session.end',repo)
   assert.equal(impediment(store,item),'Terminal em uso')
   const checkoutTarget={...scope,projectId:item.projectId,worktreeId:item.id}
-  const removal=await call('worktree.remove',checkoutTarget,{confirmed:true})
+  const removal=await call('worktree.remove',checkoutTarget,{confirmed:true,token:(await call('cleanup.preview',checkoutTarget)).token})
   assert.deepEqual((removal.items as Data[]).map(row=>({...row})),[{id:item.id,state:'preserved',reason:'Terminal em uso'}])
   assert.equal((await call('terminal.read',repo,{id:term.id})).review,'git status')
   const req=command('provider.event',{...a,turnId:randomUUID()});store.append(req,'turn.started',{})
   assert.match(String(impediment(store,item)),/Tarefa em uso/)
   store.append(req,'turn.completed',{});await call('session.end',a)
   assert.throws(()=>chats.session(a),/encerrada/)
+})
+
+test('Arquivo · prazo, inspeção, recibo e restauração não confundem gerações',async t=>{
+  const {call,scope,store}=await fixture(t)
+  const action='memory.dismiss',operationId=randomUUID()
+  const {token}=await call('archive.preview',scope)
+  const payload={token,days:7}
+  const check=()=>call('archive.state',scope,{action,operationId,payload})
+  await assert.rejects(call(action,scope,{token,days:0}),{issue:{code:'enterAPositiveWholeNumberOfDays',args:[]}})
+  const terminal=await call('terminal.create',scope)
+  await assert.rejects(call(action,scope,payload,operationId),{issue:{code:'reviewTheCurrentPendingItemsAndConfirmArchiving',args:[]}})
+  assert.deepEqual(await check(),{archived:false,deleting:false,stopping:false,processes:false,applied:false,superseded:false})
+  const preview=await call('archive.preview',scope)
+  assert.ok((preview.issues as Data[]).some(item=>item.kind==='terminal'&&item.project===terminal.id))
+  payload.token=preview.token
+  await call(action,scope,payload,operationId)
+  const first=await check()
+  assert.equal(first.applied,true)
+  assert.equal(first.superseded,false)
+  assert.equal(first.processes,false)
+  assert.equal(Number(first.expiresAt)-Number(first.archivedAt),7*86400000)
+  await assert.rejects(call('workspace.archive',scope,payload),{issue:{code:'archiveStateChanged',args:[]}})
+  const restore={generation:first.generation},key=randomUUID()
+  await call('workspace.restore',scope,restore,key)
+  assert.equal((await check()).superseded,true)
+  await assert.rejects(call('workspace.archive',scope,restore),{issue:{code:'archiveStateChanged',args:[]}})
+  const second=await call('workspace.archive',scope,{token:(await call('archive.preview',scope)).token})
+  assert.notEqual(second.generation,first.generation)
+  const events=store.events(0)
+  assert.equal((await check()).superseded,true)
+  assert.equal((await call('archive.state',scope,{action:'workspace.restore',operationId:key,payload:restore})).superseded,true)
+  await assert.rejects(call('workspace.restore',scope,restore),{issue:{code:'archiveStateChanged',args:[]}})
+  await assert.rejects(call('archive.state',scope,{action,operationId,payload:{...payload,days:8}}),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  assert.deepEqual(store.events(0),events)
+})
+
+test('Memória · interrupção, nova autorização, diagnóstico seguro e revisão concorrente',async t=>{
+  const {store,scope,first,call,open}=await fixture(t)
+  await assert.rejects(call('memory.read',{...scope,workspaceId:randomUUID()}),{issue:{code:'activityUnavailable',args:[]}})
+  const id=randomUUID()
+  store.append(command('test.seed',first),'chat.message',{role:'user',text:'Mensagem anterior'})
+  store.sql.prepare("INSERT INTO activity_memory(workspace,state,generation,draft) VALUES(?,'generating',?,?)").run(scope.workspaceId!,id,'Resumo anterior')
+  await recoverService(store)
+  const interrupted=await call('memory.read',scope)
+  assert.equal(interrupted.state,'failed')
+  assert.deepEqual(interrupted.issue,{code:'memoryInterrupted',args:[]})
+  assert.equal(interrupted.memoryId,id)
+  assert.equal(interrupted.draft,'Resumo anterior')
+  const previous={expectedMemoryId:id,expectedState:'failed'}
+  await assert.rejects(call('memory.generate',scope,previous),{issue:{code:'authorizeReadingAllConversationsInTheActivity',args:[]}})
+  open.mock.mockImplementationOnce(async()=>{throw Error('SECRET /private-folder login')})
+  const failed=await call('memory.generate',scope,{...previous,authorized:true})
+  assert.equal(failed.loginRequired,true)
+  assert.equal(failed.draft,'Resumo anterior')
+  assert.doesNotMatch(JSON.stringify(failed),/SECRET|private-folder/)
+  assert.doesNotMatch(String(store.sql.prepare('SELECT error FROM activity_memory WHERE workspace=?').get(scope.workspaceId!)?.error),/SECRET/)
+  await assert.rejects(call('memory.generate',scope,{...previous,authorized:true}),{issue:{code:'revisionUnavailable',args:[]}})
+  t.mock.method(Claude.prototype,'send',async function(this:Claude,threadId:string,{text}:{text:string}){
+    assert.match(text,/Mensagem anterior/)
+    this['emit']({kind:'item',threadId,item:{kind:'text',itemId:'draft',text:'Para conferir',streaming:false,at:0}})
+    this['emit']({kind:'completed',threadId,at:1,status:'completed',durationMs:1})
+    return randomUUID()
+  })
+  const retry=await call('memory.generate',scope,{authorized:true,expectedMemoryId:failed.memoryId,expectedState:'failed'})
+  assert.equal(retry.draft,'Para conferir')
+  const revision={expectedState:'review',expectedMemoryId:retry.memoryId}
+  await assert.rejects(call('memory.dismiss',scope,{...revision,expectedMemoryId:id}),{issue:{code:'revisionUnavailable',args:[]}})
+  const key=randomUUID(),payload={...revision,text:'Aprovado'}
+  await call('memory.approve',scope,payload,key)
+  const before=store.events(0)
+  await assert.rejects(call('memory.approve',scope,{...revision,text:'Atrasado'}),{issue:{code:'revisionUnavailable',args:[]}})
+  await call('memory.approve',scope,payload,key)
+  const saved=await call('memory.read',scope)
+  assert.equal(saved.memoryId,key)
+  assert.equal(saved.approved,'Aprovado')
+  assert.deepEqual(store.events(0),before)
 })
 
 test('MEM-01 exige autorização e verifica o ciclo da memória no arquivamento', async t => {
@@ -1950,12 +2083,12 @@ test('PICKER-C56 Erro genérico não vira limite ou falta de cota',async t=>{
   const f=await configuredTransfer(t,'other')
   assert.equal((await f.confirm()).state,'rejected')
   const rejected=f.store.events(0).find(event=>event.kind==='handoff.rejected')
-  assert.deepEqual([rejected?.payload.phase,rejected?.payload.reason,rejected?.payload.text],['delivery','other','Rejeição retornada'])
+  assert.deepEqual([rejected?.payload.phase,rejected?.payload.reason,rejected?.payload.text],['delivery','other',undefined])
   const summary=await configuredTransfer(t)
   summary.summary.mock.mockImplementationOnce(async()=>{throw Error('Falha de origem')})
   assert.equal((await summary.confirm('summary')).state,'rejected')
   const sourceFailure=summary.store.events(0).find(event=>event.kind==='handoff.rejected')
-  assert.deepEqual([sourceFailure?.payload.phase,sourceFailure?.payload.reason,sourceFailure?.payload.text],['summary','other','Falha de origem'])
+  assert.deepEqual([sourceFailure?.payload.phase,sourceFailure?.payload.reason,sourceFailure?.payload.text],['summary','other',undefined])
 })
 
 test('PICKER-C57 Rejeição demonstrada preserva a configuração da origem',async t=>{
@@ -1985,6 +2118,7 @@ test('PICKER-C60 Mudança da conversa ou acesso exige nova confirmação',async 
     if(change==='message')f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Novo contexto após revisão'})
     else await f.call('session.setAccessMode',f.first,{accessMode:'ask-for-approval'})
     await assert.rejects(f.confirm(),/nova prévia/)
+    assert.equal((await f.call('handoff.status',f.first,{id:f.prepared.id})).state,'cancelled')
     assert.equal(f.inputs.length,0)
     const fresh=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
     assert.notEqual(fresh.id,f.prepared.id)
@@ -3363,6 +3497,39 @@ function putTitleOffer(store:Store,target:Target,names=['Busca de chats','Nomes 
   return offer
 }
 
+test('NAME-25 terminal recusa nome anterior desatualizado e mantém o recibo original',async t=>{
+  const {scope,call,store}=await fixture(t)
+  const {id,name}=await call('terminal.create',scope)
+  const operationId=randomUUID(),payload={id,name:'Console',previousName:name}
+  store.sql.exec("CREATE TRIGGER reject_terminal_receipt BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'write failure'); END")
+  await assert.rejects(call('terminal.rename',scope,payload,operationId),/write failure/)
+  store.sql.exec('DROP TRIGGER reject_terminal_receipt')
+  assert.equal(((await call('terminal.list',scope)).terminals as Data[]).find(row=>row.id===id)?.name,name)
+  const saved=await call('terminal.rename',scope,payload,operationId)
+  await assert.rejects(call('terminal.rename',scope,{...payload,name:'Atrasado'}),{issue:{code:'invalidTerminalName',args:[]}})
+  assert.deepEqual(await call('terminal.rename',scope,payload,operationId),saved)
+  assert.equal(((await call('terminal.list',scope)).terminals as Data[]).find(row=>row.id===id)?.name,'Console')
+})
+
+test('NAME-25 verifica nome localizado, conflito e recibo da escolha sem repetir gravações',async t=>{
+  const {first,call,store,chats,create}=await fixture(t)
+  const {title}=await call('session.name',first,{language:'en'})
+  assert.equal(title,'Session 1')
+  await call('session.rename',first,{title:'Pesquisa',previousTitle:title,language:'en'})
+  await assert.rejects(call('session.rename',first,{title:'Atrasado',previousTitle:title,language:'en'}),{issue:{code:'invalidTitle',args:[]}})
+  assert.equal(chats.session(first).title,'Pesquisa')
+  const other=await create(),offer=putTitleOffer(store,other)
+  const operationId=randomUUID(),payload={offerId:offer.id,decision:'accept',title:offer.names[0]}
+  const check=()=>call('session.name',other,{operationId,payload})
+  assert.equal((await check()).offerId,offer.id)
+  assert.equal((await check()).decided,false)
+  await call('session.decideTitle',other,payload,operationId)
+  const before=store.events(0)
+  assert.deepEqual(await check(),{title:payload.title,offerId:null,decided:true})
+  await assert.rejects(call('session.name',first,{operationId,payload}),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  assert.deepEqual(store.events(0),before)
+})
+
 test('NAME-05 AC-05 nome manual conserva regras existentes sem o limite de 50 caracteres',async t=>{
   const {first,call,store,chats}=await fixture(t)
   const title='  Nome manual com os detalhes completos da investigação e mais de cinquenta caracteres! 🎉  '
@@ -4148,3 +4315,860 @@ test('NATURAL-03 sessão recebe orientação para responder à origem com a ferr
 })
 import './baseT1'
 import './baseT5'
+
+test('Nova aba · verifica a sessão pelo pedido exato e distingue a sessão encerrada',async t=>{
+  const {call,scope}=await fixture(t)
+  const request={action:'session.create',operationId:randomUUID(),payload:{}}
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'missing'})
+  const result=await call(request.action,scope,request.payload,request.operationId)
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'created',result})
+  const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
+  await assert.rejects(call('tabs.created',other,request))
+  await assert.rejects(call('tabs.created',scope,{...request,payload:{title:'outra'}}))
+  await assert.rejects(call('tabs.created',scope,{...request,action:'workspace.create'}))
+  await call('session.end',result.target as Target)
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'closed'})
+})
+
+test('Nova aba · verificação lê o terminal criado e nunca inicia outro processo',async t=>{
+  const {call,scope,store}=await fixture(t)
+  const request={action:'terminal.create',operationId:randomUUID(),payload:{}}
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'missing'})
+  assert.equal(liveTerminalCount(store),0)
+  const result=await call(request.action,scope,request.payload,request.operationId)
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'created',result})
+  assert.equal(liveTerminalCount(store),1)
+  await call('terminal.close',scope,{id:result.id})
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'closed'})
+})
+
+test('Guia de projetos · não troca a branch de uma pasta registrada por outra janela',async t=>{
+  const f=await repositoriesForSelection(t)
+  const path=join(f.dir,'Disponível')
+  const request={path,reference:'alternativa',registerOnly:true}
+  await assert.rejects(f.call('project.save',env,request),
+    error=>error instanceof ApplicationError&&error.issue.code==='invalidProject')
+  const projects=(await f.call('catalog.list',env)).projects as {path:string;reference:string}[]
+  assert.deepEqual(projects.filter(item=>item.path===path).map(item=>item.reference),['main'])
+})
+
+test('Catálogo de projetos · nova leitura após recusa preserva os cadastros e não repete gravações',async t=>{
+  const {store,call,selection}=await repositoriesForSelection(t)
+  const before=store.events(0)
+  const prepare=store.sql.prepare.bind(store.sql)
+  const blocked=t.mock.method(store.sql,'prepare',(sql:string)=>{
+    if(sql.includes('FROM projects ORDER BY'))throw Object.assign(new Error('catalog unavailable'),{code:'EACCES'})
+    return prepare(sql)
+  })
+  await assert.rejects(call('catalog.list',env),{code:'EACCES'})
+  blocked.mock.restore()
+  const catalog=await call('catalog.list',env)
+  const projects=catalog.projects as {id:string;reference:string;environmentId:string}[]
+  assert.deepEqual(projects.map(p=>p.id).sort(),selection.map(p=>p.projectId).sort())
+  assert.ok(projects.every(p=>p.reference==='main'&&p.environmentId===env.environmentId))
+  assert.deepEqual(await call('catalog.list',env),catalog)
+  assert.deepEqual(store.events(0),before)
+})
+
+test('Pastas locais · recusa raiz incorreta, branch removida e caminho redirecionado antes do cadastro',async t=>{
+  const {dir,call,store}=await fixture(t)
+  const path=join(dir,'Portal')
+  const child=join(path,'src')
+  mkdirSync(child,{recursive:true})
+  const git=(...args:string[])=>execFileSync('git',['-C',path,'-c','user.email=test@example.org','-c','user.name=Teste',...args],{stdio:'pipe'})
+  const issue=(code:string)=>(error:unknown)=>error instanceof ApplicationError&&error.issue.code===code
+  await assert.rejects(call('project.branches',env,{path}),issue('notAGitRepository'))
+  git('init','-q','-b','main')
+  assert.deepEqual((await call('project.branches',env,{path})).branches,[])
+  git('commit','--allow-empty','-qm','base')
+  await assert.rejects(call('project.branches',env,{path:child}),issue('enterTheGitCloneRoot'))
+  const selected=await call('project.branches',env,{path})
+  const payload={path:selected.path,reference:'main',registerOnly:true}
+  const alias=join(dir,'Atalho')
+  await fs.promises.symlink(path,alias,'junction')
+  await assert.rejects(call('project.save',env,{...payload,path:alias}),issue('invalidProject'))
+  git('branch','-m','atual')
+  await assert.rejects(call('project.save',env,payload),issue('selectAnAvailableBranchInTheClone'))
+  assert.deepEqual((await call('catalog.list',env)).projects,[])
+  const request=command('project.save',env,{...payload,reference:'atual'})
+  const saved=await dispatch(store,request)
+  assert.deepEqual(await dispatch(store,request),saved)
+  const rows=(await call('catalog.list',env)).projects as {id:string;reference:string}[]
+  assert.deepEqual(rows.map(p=>[p.id,p.reference]),[[saved.id,'atual']])
+})
+
+test('Clone selecionado · não inclui outro repositório se a raiz cadastrada passar a apontar para ele',async t=>{
+  const {dir,call,scope,selection}=await repositoriesForSelection(t)
+  const path=join(dir,'Disponível')
+  const backup=join(dir,'Original')
+  const before=await call('workspace.projects',scope)
+  const catalog=await call('catalog.list',env)
+  await fs.promises.rename(path,backup)
+  const chosen={projectId:selection[0].projectId,reference:'main'}
+  await assert.rejects(call('workspace.addProjects',scope,{selection:[chosen]}),
+    error=>error instanceof ApplicationError&&error.issue.code==='cloneDirectoryUnavailable')
+  await fs.promises.symlink(join(dir,'Em revisão'),path,'junction')
+  await assert.rejects(call('project.branches',env,{path,projectId:selection[1].projectId}),
+    error=>error instanceof ApplicationError&&error.issue.code==='unknownProject')
+  await assert.rejects(call('project.branches',env,{path,projectId:chosen.projectId}),
+    error=>error instanceof ApplicationError&&error.issue.code==='enterTheGitCloneRoot')
+  await assert.rejects(call('workspace.addProjects',scope,{selection:[chosen]}),
+    error=>error instanceof ApplicationError&&error.issue.code==='enterTheGitCloneRoot')
+  assert.deepEqual(await call('workspace.projects',scope),before)
+  assert.deepEqual(await call('catalog.list',env),catalog)
+  await fs.promises.unlink(path)
+  await fs.promises.rename(backup,path)
+  const result=await call('project.branches',env,{path,projectId:chosen.projectId})
+  assert.equal(result.path,path)
+  assert.deepEqual(result.branches,['alternativa','main'])
+})
+
+test('Detalhes do projeto · não confunde leituras incompletas com uma árvore limpa',async t=>{
+  const {dir,call,selection}=await repositoriesForSelection(t)
+  const path=join(dir,'Disponível')
+  const project={path,projectId:selection[0].projectId,reference:'main'}
+  const read=()=>call('project.details',env,project)
+  const normal=await read()
+  assert.equal(normal.changes,0)
+  assert.equal(normal.unavailable,undefined)
+  const index=join(path,'.git','index')
+  const original=existsSync(index)?readFileSync(index):undefined
+  writeFileSync(index,'invalid')
+  const partial=await read()
+  assert.equal(partial.changes,undefined)
+  assert.deepEqual(partial.unavailable,['changes','upstream'])
+  assert.deepEqual(partial.branches,normal.branches)
+  if(original)writeFileSync(index,original)
+  else rmSync(index)
+  assert.deepEqual(await read(),normal)
+})
+
+test('Detalhes do projeto · protege a branch atual e recusa um projeto diferente antes de abrir o editor',async t=>{
+  const {dir,call,selection,store}=await repositoriesForSelection(t)
+  const path=join(dir,'Disponível')
+  const project={path,projectId:selection[0].projectId,previousReference:'main',reference:'alternativa'}
+  const save=command('project.save',env,project)
+  const result=await dispatch(store,save)
+  assert.equal(result.id,project.projectId)
+  assert.deepEqual(await dispatch(store,save),result)
+  await assert.rejects(call('project.save',env,{...project,reference:'main'}),
+    error=>error instanceof ApplicationError&&error.issue.code==='invalidProject')
+  const rows=(await call('catalog.list',env)).projects as {id:string;reference:string}[]
+  assert.equal(rows.find(p=>p.id===project.projectId)?.reference,'alternativa')
+  for(const action of ['project.details','project.editor','project.save']){
+    await assert.rejects(call(action,env,{...project,projectId:selection[1].projectId}),
+      error=>error instanceof ApplicationError&&error.issue.code==='unknownProject')
+  }
+})
+
+test('Exclusão · consulta não repete trabalho após interrupção entre disco e banco',async t=>{
+  const {store,scope,path,call}=await fixture(t)
+  const {generation}=await call('workspace.archive',scope)
+  const query=()=>call('workspace.deletionStatus',scope,{generation})
+  await assert.rejects(call('workspace.deletionStatus',scope),{issue:{code:'selectTheArchiveToDelete',args:[]}})
+  assert.deepEqual(await query(),{status:'unchanged'})
+  await call('workspace.restore',scope,{generation})
+  const current=await call('workspace.archive',scope)
+  assert.deepEqual(await query(),{status:'changed'})
+  await assert.rejects(call('workspace.delete',scope,{generation}),{issue:{code:'archiveStateChanged',args:[]}})
+  assert.ok(existsSync(path))
+  const payload={generation:current.generation}
+  const check=()=>call('workspace.deletionStatus',scope,payload)
+  store.sql.exec("CREATE TRIGGER pause_deletion BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT,'write failure'); END")
+  await assert.rejects(call('workspace.delete',scope,payload),/write failure/)
+  assert.equal(existsSync(path),false)
+  const before=store.events(0)
+  assert.equal((await call('archive.state',scope)).deleting,true)
+  assert.deepEqual(await check(),{status:'pending',step:'disk-done'})
+  await assert.rejects(call('workspace.restore',scope,payload),{issue:{code:'deletionInProgress',args:[]}})
+  await assert.rejects(call('cleanup.confirm',scope,{confirmed:true}),{issue:{code:'deletionInProgress',args:[]}})
+  assert.deepEqual(store.events(0),before)
+  store.sql.exec('DROP TRIGGER pause_deletion')
+  await assert.rejects(call('workspace.delete',scope,payload),{issue:{code:'deletionInProgress',args:[]}})
+  assert.deepEqual(await check(),{status:'pending',step:'disk-done'})
+  const {CleanupScheduler}=await import('../src/lifecycle/scheduler')
+  const scheduler=new CleanupScheduler(store)
+  try{
+    for(let i=0;i<50&&(await check()).status==='pending';i++)await new Promise(resolve=>setTimeout(resolve,10))
+    assert.deepEqual(await check(),{status:'deleted'})
+    assert.deepEqual(await query(),{status:'changed'})
+    assert.equal(store.events(0).filter(e=>e.kind==='workspace.deleted').length,1)
+  }finally{scheduler.suspend(true)}
+})
+
+test('Exclusão · expiração bloqueada por outro repositório permite restaurar a atividade intacta',async t=>{
+  const {store,scope,path,call}=await fixture(t)
+  const {generation}=await call('workspace.archive',scope)
+  const nested=join(path,'independente','.git')
+  mkdirSync(nested,{recursive:true})
+  store.sql.prepare('UPDATE archived_workspaces SET expires_at=0 WHERE workspace_id=?').run(scope.workspaceId!)
+  const {CleanupScheduler}=await import('../src/lifecycle/scheduler')
+  const scheduler=new CleanupScheduler(store)
+  try{
+    for(let i=0;i<50&&!(await call('archive.state',scope)).deletionFailed;i++)await new Promise(resolve=>setTimeout(resolve,10))
+    assert.deepEqual(await call('workspace.deletionStatus',scope,{generation}),{status:'unchanged',failed:true})
+    await call('workspace.restore',scope,{generation})
+    assert.equal(existsSync(nested),true)
+    assert.equal((await call('archive.state',scope)).archived,false)
+  }finally{scheduler.suspend(true)}
+})
+
+test('Terminais · recusa do recibo devolve a lista vazia e encerra o processo iniciado',async t=>{
+  const {call,scope,store}=await fixture(t)
+  store.sql.exec("CREATE TEMP TRIGGER fail_terminal_create BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'receipt failure'); END")
+  const operationId=randomUUID()
+  await assert.rejects(call('terminal.create',scope,{},operationId),/receipt failure/)
+  store.sql.exec('DROP TRIGGER fail_terminal_create')
+  await packWait(()=>liveTerminalCount(store)===0)
+  assert.deepEqual(await call('terminal.list',scope),{terminals:[]})
+  assert.deepEqual(await call('tabs.created',scope,{action:'terminal.create',operationId,payload:{}}),{status:'missing'})
+  const item=await call('terminal.create',scope,{},operationId)
+  assert.equal(item.name,'1')
+  assert.equal(liveTerminalCount(store),1)
+})
+
+test('Terminais · verificar a saída respeita a atividade e não fecha outro processo',async t=>{
+  const {store,call,scope}=await fixture(t)
+  const other=(await call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  const {id}=await call('terminal.create',scope)
+  const second=await call('terminal.create',scope)
+  const status=()=>call('terminal.status',scope,{id})
+  assert.deepEqual(await status(),{status:'running'})
+  await assert.rejects(call('terminal.status',other,{id}),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
+  await assert.rejects(call('terminal.status',scope,{}),{issue:{code:'invalidTerminal',args:[]}})
+  await call('terminal.close',scope,{id})
+  assert.ok(['closing','ended'].includes(String((await status()).status)))
+  await packWait(()=>liveTerminalCount(store)===1)
+  assert.deepEqual(await status(),{status:'ended'})
+  assert.deepEqual(await status(),{status:'ended'})
+  assert.deepEqual(await call('terminal.status',scope,{id:second.id}),{status:'running'})
+  assert.deepEqual((await call('terminal.list',scope)).terminals,[second])
+})
+
+test('Terminal aberto · consulta a abertura original e confirma entrada sem registrar texto no perfil',async t=>{
+  const {scope,call,store}=await fixture(t)
+  const request={action:'terminal.open',operationId:randomUUID(),payload:{}}
+  const item=await call('terminal.open',scope)
+  assert.deepEqual(await call(request.action,scope,request.payload,request.operationId),item)
+  assert.deepEqual(await call('tabs.created',scope,request),{status:'created',result:item})
+  const id=item.id,operationId=randomUUID()
+  const query=()=>call('terminal.status',scope,{id,operationId})
+  assert.deepEqual(await query(),{status:'running',reviewPending:false})
+  await call('terminal.write',scope,{id,input:'x'},operationId)
+  await call('terminal.write',scope,{id,input:'x'},operationId)
+  assert.deepEqual(await query(),{status:'running',reviewPending:false,accepted:true})
+  await assert.rejects(call('terminal.write',scope,{id,input:'y'},operationId),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  assert.equal(store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get(operationId),undefined)
+  assert.equal(liveTerminalCount(store),1)
+  for(let i=0;i<512;i++)await call('terminal.write',scope,{id,input:''})
+  for(let i=0;i<3;i++)assert.deepEqual(await query(),{status:'running',reviewPending:false})
+  assert.equal(liveTerminalCount(store),1)
+})
+
+test('Terminal aberto · a confirmação da revisão não reenvia a linha ao processo',async t=>{
+  const {scope,call,store}=await fixture(t)
+  const {id}=await call('terminal.create',scope,{command:'revisar',intent:'review'})
+  const operationId=randomUUID()
+  const query=()=>call('terminal.status',scope,{id,operationId})
+  assert.deepEqual(await query(),{status:'running',reviewPending:true})
+  const submit=()=>call('terminal.submitReview',scope,{id,input:':'},operationId)
+  assert.deepEqual(await submit(),{accepted:true})
+  assert.deepEqual(await submit(),{accepted:true})
+  for(let i=0;i<513;i++)await call('terminal.write',scope,{id,input:''})
+  await assert.rejects(call('terminal.write',scope,{id,input:':'},operationId),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  assert.deepEqual(await query(),{status:'running',reviewPending:false,accepted:true})
+  assert.equal((await call('terminal.read',scope,{id})).review,undefined)
+  assert.equal(store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get(operationId),undefined)
+  await assert.rejects(call('terminal.submitReview',scope,{id,input:':'}),{issue:{code:'revisionUnavailable',args:[]}})
+})
+
+test('Terminal aberto · cursor e dimensão inválidos não interrompem a leitura atual',async t=>{
+  const {scope,call,store}=await fixture(t)
+  const {id}=await call('terminal.create',scope)
+  await assert.rejects(call('terminal.read',scope,{id,after:-1}),{issue:{code:'invalidCursor',args:[]}})
+  await assert.rejects(call('terminal.resize',scope,{id,cols:0,rows:20}),{issue:{code:'invalidDimension',args:[]}})
+  await assert.rejects(call('terminal.write',scope,{id,input:1}),{issue:{code:'invalidTerminalInput',args:[]}})
+  await call('terminal.resize',scope,{id,cols:80,rows:20})
+  const {end}=await call('terminal.read',scope,{id})
+  const reader=randomUUID()
+  const next=call('terminal.read',scope,{id,after:end,wait:true,reader})
+  await call('terminal.cancelRead',scope,{id,reader})
+  assert.ok(Number((await next).end)>=Number(end))
+  assert.equal(liveTerminalCount(store),1)
+  assert.deepEqual(await call('terminal.status',scope,{id}),{status:'running'})
+})
+
+test('chat.connectionStatus confirma reconexão única sem enviar mensagens',async t=>{
+  const {call,store,first,sent,open}=await fixture(t)
+  const status=()=>call('chat.connectionStatus',first,{provider:'claude',operationId:randomUUID()})
+  assert.deepEqual(await status(),{status:'disconnected'})
+  await assert.rejects(call('chat.reconnect',first,{provider:'codex'}))
+  await assert.rejects(call('chat.connectionStatus',{...first,conversationId:randomUUID()}))
+  assert.equal(open.mock.callCount(),0)
+  const reconnect=()=>call('chat.reconnect',first,{provider:'claude'})
+  const attempts=[reconnect(),reconnect()]
+  assert.deepEqual(await status(),{status:'pending'})
+  assert.deepEqual(await Promise.all(attempts),[{connected:true},{connected:true}])
+  assert.deepEqual(await status(),{status:'connected'})
+  assert.equal(store.events(0).filter(e=>e.kind==='provider.reconnected').length,1)
+  assert.equal(open.mock.callCount(),1)
+  assert.equal(sent.length,0)
+})
+
+test('chat.connectionStatus após recusa não reconecta ao consultar',async t=>{
+  const {call,first,open}=await fixture(t,{offline:true})
+  await assert.rejects(call('chat.reconnect',first))
+  const before=open.mock.callCount()
+  assert.deepEqual(await call('chat.connectionStatus',first),{status:'disconnected'})
+  assert.equal(open.mock.callCount(),before)
+})
+
+test('chat.connectionStatus não deixa reconexão pendente quando a instalação falha',async t=>{
+  const providers=fixtureProviders()
+  const {store,first,call}=await fixture(t,{providers})
+  providers.checkInstallation=async()=>{throw appError('providerUnavailable','claude')}
+  await assert.rejects(call('chat.reconnect',first))
+  assert.deepEqual(await call('chat.connectionStatus',first),{status:'disconnected'})
+  assert.equal(store.events(0).filter(event=>event.kind==='provider.intervention').length,1)
+})
+
+test('Histórico de mensagens conserva a causa tipada e o primeiro resultado de cada turno',async t=>{
+  const {chats,store,first}=await fixture(t)
+  const session=chats.session(first)
+  const app=await chats.connect(session)
+  for(const rejection of ['quota','context','other'] as const){
+    const turnId=randomUUID()
+    const result={kind:'completed' as const,threadId:session.thread_id!,turnId,at:Date.now(),durationMs:50}
+    chats['onEvent'](session,app,{...result,status:'failed',rejection,text:'SECRET'})
+    chats['onEvent'](session,app,{...result,status:'completed'})
+    const events=store.events(0).filter(e=>e.kind==='turn.completed'&&e.target.turnId===turnId)
+    assert.equal(events.length,1)
+    assert.equal(events[0].payload.status,'failed')
+    assert.deepEqual(events[0].payload.issue,rejection==='other'?undefined:
+      appError(rejection==='quota'?'turnQuotaExhausted':'turnContextExceeded').issue)
+  }
+})
+
+test('Histórico de mensagens valida o destino do arquivo e consulta linguagens sem criar terminal',async t=>{
+  const {call,path,first,store}=await fixture(t)
+  writeFileSync(join(path,'local.txt'),'teste')
+  const count=store.events(0).length
+  await assert.rejects(call('files.resolveLink',{...first,conversationId:randomUUID()},{href:'local.txt'}))
+  await assert.rejects(call('files.resolveLink',first,{href:'%GG'}),e=>e instanceof ApplicationError&&e.issue.code==='invalidPath')
+  assert.equal((await call('files.resolveLink',first,{href:'local.txt#L1'})).path,'local.txt')
+  assert.ok(Array.isArray((await call('terminal.languages',env)).languages))
+  assert.equal(store.events(0).length,count)
+})
+
+test('Bloco de código confirma escrita pelo recibo sem abrir outro terminal',async t=>{
+  const {first,call,store}=await fixture(t)
+  for(const intent of ['review','execute']){
+    const operationId=randomUUID()
+    const payload={command:'echo Mirai',intent}
+    const request={operationId,action:'terminal.create',payload}
+    const verify=()=>call('tabs.created',first,request)
+    assert.deepEqual(await verify(),{status:'missing'})
+    const create=()=>call(request.action,first,payload,operationId)
+    const result=await create()
+    const count=store.events(0).length
+    assert.deepEqual(await create(),result)
+    assert.deepEqual(await verify(),{status:'created',result})
+    const query=()=>call('terminal.status',first,{id:result.id,operationId})
+    assert.deepEqual(await query(),intent==='review'?{status:'running',reviewPending:true}:
+      {status:'running',reviewPending:false,accepted:true})
+    assert.deepEqual(await query(),await query())
+    assert.equal(store.events(0).length,count)
+    await assert.rejects(call('tabs.created',first,{...request,payload:{...payload,command:'echo other'}}))
+    await call('terminal.close',first,{id:result.id})
+    assert.deepEqual(await verify(),{status:'closed'})
+  }
+})
+
+test('Bloco de código rejeita conversa substituída ou intenção inválida antes de iniciar processo',async t=>{
+  const {first,call,store}=await fixture(t)
+  const payload={command:'echo Mirai',intent:'execute'}
+  await assert.rejects(call('terminal.create',{...first,conversationId:randomUUID()},payload))
+  await assert.rejects(call('terminal.create',first,{...payload,intent:['execute']}))
+  assert.equal(liveTerminalCount(store),0)
+})
+
+test('Detalhe da ferramenta confere a conversa quando o mesmo identificador reaparece',async t=>{
+  const {first,store,chats,call}=await fixture(t)
+  const {legacyConversation}=await import('./fixtures/legacy-conversation')
+  const itemId=randomUUID()
+  const read=(target:Target)=>call('chat.output',target,{itemId,inspectOutput:true})
+  const add=(target:Target,output:string)=>chats.recordItem(chats.session(target),command('provider.event',target),
+    {kind:'tool',itemId,name:'Read',state:'completed',input:{},at:Date.now(),truncated:true,output:output.slice(0,3)},output)
+  add(first,'anterior')
+  const next=legacyConversation(store,first,'/clear','texto')
+  await assert.rejects(read(next))
+  const count=store.events(0).length
+  assert.deepEqual(await read(first),{itemId,conversationId:first.conversationId,cut:false,output:'anterior'})
+  assert.equal(store.events(0).length,count)
+  add(next,'x'.repeat(2**20+1))
+  await assert.rejects(read(first))
+  const {cut,output}=await read(next)
+  assert.equal(cut,true)
+  assert.equal(String(output).length,2**20)
+  add(next,'x'.repeat(2**20-1)+'🌱')
+  assert.equal((await read(next)).output,'x'.repeat(2**20-1))
+  await assert.rejects(read({...next,workspaceId:randomUUID()}))
+})
+
+test('Detalhe da ferramenta distingue arquivo novo de versão anterior indisponível',async t=>{
+  const {first,tool,path}=await fixture(t)
+  const save=async()=>JSON.parse(await tool(first,'mirai_file',{operation:'write',path:'tool.txt',content:'texto'}))
+  assert.equal((await save()).replaced,undefined)
+  const replaced=await save()
+  assert.equal(replaced.replaced,true)
+  assert.equal(replaced.previousUnavailable,undefined)
+  writeFileSync(join(path,'tool.txt'),Buffer.from([0,255]))
+  assert.equal((await save()).previousUnavailable,true)
+  assert.equal(readFileSync(join(path,'tool.txt'),'utf8'),'texto')
+})
+
+test('Subagentes preservam a falha diante de progresso atrasado e aceitam o resumo final',async()=>{
+  const {createTranslator}=await import('../src/providers/translate')
+  const translator=createTranslator('.')
+  const base={type:'system' as const,session_id:'one',task_id:'job',tool_use_id:'tool'}
+  const start={...base,subtype:'task_started',description:'Review'}
+  assert.equal(translator.message(start).length,1)
+  translator.message({...base,subtype:'task_updated',patch:{status:'failed'}})
+  assert.deepEqual(translator.message(start),[])
+  assert.deepEqual(translator.message({...base,subtype:'task_progress'}),[])
+  assert.deepEqual(translator.message({...base,subtype:'task_updated',patch:{status:'running'}}),[])
+  const [result]=translator.message({...base,subtype:'task_notification',status:'failed',summary:'partial'})
+  assert.ok(result.kind==='task'&&result.task.state==='failed'&&result.task.summary==='partial')
+  assert.equal(translator.message({...start,tool_use_id:'other'}).length,1)
+  assert.deepEqual(translator.message({...base,subtype:'task_notification',status:'completed'}),[])
+})
+
+test('Subagentes com os mesmos IDs em sessões distintas são recuperados separadamente',async t=>{
+  const {store,db,first,create}=await fixture(t)
+  const other=await create()
+  for(const target of [first,other]){
+    const req=command('provider.event',{...target,turnId:'same'})
+    store.append(req,'chat.task',{taskId:'same',toolUseId:'call',description:'Review',state:'running',startedAt:1,at:1})
+    store.append(req,'chat.item',{kind:'tool',itemId:'call',name:'Agent',input:{},state:'running',at:1})
+  }
+  const reopened=new Store(db,'test'),restored=chatsFor(reopened,fixtureProviders())
+  try{
+    for(const target of [first,other]){
+      const events=reopened.events(0).filter(e=>e.target.sessionId===target.sessionId)
+      for(const kind of ['chat.task','chat.item'])
+        assert.equal(events.findLast(e=>e.kind===kind)?.payload.state,'unfinished')
+      assert.equal(events.some(e=>e.kind==='chat.message'),false)
+    }
+  }finally{await restored.close();reopened.close()}
+})
+
+test('Compositor consulta envio em trânsito, aceito e na fila sem reenviar nem divulgar o texto',async t=>{
+  const {call,first,create,chats,sent,store}=await fixture(t)
+  const id=randomUUID()
+  const status=(operationId:string)=>call('chat.sendStatus',first,{operationId})
+  assert.deepEqual(await status(id),{status:'missing'})
+  const send=()=>call('chat.send',first,{text:'privado'},id)
+  const one=send()
+  assert.deepEqual(await status(id),{status:'pending'})
+  await one
+  assert.deepEqual(await status(id),{status:'accepted'})
+  await send()
+  assert.equal(sent.length,1)
+  const other=await create()
+  assert.deepEqual(await call('chat.sendStatus',other,{operationId:id}),{status:'unknown'})
+  await assert.rejects(call('chat.sendStatus',{...first,conversationId:randomUUID()},{operationId:id}))
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'running',{configurable:true,value:true})
+  const queuedId=randomUUID()
+  await call('chat.send',first,{text:'na fila'},queuedId)
+  const count=store.events(0).length
+  assert.deepEqual(await status(queuedId),{status:'queued'})
+  assert.equal(store.events(0).length,count)
+  const row=store.sql.prepare('SELECT id FROM chat_queue WHERE operation=?').get(queuedId)
+  await call('chat.queue.remove',first,{id:row?.id})
+  assert.deepEqual(await status(queuedId),{status:'changed'})
+  assert.equal(sent.length,1)
+})
+
+test('Compositor protege turno seguinte na parada e confere conclusão sem nova interrupção',async t=>{
+  const {call,first,chats,store}=await fixture(t)
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'running',{configurable:true,value:true})
+  const turnId=randomUUID(),operationId=randomUUID()
+  const request=command('provider.event',{...first,turnId})
+  const status=()=>call('chat.stopStatus',first,{operationId,expectedTurnId:turnId})
+  const stop=()=>call('chat.stop',first,{expectedTurnId:turnId},operationId)
+  let attempts=0
+  app.interrupt=async()=>{attempts++;if(attempts===1)throw Error('offline')}
+  store.append(request,'turn.started',{at:1})
+  const failed=stop()
+  assert.deepEqual(await status(),{status:'pending'})
+  await assert.rejects(failed,/offline/)
+  assert.deepEqual(await status(),{status:'running'})
+  await stop()
+  store.append(request,'turn.completed',{status:'interrupted',at:2})
+  assert.deepEqual(await status(),{status:'stopped'})
+  store.append(command('provider.event',{...first,turnId:randomUUID()}),'turn.started',{at:3})
+  assert.deepEqual(await status(),{status:'changed'})
+  await stop()
+  await assert.rejects(call('chat.stop',first,{expectedTurnId:turnId}))
+  assert.equal(attempts,2)
+})
+
+const attachmentSample={name:'sample.gif',mediaType:'image/gif',data:'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}
+
+test('Anexos de mensagens ficam restritos à conversa original e recusam conteúdo alterado',async t=>{
+  const {store,first,call,create}=await fixture(t)
+  const {legacyConversation}=await import('./fixtures/legacy-conversation')
+  const payload={text:'foto',images:[attachmentSample]}
+  const operationId=randomUUID()
+  await call('chat.send',first,payload,operationId)
+  await call('chat.send',first,payload,operationId)
+  const row=store.sql.prepare('SELECT id FROM chat_attachments').all()
+  assert.equal(row.length,1)
+  const id=String(row[0].id)
+  const read=(target:Target)=>call('chat.attachment',target,{id,inspectAttachment:true})
+  assert.deepEqual(await read(first),{...attachmentSample,id,conversationId:first.conversationId})
+  await assert.rejects(read(await create()))
+  const next=legacyConversation(store,first,'/new','texto')
+  await assert.rejects(read(next))
+  assert.deepEqual(await read(first),{...attachmentSample,id,conversationId:first.conversationId})
+  const path=join(store.dir,'attachments',id)
+  writeFileSync(path,'invalid')
+  await assert.rejects(read(first),{issue:{code:'invalidImages',args:[]}})
+  rmSync(path)
+  await assert.rejects(read(first),{issue:{code:'imageNotFound',args:[]}})
+})
+
+test('Anexos de mensagens são removidos quando o recibo falha antes do envio',async t=>{
+  const {store,call,first,sent}=await fixture(t)
+  assert.throws(()=>readImages([{...attachmentSample,data:attachmentSample.data+'!'}]))
+  assert.throws(()=>readImages([{...attachmentSample,mediaType:'image/png'}]))
+  store.sql.exec("CREATE TEMP TRIGGER fail_attach BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'receipt failure'); END")
+  await assert.rejects(call('chat.send',first,{text:'foto',images:[attachmentSample,attachmentSample]}),/receipt failure/)
+  assert.deepEqual(readdirSync(join(store.dir,'attachments')),[])
+  assert.equal(store.sql.prepare('SELECT id FROM chat_attachments').all().length,0)
+  assert.equal(sent.length,0)
+})
+
+test('Anexos de mensagens ausentes não removem a mensagem da fila',async t=>{
+  const {store,call,first,chats,sent}=await fixture(t)
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'running',{configurable:true,value:true})
+  await call('chat.send',first,{text:'foto',images:[attachmentSample]})
+  const attachmentId=String(store.sql.prepare('SELECT id FROM chat_attachments').get()?.id)
+  const {id}=store.sql.prepare('SELECT id FROM chat_queue').get()!
+  assert.equal((await call('chat.attachment',first,{id:attachmentId,inspectAttachment:true})).data,attachmentSample.data)
+  rmSync(join(store.dir,'attachments',attachmentId))
+  Object.defineProperty(app,'running',{configurable:true,value:false})
+  await assert.rejects(call('chat.queue.sendNow',first,{id}),{issue:{code:'imageNotFound',args:[]}})
+  await assert.rejects(chats['drain'](first),{issue:{code:'imageNotFound',args:[]}})
+  assert.equal(store.events(0).filter(e=>e.kind==='queue.updated').at(-1)?.payload.cause,'imageNotFound')
+  assert.equal(store.sql.prepare('SELECT paused FROM chat_queue WHERE id=?').get(id)?.paused,1)
+  assert.equal(sent.length,0)
+})
+
+test('Sugestões de comandos recusam outro agente antes de abrir uma conexão',async t=>{
+  const {first,call,open,sent}=await fixture(t)
+  await assert.rejects(call('chat.commands',first,{provider:'codex',connect:true,refresh:true}),
+    {issue:{code:'agentNativeCommandContextChanged',args:[]}})
+  assert.equal(open.mock.callCount(),0)
+  const offline=await call('chat.commands',first,{provider:'claude',connect:false})
+  assert.equal(offline.status,'loading')
+  assert.equal(open.mock.callCount(),0)
+  const result=await call('chat.commands',first,{provider:'claude',connect:true})
+  assert.equal(result.status,'empty')
+  assert.equal(sent.length,0)
+})
+
+test('Fila confere o recibo exato e protege a versão antes de editar, remover e enviar',async t=>{
+  const {store,call,first,create,sent}=await fixture(t)
+  const other=await create()
+  enqueue(store,command('chat.send',first),'privado',false)
+  const {id}=queued(store,first)[0]
+  const operationId=randomUUID()
+  const original={id,expectedText:'privado'}
+  const edit={...original,text:'alterado'}
+  const status={action:'chat.queue.edit',operationId,...edit}
+  assert.deepEqual(await call('chat.queue.status',first,status),{status:'waiting'})
+  await call(status.action,first,edit,operationId)
+  const count=store.events(0).length
+  assert.deepEqual(await call('chat.queue.status',first,status),{status:'applied'})
+  assert.deepEqual(await call('chat.queue.status',other,status),{status:'unknown'})
+  assert.deepEqual(await call('chat.queue.status',first,{...status,text:'outro'}),{status:'unknown'})
+  for(const action of ['chat.queue.edit','chat.queue.remove','chat.queue.sendNow']){
+    await assert.rejects(call(action,first,edit),{issue:{code:'thisMessageIsNoLongerQueued',args:[]}})
+    assert.deepEqual(await call('chat.queue.status',first,{action,operationId:randomUUID(),...original}),{status:'changed'})
+  }
+  assert.equal(store.events(0).length,count)
+  assert.equal(queued(store,first)[0].text,'alterado')
+  assert.equal(sent.length,0)
+  const remove={id,expectedText:'alterado'}
+  const key=randomUUID()
+  await call('chat.queue.remove',first,remove,key)
+  assert.deepEqual(await call('chat.queue.status',first,{action:'chat.queue.remove',operationId:key,...remove}),{status:'applied'})
+  assert.deepEqual(await call('chat.queue.status',first,{...status,operationId:randomUUID()}),{status:'gone'})
+})
+
+test('Fila recusa retomada com seleção alterada e confirma o recibo após retomada',async t=>{
+  const {store,call,first,chats}=await fixture(t)
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'running',{configurable:true,value:true})
+  for(const text of ['A','B'])enqueue(store,command('chat.send',first),text,false)
+  store.sql.prepare('UPDATE chat_queue SET paused=1 WHERE session=?').run(first.sessionId!)
+  const expectedIds=queued(store,first).map(item=>item.id)
+  const action='chat.queue.resume',operationId=randomUUID()
+  await assert.rejects(call(action,first,{expectedIds:[...expectedIds].reverse()}),{issue:{code:'thisMessageIsNoLongerQueued',args:[]}})
+  assert.ok(queued(store,first).every(item=>item.paused))
+  const status={action,operationId,expectedIds}
+  assert.deepEqual(await call('chat.queue.status',first,status),{status:'waiting'})
+  await call(action,first,{expectedIds},operationId)
+  assert.deepEqual(await call('chat.queue.status',first,status),{status:'applied'})
+  assert.ok(queued(store,first).every(item=>!item.paused))
+})
+
+test('Acesso da sessão distingue modo pendente, cancelamento e alteração concorrente',async t=>{
+  const {first,call,chats,store}=await fixture(t,{accessMode:'ask-for-approval'})
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'running',{configurable:true,value:true})
+  const payload={accessMode:'full-access',expectedMode:'ask-for-approval',expectedNextMode:null}
+  const key=randomUUID()
+  const status=(operationId:string)=>call('session.accessStatus',first,{operationId,...payload})
+  assert.equal((await status(key)).status,'unchanged')
+  const result=await call('session.setAccessMode',first,payload,key)
+  assert.deepEqual(result,{accessMode:'ask-for-approval',nextAccessMode:'full-access'})
+  const count=store.events(0).length
+  assert.deepEqual(await status(key),{status:'applied',...result,connected:true,hasProviderSession:!!chats.session(first).thread_id})
+  assert.equal((await status(randomUUID())).status,'changed')
+  await assert.rejects(call('session.setAccessMode',first,payload),{issue:{code:'deliveryStateChanged',args:[]}})
+  assert.equal(store.events(0).length,count)
+  await call('session.setAccessMode',first,{...payload,accessMode:'ask-for-approval',expectedNextMode:'full-access'})
+  assert.equal((await status(key)).status,'changed')
+  assert.equal(chats.session(first).next_access_mode,null)
+  await call('session.setAccessMode',first,payload,key)
+  assert.equal(chats.session(first).next_access_mode,null)
+})
+
+test('Acesso da sessão confirma gravação local e desconexão se o provedor recusa aplicar',async t=>{
+  const {first,call,chats,create}=await fixture(t,{accessMode:'full-access'})
+  const app=await chats.connect(chats.session(first))
+  Object.defineProperty(app,'reopenOnAccessChange',{value:false})
+  app.setAccess=async()=>{throw Error('SECRET')}
+  const operationId=randomUUID()
+  const payload={accessMode:'ask-for-approval',expectedMode:'full-access',expectedNextMode:null}
+  await assert.rejects(call('session.setAccessMode',first,payload,operationId),/SECRET/)
+  const read={operationId,...payload}
+  assert.deepEqual(await call('session.accessStatus',first,read),{status:'applied',connected:false,
+    hasProviderSession:!!chats.session(first).thread_id,accessMode:'ask-for-approval',nextAccessMode:null})
+  assert.equal((await call('session.accessStatus',await create(),read)).status,'unknown')
+  assert.equal((await call('session.accessStatus',first,{...read,accessMode:'full-access'})).status,'unknown')
+  await assert.rejects(call('session.accessStatus',{...first,conversationId:randomUUID()},read))
+})
+
+test('Seletor preserva favoritos inválidos até confirmar uma cópia e detecta falha de gravação',()=>{
+  const storage=favoriteStorage()
+  const key='mirai.modelFavorites'
+  const model={provider:'codex' as const,value:'one',displayName:'One',description:''}
+  storage.setItem(key,'{')
+  assert.equal(saveModelFavorite(storage,model),'invalidResponse')
+  assert.equal(resetFavorites({...storage,setItem:()=>{}},'{'),'deliveryStateChanged')
+  assert.equal(storage.getItem(key),'{')
+  const backups:string[]=[]
+  assert.equal(resetFavorites({...storage,setItem:(k,v)=>{if(k!==key)backups.push(v);storage.setItem(k,v)}},'{'),undefined)
+  assert.deepEqual(backups,['{'])
+  assert.equal(storage.getItem(key),'[]')
+  assert.equal(saveModelFavorite({...storage,setItem:()=>{}},model),'deliveryStateChanged')
+  assert.equal(saveModelFavorite(storage,model,'{'),'deliveryStateChanged')
+  assert.equal(readModelFavorites(storage).size,0)
+})
+
+test('Seletor exige recibo e configuração atual para confirmar sem repetir',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:''}])
+  const {first,call,store,create}=await fixture(t)
+  const payload={provider:'claude',model:'one',expected:{provider:'claude',model:'default',effort:null}}
+  const operationId=randomUUID()
+  const read={operationId,...payload}
+  const status=(data:Data)=>call('chat.configurationStatus',first,data)
+  assert.deepEqual(await status(read),{status:'unchanged'})
+  await call('chat.configure',first,payload,operationId)
+  const before=store.events(0).length
+  assert.deepEqual(await status(read),{status:'applied'})
+  assert.deepEqual(await status({...read,operationId:randomUUID()}),{status:'changed'})
+  assert.deepEqual(await status({...read,model:'other'}),{status:'unknown'})
+  await assert.rejects(call('chat.configure',first,payload),{issue:{code:'deliveryStateChanged',args:[]}})
+  assert.equal(store.events(0).length,before)
+  assert.deepEqual(await call('chat.configurationStatus',await create(),read),{status:'unknown'})
+})
+
+test('Seletor desconecta configuração parcial se o recibo falhar',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:''}])
+  const update=t.mock.method(Claude.prototype,'setModel',async()=>{})
+  const {first,call,store,chats}=await fixture(t)
+  await chats.connect(chats.session(first))
+  const operationId=randomUUID()
+  const payload={provider:'claude',model:'one',expected:{provider:'claude',model:'default',effort:null}}
+  store.sql.exec("CREATE TEMP TRIGGER fail_choice BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'receipt failure'); END")
+  await assert.rejects(call('chat.configure',first,payload,operationId),/receipt failure/)
+  assert.equal(update.mock.callCount(),1)
+  assert.equal(chats.connectedProvider(first.sessionId!),undefined)
+  assert.deepEqual(await call('chat.configurationStatus',first,{operationId,...payload}),{status:'unchanged'})
+})
+
+test('Troca consulta a prévia sem conteúdo e cancelar impede nova entrega',async t=>{
+  const f=await configuredTransfer(t)
+  const {id}=f.prepared
+  const status=()=>f.call('handoff.status',f.first,{id})
+  const other=await f.create()
+  const count=f.store.events(0).length
+  assert.deepEqual(await status(),{id,state:'ready',resume:false,source:'claude',configuration:{provider:'codex',model:'depth',effort:'high'}})
+  assert.deepEqual(await f.call('handoff.status',other,{id}),{id,state:'missing'})
+  assert.equal(f.store.events(0).length,count)
+  await f.call('handoff.cancel',f.first,{id})
+  assert.deepEqual(await status(),{id,state:'cancelled',resume:false})
+  assert.equal((await f.confirm()).state,'cancelled')
+  assert.equal(f.inputs.length,0)
+})
+
+test('Troca informa preparo pendente e filtra texto de falha do resumo',async t=>{
+  const f=await configuredTransfer(t)
+  const {id}=f.prepared
+  const status=()=>f.call('handoff.status',f.first,{id})
+  let release!:()=>void,start!:()=>void
+  const resume=new Promise<void>(resolve=>{release=resolve})
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  f.summary.mock.mockImplementationOnce(async()=>{start();await resume;throw Error('SECRET /private-folder')})
+  const result=f.confirm('summary')
+  await ready
+  try{assert.deepEqual(await status(),{id,state:'pending',resume:false})}finally{release()}
+  assert.doesNotMatch(JSON.stringify(await result),/SECRET/)
+  assert.deepEqual(await status(),{id,state:'rejected',phase:'summary',reason:'other',resume:false})
+  assert.doesNotMatch(JSON.stringify(f.store.events(0)),/SECRET/)
+  assert.equal(f.inputs.length,0)
+})
+
+test('Troca exige prova antes de promover o destino mesmo ao perder a resposta',async t=>{
+  const f=await configuredTransfer(t,'disconnect')
+  const {id}=f.prepared
+  const status=()=>f.call('handoff.status',f.first,{id})
+  await f.confirm()
+  await assert.rejects(f.call('handoff.cancel',f.first,{id}),{issue:{code:'handoffAlreadySent',args:[]}})
+  assert.deepEqual(await status(),{id,state:'uncertain',phase:'delivery',resume:false})
+  f.receiveReceipt('   ')
+  assert.equal((await f.call('handoff.check',f.first,{id})).state,'uncertain')
+  f.receiveReceipt('turn-transfer-confirmed')
+  assert.equal((await status()).state,'uncertain')
+  assert.equal((await f.call('handoff.check',f.first,{id})).state,'delivered')
+  assert.deepEqual(await status(),{id,state:'delivered',resume:false})
+  assert.equal(f.inputs.length,1)
+})
+
+test('Aprovação confirma somente a resposta exata sem divulgar motivos nem repetir a decisão',async t=>{
+  const {store,chats,call,first,create}=await fixture(t,{accessMode:'ask-for-approval'})
+  const other=await create()
+  const answer=chats.requests.authorize(first,{kind:'approval',tool:'Write',input:{content:'SECRET'}})
+  const requestId=approvalCard(store,first)
+  const payload={requestId,decision:'deny',message:'SECRET'}
+  const operationId=randomUUID()
+  const status=(id:string)=>call('chat.responseStatus',first,{...payload,operationId:id})
+  assert.deepEqual(await status(operationId),{status:'pending'})
+  await assert.rejects(call('chat.respond',first,{requestId,decision:['allow']}),{issue:{code:'invalidDecision',args:[]}})
+  await call('chat.respond',first,payload,operationId)
+  assert.deepEqual(await answer,{decision:'deny',message:'SECRET'})
+  const count=store.events(0).length
+  assert.deepEqual(await status(operationId),{status:'applied',state:'denied'})
+  assert.deepEqual(await status(randomUUID()),{status:'changed',state:'denied'})
+  assert.deepEqual(await call('chat.responseStatus',first,{...payload,operationId,message:'outro'}),{status:'unknown'})
+  assert.deepEqual(await call('chat.responseStatus',other,{...payload,operationId}),{status:'missing'})
+  await call('chat.respond',first,payload,operationId)
+  await assert.rejects(call('chat.respond',first,{requestId,decision:'allow'}),{issue:{code:'thisRequestWasAlreadyAnswered',args:[]}})
+  assert.equal(store.events(0).length,count)
+})
+
+test('Aprovação expirada não autoriza nem passa para o próximo cartão',async t=>{
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const controller=new AbortController()
+  const ask={kind:'approval' as const,tool:'Write',input:{}}
+  const expired=chats.requests.authorize(first,{...ask,signal:controller.signal})
+  const requestId=approvalCard(store,first)
+  const next=chats.requests.authorize(first,ask)
+  const nextId=approvalCard(store,first)
+  controller.abort()
+  assert.equal((await expired).decision,'expired')
+  const read={operationId:randomUUID(),requestId,decision:'allowSession'}
+  assert.deepEqual(await call('chat.responseStatus',first,read),{status:'expired'})
+  await assert.rejects(call('chat.respond',first,{requestId,decision:'allowSession'}),{issue:{code:'thisRequestWasAlreadyAnswered',args:[]}})
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
+  assert.deepEqual(await call('chat.responseStatus',first,{...read,requestId:nextId}),{status:'pending'})
+  await call('chat.respond',first,{requestId:nextId,decision:'allow'})
+  assert.equal((await next).decision,'allow')
+})
+
+test('Aprovação não mantém concessão se o recibo falhar',async t=>{
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const wait=chats.requests.authorize(first,{kind:'approval',tool:'Write',input:{}})
+  const requestId=approvalCard(store,first)
+  const payload={requestId,decision:'allowSession'}
+  const operationId=randomUUID()
+  store.sql.exec("CREATE TEMP TRIGGER fail_approval BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'receipt failure'); END")
+  await assert.rejects(call('chat.respond',first,payload,operationId),/receipt failure/)
+  assert.deepEqual(await call('chat.responseStatus',first,{operationId,...payload}),{status:'pending'})
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
+  assert.equal(approvalCard(store,first),requestId)
+  store.sql.exec('DROP TRIGGER fail_approval')
+  await call('chat.respond',first,{requestId,decision:'deny'})
+  assert.equal((await wait).decision,'deny')
+})
+
+test('Perguntas validam campos sem consumir o cartão e preservam nomes especiais e escolhas',async t=>{
+  const {first,store,call,chats}=await fixture(t)
+  const questions=['__proto__','constructor','opcional'].map((question,i)=>({question,options:[],multiSelect:i===1,required:i!==2}))
+  const pending=chats.requests.authorize(first,{kind:'question',tool:'AskUserQuestion',questions,input:{}})
+  const requestId=approvalCard(store,first)
+  const answers={['__proto__']:['SECRET'],constructor:['A','B'],opcional:[]}
+  const write=(data:Data)=>call('chat.respond',first,{requestId,answers:data})
+  for(const invalid of [{...answers,constructor:[{}]},{...answers,['__proto__']:['A','B']},{...answers,unknown:'EXTRA'}]){
+    await assert.rejects(write(invalid),{issue:{code:'invalidAnswer',args:[]}})
+    assert.equal(approvalCard(store,first),requestId)
+  }
+  await assert.rejects(write({constructor:['A']}),{issue:{code:'answerAllQuestions',args:[]}})
+  const operationId=randomUUID()
+  const status=(id:string)=>call('chat.responseStatus',first,{requestId,answers,operationId:id})
+  assert.deepEqual(await status(operationId),{status:'pending'})
+  await call('chat.respond',first,{requestId,answers},operationId)
+  const answer=await pending
+  assert.deepEqual({...answer.answers},{['__proto__']:'SECRET',constructor:'A, B'})
+  assert.deepEqual({...answer.selections},{['__proto__']:['SECRET'],constructor:['A','B']})
+  const count=store.events(0).length
+  assert.deepEqual(await status(operationId),{status:'applied',state:'answered'})
+  assert.deepEqual(await status(randomUUID()),{status:'changed',state:'answered'})
+  assert.deepEqual(await call('chat.responseStatus',first,{operationId,requestId,answers:{}}),{status:'unknown'})
+  assert.equal(store.events(0).length,count)
+})
+
+test('Perguntas expiradas não aceitam texto tardio nem reutilizam a decisão anterior',async t=>{
+  const {first,store,call,chats}=await fixture(t)
+  const controller=new AbortController()
+  const pending=chats.requests.authorize(first,{kind:'question',tool:'AskUserQuestion',input:{},signal:controller.signal,
+    questions:[{question:'Escolha',options:[],multiSelect:false}]})
+  const requestId=approvalCard(store,first)
+  controller.abort()
+  assert.equal((await pending).decision,'expired')
+  const payload={requestId,answers:{Escolha:'SECRET'}}
+  await assert.rejects(call('chat.respond',first,payload),{issue:{code:'thisRequestWasAlreadyAnswered',args:[]}})
+  assert.deepEqual(await call('chat.responseStatus',first,{operationId:randomUUID(),...payload}),{status:'expired'})
+  assert.doesNotMatch(JSON.stringify(store.events(0)),/SECRET/)
+})
+
+test('Revisão de comando · texto vazio ou de controle não abre um processo nem consome a revisão',async t=>{
+ const {scope,call,store}=await fixture(t)
+ const invalid=['','  \n','\x00',':\x1b[2J',':\x7f',':\x9b']
+ for(const command of invalid)await assert.rejects(call('terminal.create',scope,{command,intent:'review'}),{issue:{code:'invalidTerminalAction',args:[]}})
+ assert.equal(liveTerminalCount(store),0)
+ const {id}=await call('terminal.create',scope,{command:':',intent:'review'})
+ for(const input of invalid){
+  const operationId=randomUUID()
+  await assert.rejects(call('terminal.submitReview',scope,{id,input},operationId),{issue:{code:'invalidTerminalInput',args:[]}})
+  assert.deepEqual(await call('terminal.status',scope,{id,operationId}),{status:'running',reviewPending:true})
+ }
+ assert.deepEqual(await call('terminal.submitReview',scope,{id,input:':\t\r\n:'}),{accepted:true})
+})

@@ -27,6 +27,7 @@ export function AnchoredPanel({id,label,className,trigger,onDismiss,onKeyDown,ch
       if (event.target instanceof Node && !element.contains(event.target) && !trigger?.current?.contains(event.target)) onDismiss('outside')
     }
     const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('.recovery-layer:has([aria-expanded=true])')) return
       if (event.key !== 'Escape' || event.isComposing || document.querySelector(':popover-open, dialog:modal')) return
       if (trigger && !element.contains(document.activeElement) && document.activeElement !== trigger.current) return
       event.preventDefault()

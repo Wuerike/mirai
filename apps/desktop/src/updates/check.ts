@@ -77,7 +77,11 @@ export function retryTime(response: Response, now: number) {
     const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000
     if (Number.isSafeInteger(reset)) until = Math.max(until, reset)
   }
-  return Number.isSafeInteger(until) && until > now ? until : undefined
+  if (Number.isSafeInteger(until) && until > now && until <= 8_640_000_000_000_000) return until
+  // Back off even if the server omitted a usable reset time.
+  if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
+    return now + 60_000
+  }
 }
 
 async function limited(response: Response, max: number) {
@@ -138,6 +142,8 @@ export async function check({ installed, publicKey, previous = {}, transport = f
     }
     const bytes = await limited(response, 1024 * 1024)
     const release: PublishedRelease = JSON.parse(bytes.toString('utf8'))
+    if (!isRecord(release) || typeof release.tag_name !== 'string' ||
+        typeof release.draft !== 'boolean' || typeof release.prerelease !== 'boolean') throw Error('Invalid release response')
     delete cache.etag
     delete cache.signed
     delete cache.current

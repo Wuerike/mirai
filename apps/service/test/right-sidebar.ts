@@ -1,4 +1,10 @@
-import { moveItem, orderedItems, readOrder } from '../../ui/src/workspaces/sidebarOrder'
+import {exclusive} from '../src/git/baseIntegration'
+import {insertSnippet,composerKey,composerFills} from '../../ui/src/chat/composerTarget'
+import {untitledDraftPath,type TabStrip,type UntitledTab} from '@mirai/contracts'
+import {imageBytes,relativePath as documentPath} from '../../ui/src/files/ImageView'
+import {releaseFiles,openFilePaths} from '../src/files/use'
+import {openPulls} from '../src/projects/pulls'
+import { loadOrder, moveItem, orderedItems, persistOrder, readOrder } from '../../ui/src/workspaces/sidebarOrder'
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -16,7 +22,7 @@ import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExp
   readExplorerWidth, rootOpen, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
 import { createdFile, createdFolder, duplicated, moved, pasted, renamed, type Call } from '../../ui/src/explorer/operations'
 import { VisibleFiles } from '../../ui/src/explorer/visibleFiles'
-import { parseClipboardFiles } from '../../desktop/src/clipboardFiles'
+import { parseClipboardFiles, readClipboardFiles } from '../../desktop/src/clipboardFiles'
 import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
@@ -1223,6 +1229,9 @@ test('ordem de inclusão antiga, reordenação isolada e inclusão posterior',as
   assert.deepEqual(await order(f.scope),[a,b])
   await f.call('workspace.reorderProjects',f.scope,{projectIds:[b,a]})
   assert.deepEqual(await order(other),[a,b])
+  await assert.rejects(f.call('workspace.reorderProjects',f.scope,{previousProjectIds:[a,b],projectIds:[a,b]}),
+    error=>error instanceof ApplicationError&&error.issue.code==='theActivityProjectsChangedRefreshTheList')
+  assert.deepEqual(await order(f.scope),[b,a])
   const c=f.checkout().target.projectId!
   assert.deepEqual(await order(f.scope),[b,a,c])
   await assert.rejects(f.call('workspace.reorderProjects',f.scope,{projectIds:[a,b,b]}))
@@ -1423,3 +1432,1371 @@ import './baseT2'
 import './baseT3'
 import './baseT4'
 import './baseT6'
+
+test('Sincronização local · consulta o recibo sem repetir pull e bloqueia uma revisão desatualizada',async t=>{
+  const {dir,store,call,checkout}=await fixture(t)
+  const {cwd:source}=checkout()
+  const path=join(dir,'Portal')
+  gitIn(dir,'clone','-q',source,path)
+  const reference='main'
+  const {id:projectId}=await call('project.save',env,{path,reference})
+  const details=(syncOperationId:string)=>call('project.details',env,{path,reference,projectId,syncOperationId})
+  const initial=await details('unknown')
+  assert.equal(initial.syncState,'unknown')
+  assert.equal(initial.busy,false)
+  assert.equal(initial.head,gitIn(path,'rev-parse','HEAD'))
+  const payload={projectId,path,reference,expectedHead:initial.head,expectedCurrent:initial.current,expectedUpstream:initial.upstream}
+  const first=command('project.pull',env,payload)
+  gitIn(source,'commit','--allow-empty','-qm','segunda revisão')
+  const expected=gitIn(source,'rev-parse','HEAD')
+  await dispatch(store,first)
+  gitIn(source,'commit','--allow-empty','-qm','terceira revisão')
+  const receipt=await details(first.operationId)
+  assert.equal(receipt.syncState,'completed')
+  assert.equal(receipt.head,expected)
+  assert.equal((await dispatch(store,first)).head,expected)
+  await assert.rejects(dispatch(store,{...first,payload:{...payload,expectedHead:expected}}),
+    error=>(error as {issue?:{code:string}}).issue?.code==='invalidProject')
+  for(let i=0;i<10;i++)assert.equal((await details(first.operationId)).head,expected)
+  const stale=command('project.pull',env,payload)
+  await assert.rejects(dispatch(store,stale),error=>(error as {issue?:{code:string}}).issue?.code==='invalidProject')
+  assert.equal((await details(stale.operationId)).syncState,'failed')
+  assert.equal(gitIn(path,'rev-parse','HEAD'),expected)
+  const reopened=new Store(join(dir,'mirai.sqlite'),env.environmentId)
+  try{
+    const query=command('project.details',env,{path,reference,projectId,syncOperationId:first.operationId})
+    assert.equal((await dispatch(reopened,query)).syncState,'unknown')
+  }finally{reopened.close()}
+  for(let i=0;i<128;i++){
+    await assert.rejects(dispatch(store,command('project.pull',env,payload)),{issue:{code:'invalidProject',args:[]}})
+  }
+  assert.equal((await details(first.operationId)).syncState,'unknown')
+  assert.equal(gitIn(path,'rev-parse','HEAD'),expected)
+  const refreshed=await call('project.pull',env,{...payload,expectedHead:expected})
+  assert.equal(refreshed.head,gitIn(source,'rev-parse','HEAD'))
+  assert.equal(refreshed.busy,false)
+})
+
+test('Sincronização local · uma segunda janela não inicia outro Git no mesmo clone durante o pull',async t=>{
+  const {dir,store,call,checkout}=await fixture(t)
+  const {cwd:source}=checkout()
+  const path=join(dir,'Portal')
+  gitIn(dir,'clone','-q',source,path)
+  const reference='main'
+  const {id:projectId}=await call('project.save',env,{path,reference})
+  const payload={projectId,path,reference,expectedHead:gitIn(path,'rev-parse','HEAD'),expectedCurrent:'main',expectedUpstream:'origin/main'}
+  gitIn(source,'commit','--allow-empty','-qm','outra revisão')
+  const hook=join(path,'.git','hooks','post-merge')
+  writeFileSync(hook,'#!/bin/sh\ntouch .git/started\nfor i in $(seq 1 100); do test -e .git/release && break; sleep 0.05; done\n',{mode:0o755})
+  const first=command('project.pull',env,payload)
+  const operation=dispatch(store,first)
+  try{
+    await t.waitFor(()=>assert.ok(existsSync(join(path,'.git','started'))),{timeout:8000})
+    const snapshot=await call('project.details',env,{path,projectId,reference,syncOperationId:first.operationId})
+    assert.equal(snapshot.busy,true)
+    assert.equal(snapshot.syncState,'running')
+    await assert.rejects(call('project.remove',env,{path,projectId}),
+      error=>error instanceof ApplicationError&&error.issue.code==='operationInProgress')
+    await assert.rejects(call('project.fetch',env,payload),error=>(error as {issue?:{code:string}}).issue?.code==='operationInProgress')
+  }finally{
+    writeFileSync(join(path,'.git','release'),'')
+    assert.equal((await operation).syncState,'completed')
+  }
+})
+
+test('Pull requests do projeto · separa falta de acesso, lista vazia e destino alterado sem expor stderr',async t=>{
+  const {checkout,store,call}=await fixture(t)
+  const {cwd:path,target}=checkout()
+  const expectedOrigin='https://github.com/Example/Portal'
+  const request=command('project.pulls',env,{path,projectId:target.projectId,expectedOrigin})
+  const issue=(code:string)=>(error:unknown)=>{
+    assert.ok(error instanceof ApplicationError)
+    assert.equal(error.issue.code,code)
+    assert.doesNotMatch(JSON.stringify(error.issue),/SECRET/)
+    return true
+  }
+  await assert.rejects(call('project.pulls',env,request.payload),issue('githubOriginMissing'))
+  gitIn(path,'remote','add','origin','git@github.com:Example/Portal.git')
+  for(const [code,stderr,expected] of [['ENOENT','','installTheGithubCliGhToSeePull'],[4,'','githubSignIn'],
+    [1,'HTTP 401','githubSignIn'],[1,'HTTP 403','projectPullsDenied'],[1,'timeout','pullsUnavailable']] as const){
+    await assert.rejects(openPulls(store,request,async()=>{throw Object.assign(Error('SECRET'),{code,stderr:stderr+' SECRET'})}),issue(expected))
+  }
+  assert.deepEqual(await openPulls(store,request,async origin=>{assert.equal(origin,expectedOrigin);return '[]'}),{pulls:[]})
+  const row={number:8,title:'Example',headRefName:'example',url:expectedOrigin+'/pull/8',author:{login:'demo'},isDraft:false,updatedAt:'2026-01-02T00:00:00Z'}
+  const result=await openPulls(store,request,async()=>JSON.stringify([row]))
+  assert.equal(result.pulls[0].author,'demo')
+  for(const response of ['SECRET','{}',JSON.stringify([row,row]),JSON.stringify([{...row,url:'https://example.org/SECRET'}])]){
+    await assert.rejects(openPulls(store,request,async()=>response),issue('invalidResponse'))
+  }
+  await assert.rejects(openPulls(store,request,async()=>{
+    gitIn(path,'remote','set-url','origin','git@github.com:Example/Other.git')
+    return '[]'
+  }),issue('theOriginRemoteIsNotOnGithub'))
+})
+
+test('Pull requests do projeto · conta gerenciada e autor removido usam o mesmo contrato da interface',async t=>{
+  const {checkout,store}=await fixture(t)
+  const {cwd:path,target}=checkout()
+  const expectedOrigin='https://github.com/example_team/portal'
+  gitIn(path,'remote','add','origin',expectedOrigin)
+  const request=command('project.pulls',env,{path,projectId:target.projectId,expectedOrigin})
+  const row={number:1,title:'Test',author:null,headRefName:'test',url:expectedOrigin+'/pull/1',isDraft:false,updatedAt:'2026-01-02T00:00:00Z'}
+  const {pulls}=await openPulls(store,request,async()=>JSON.stringify([row]))
+  const {checkedPulls}=await import('../../ui/src/projects/pullRequests')
+  assert.equal(checkedPulls(pulls,expectedOrigin)[0].author,'')
+})
+
+test('Descadastro · bloqueia projetos em uso por uma ou várias atividades e conserva os vínculos',async t=>{
+  const {checkout,call,store}=await fixture(t)
+  const {target,cwd:path}=checkout()
+  const projectId=target.projectId!
+  const attempt=()=>call('project.remove',env,{projectId,path})
+  await assert.rejects(attempt(),error=>error instanceof ApplicationError&&error.issue.code==='projectInUseOne')
+  const second=await call('workspace.create',env,{title:'Outra',selection:[],accessMode:'full-access'})
+  store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run((second.target as Target).workspaceId!,projectId,'main','Pronta')
+  const before=await call('catalog.list',env)
+  await assert.rejects(attempt(),error=>error instanceof ApplicationError&&error.issue.code==='projectInUseMany')
+  assert.deepEqual(await call('catalog.list',env),before)
+  assert.equal(readFileSync(join(path,'README.md'),'utf8'),'oi\n')
+})
+
+test('Descadastro · repetir a confirmação não remove um cadastro novo no mesmo caminho',async t=>{
+  const {dir,checkout,call,store}=await fixture(t)
+  const {cwd}=checkout()
+  const path=join(dir,'Portal')
+  gitIn(dir,'clone','-q',cwd,path)
+  const save=()=>call('project.save',env,{path,reference:'main',registerOnly:true})
+  const {id:projectId}=await save()
+  const draft=join(path,'draft.txt')
+  writeFileSync(draft,'draft')
+  await assert.rejects(call('project.remove',env,{projectId,path:cwd}),
+    error=>error instanceof ApplicationError&&error.issue.code==='unknownProject')
+  const request=command('project.remove',env,{projectId,path})
+  assert.deepEqual(await dispatch(store,request),{removed:true})
+  const replacement=await save()
+  assert.notEqual(replacement.id,projectId)
+  assert.deepEqual(await dispatch(store,request),{removed:true})
+  await assert.rejects(call('project.remove',env,{projectId,path}),
+    error=>error instanceof ApplicationError&&error.issue.code==='unknownProject')
+  const {projects}=await call('catalog.list',env)
+  assert.deepEqual((projects as Data[]).filter(item=>item.path===path).map(item=>item.id),[replacement.id])
+  assert.equal(readFileSync(draft,'utf8'),'draft')
+  assert.equal(gitIn(path,'rev-parse','HEAD'),gitIn(cwd,'rev-parse','HEAD'))
+})
+
+test('Nova atividade · verifica a reserva sem gravar e retoma a mesma atividade após falha na sessão',async t=>{
+  const {store,call}=await fixture(t)
+  const payload={title:'Revisar relatório',selection:[],accessMode:'full-access'}
+  const create=command('workspace.create',env,payload)
+  const check=()=>call('workspace.created',env,{operationId:create.operationId,payload})
+  assert.equal((await check()).status,'missing')
+  const pause=t.mock.method(chatsFor(store),'insertSession',()=>{throw Error('paused')})
+  const attempt=dispatch(store,create)
+  assert.equal((await check()).status,'running')
+  await assert.rejects(attempt,/paused/)
+  pause.mock.restore()
+  const reserved=store.receipt(create)!
+  assert.equal((await check()).status,'pending')
+  assert.equal(store.events(0).filter(e=>e.operationId===create.operationId).length,0)
+  await assert.rejects(call('workspace.created',env,{operationId:create.operationId,payload:{...payload,title:'Another'}}),
+    error=>error instanceof ApplicationError&&error.issue.code==='operationKeyAlreadyUsedForADifferentRequest')
+  const result=await dispatch(store,create)
+  assert.equal((result.target as Target).workspaceId,reserved.id)
+  assert.deepEqual(await check(),{status:'created',result})
+  assert.deepEqual(await dispatch(store,create),result)
+  assert.equal(store.events(0).filter(e=>e.operationId===create.operationId&&e.kind==='workspace.created').length,1)
+  store.sql.prepare('INSERT INTO archived_workspaces(workspace_id,archived_at) VALUES(?,?)').run(String(reserved.id),Date.now())
+  assert.equal((await check()).status,'closed')
+})
+
+test('Nova atividade · raiz ocupada não cria reserva nem altera o arquivo',async t=>{
+  const {call,dir,store}=await fixture(t)
+  const root=join(dir,'occupied')
+  writeFileSync(root,'original')
+  process.env.MIRAI_WORKSPACE_ROOT=root
+  const payload={title:'Projeto',selection:[],accessMode:'full-access'}
+  const operationId=randomUUID()
+  const blocked=(error:unknown)=>error instanceof ApplicationError&&error.issue.code==='activityFolderUnavailable'
+  await assert.rejects(call('workspace.preview',env,{title:payload.title}),blocked)
+  await assert.rejects(dispatch(store,command('workspace.create',env,payload,operationId)),blocked)
+  assert.equal(readFileSync(root,'utf8'),'original')
+  assert.equal((await call('workspace.created',env,{operationId,payload})).status,'missing')
+})
+
+test('Lateral · ordem local resiste a recusa de gravação sem sobrescrever outra janela',()=>{
+  let value='["a","b"]',deny=true
+  const source=()=>({getItem:()=>value,setItem:(_:string,next:string)=>{if(deny)throw Error('blocked');value=next}})
+  const first=loadOrder('test',source)
+  const local=persistOrder('test',first,['b','a'],source)
+  assert.equal(local.failure,'save')
+  assert.deepEqual(local.keys,['b','a'])
+  deny=false
+  value='["c","a","b"]'
+  assert.equal(persistOrder('test',local,local.keys,source).failure,'conflict')
+  assert.equal(value,'["c","a","b"]')
+  assert.equal(loadOrder('test',()=>{throw Error()}).failure,'read')
+  value='{'
+  const malformed=loadOrder('test',source)
+  assert.equal(malformed.failure,'invalid')
+  assert.equal(value,'{')
+  assert.equal(persistOrder('test',malformed,[],source).failure,undefined)
+  assert.equal(value,'[]')
+})
+
+test('Lateral · nome salvo prevalece sobre uma alteração atrasada e reenvio do mesmo pedido',async t=>{
+  const {call,scope,store}=await fixture(t)
+  const {title:previousTitle}=await call('workspace.name',scope)
+  const request=command('workspace.rename',scope,{previousTitle,title:'Atual'})
+  await dispatch(store,request)
+  await assert.rejects(call('workspace.rename',scope,{previousTitle,title:'Atrasado'}),
+    error=>error instanceof ApplicationError&&error.issue.code==='invalidTitle')
+  assert.deepEqual(await call('workspace.name',scope),{title:'Atual'})
+  await call('workspace.rename',scope,{previousTitle:'Atual',title:'Outro'})
+  await dispatch(store,request)
+  assert.deepEqual(await call('workspace.name',scope),{title:'Outro'})
+  assert.equal(store.events(0).filter(e=>e.operationId===request.operationId).length,1)
+})
+
+test('Preparação recusa commit e referência que mudaram após a consulta',async t=>{
+  const {store,checkout,call}=await fixture(t)
+  const {target,cwd}=checkout()
+  const commit=gitIn(cwd,'rev-parse','HEAD')
+  store.sql.prepare("UPDATE inclusions SET state='AguardaEscolha' WHERE project_id=?").run(target.projectId!)
+  store.sql.prepare('UPDATE worktrees SET local_commit=? WHERE id=?').run(commit,target.worktreeId!)
+  const expectedState='AguardaEscolha'
+  await assert.rejects(call('worktree.useLocal',target,{expectedState,expectedReference:'main',commit:'0'.repeat(40)}),
+    error=>error instanceof ApplicationError&&error.issue.code==='commitDiffersFromTheAvailableChoice')
+  await assert.rejects(call('worktree.retry',target,{expectedState,expectedReference:'old'}),
+    error=>error instanceof ApplicationError&&error.issue.code==='theActivityProjectsChangedRefreshTheList')
+  assert.equal(store.sql.prepare('SELECT local_commit FROM worktrees WHERE id=?').get(target.worktreeId!)?.local_commit,commit)
+  assert.equal(store.sql.prepare('SELECT state FROM inclusions WHERE project_id=?').get(target.projectId!)?.state,expectedState)
+})
+
+test('Arquivo · inspeção incompleta aponta apenas o projeto afetado e invalida a confirmação anterior',async t=>{
+  const {checkout,store,scope,call}=await fixture(t)
+  const a=checkout(),b=checkout()
+  store.sql.prepare("UPDATE projects SET name='Portal' WHERE id=?").run(b.target.projectId!)
+  store.sql.prepare("UPDATE worktrees SET branch='main' WHERE workspace_id=?").run(scope.workspaceId!)
+  const before=await call('archive.preview',scope)
+  assert.deepEqual(before.issues,[])
+  const metadata=join(b.cwd,'.git'),temp=join(b.cwd,'metadata')
+  renameSync(metadata,temp)
+  try{
+    const incomplete=await call('archive.preview',scope)
+    assert.deepEqual(incomplete.issues,[{kind:'inspection',name:'Portal',project:b.target.worktreeId}])
+    assert.equal((incomplete.projectNames as Data)[a.target.worktreeId!],'api')
+    assert.equal((incomplete.projectNames as Data)[b.target.worktreeId!],'Portal')
+    await assert.rejects(call('workspace.archive',scope,{token:before.token}),{issue:{code:'reviewTheCurrentPendingItemsAndConfirmArchiving',args:[]}})
+    assert.equal((await call('archive.state',scope)).archived,false)
+  }finally{renameSync(temp,metadata)}
+  assert.deepEqual((await call('archive.preview',scope)).issues,[])
+})
+
+test('Limpeza · prévia antiga, interrupção e consulta do resultado não removem trabalho novo',async t=>{
+  const {store,dir,checkout,call}=await fixture(t)
+  const {queueCleanup,recoverCleanup}=await import('../src/lifecycle/remove')
+  const {cwd,target}=checkout()
+  const clone=join(dir,'clone')
+  renameSync(cwd,clone)
+  gitIn(clone,'worktree','add','-b','recent',cwd)
+  store.sql.prepare('UPDATE projects SET path=? WHERE id=?').run(clone,target.projectId!)
+  store.sql.prepare("UPDATE worktrees SET branch='recent' WHERE id=?").run(target.worktreeId!)
+  const preview=async()=>({confirmed:true,token:(await call('cleanup.preview',target)).token})
+  const before=await preview()
+  const action='worktree.remove'
+  const skipped=randomUUID()
+  await assert.rejects(call(action,target,{confirmed:true}),{issue:{code:'theSelectionChangedReviewThePreview',args:[]}})
+  await assert.rejects(call(action,target,{...before,worktreeIds:['another']}),{issue:{code:'invalidWorktreeSelection',args:[]}})
+  writeFileSync(join(cwd,'nova.txt'),'preservar')
+  await assert.rejects(dispatch(store,command(action,target,before,skipped)),{issue:{code:'theSelectionChangedReviewThePreview',args:[]}})
+  assert.equal((await call('cleanup.status',target,{operationId:skipped,action,payload:before})).status,'missing')
+  assert.equal(readFileSync(join(cwd,'nova.txt'),'utf8'),'preservar')
+  gitIn(cwd,'add','nova.txt');gitIn(cwd,'commit','-qm','trabalho')
+  await assert.rejects(call(action,target,before),{issue:{code:'theSelectionChangedReviewThePreview',args:[]}})
+  const payload=await preview()
+  const request=command(action,target,payload)
+  const status=(operationId:string)=>call('cleanup.status',target,{action,operationId,payload})
+  queueCleanup(store,request)
+  assert.equal((await status(request.operationId)).status,'pending')
+  recoverCleanup(store)
+  assert.equal(((await status(request.operationId)).items as Data[])[0].state,'preserved')
+  assert.ok(existsSync(cwd))
+  const id=randomUUID()
+  const result=await dispatch(store,command(action,target,payload,id))
+  assert.deepEqual(result.items,[{id:target.worktreeId,state:'done',reason:null}])
+  assert.equal(existsSync(cwd),false)
+  assert.equal(gitIn(clone,'show','recent:nova.txt'),'preservar')
+  const events=store.events(0)
+  assert.deepEqual(await status(id),{status:'completed',items:result.items})
+  assert.deepEqual(await dispatch(store,command(action,target,payload,id)),result)
+  assert.deepEqual(store.events(0),events)
+})
+
+test('Limpeza · prazo concorrente e falha temporária do agendador',async t=>{
+  const {store,call}=await fixture(t)
+  const {CleanupScheduler}=await import('../src/lifecycle/scheduler')
+  const scheduler=new CleanupScheduler(store)
+  t.after(()=>scheduler.suspend(true))
+  const payload={previousDays:null,days:12}
+  await call('cleanup.setPolicy',env,payload)
+  await assert.rejects(call('cleanup.setPolicy',env,{...payload,days:5}),{issue:{code:'theSelectionChangedReviewThePreview',args:[]}})
+  await assert.rejects(call('cleanup.setPolicy',env,{days:0}),{issue:{code:'enterAPositiveWholeNumberOfDays',args:[]}})
+  const original=store.sql.exec.bind(store.sql)
+  const hook=t.mock.method(store.sql,'exec',(sql:string)=>{
+    if(sql.includes('CREATE TABLE IF NOT EXISTS workspace_ownership'))throw Error('SECRET')
+    return original(sql)
+  })
+  scheduler.refresh()
+  await sleep(30)
+  assert.deepEqual(await call('cleanup.policy',env),{days:12,inspectionFailed:true})
+  hook.mock.restore()
+  scheduler.refresh()
+  await sleep(30)
+  assert.deepEqual(await call('cleanup.policy',env),{days:12,inspectionFailed:false})
+})
+
+test('Limpeza · recuperação após o Git reconhece a pasta já removida sem refazer a operação',async t=>{
+  const {store,dir,checkout,call}=await fixture(t)
+  const {queueCleanup,recoverCleanup}=await import('../src/lifecycle/remove')
+  const {cwd,target}=checkout(),clone=join(dir,'clone')
+  renameSync(cwd,clone)
+  gitIn(clone,'worktree','add','-b','recent',cwd)
+  store.sql.prepare('UPDATE projects SET path=? WHERE id=?').run(clone,target.projectId!)
+  store.sql.prepare("UPDATE worktrees SET branch='recent' WHERE id=?").run(target.worktreeId!)
+  const payload={confirmed:true,token:(await call('cleanup.preview',target)).token}
+  const req=command('worktree.remove',target,payload)
+  queueCleanup(store,req)
+  store.sql.prepare("UPDATE cleanup_jobs SET state='removing' WHERE operation=?").run(req.operationId)
+  gitIn(clone,'worktree','remove','--',cwd)
+  recoverCleanup(store)
+  recoverCleanup(store)
+  const check=await call('cleanup.status',target,{operationId:req.operationId,action:req.action,payload})
+  assert.deepEqual(check,{status:'completed',items:[{id:target.worktreeId,state:'done',reason:null}]})
+  assert.equal(store.events(0).filter(e=>e.kind==='worktree.removed'&&e.operationId===req.operationId).length,1)
+})
+
+test('Raízes · pasta ausente ou redirecionada não esconde o outro projeto',async t=>{
+  const {checkout,store,scope,call,dir}=await fixture(t)
+  const a=checkout(),b=checkout()
+  const inspect=async()=>(await call('workspace.projects',scope,{inspectRoots:true})).projects as Data[]
+  store.sql.prepare("UPDATE worktrees SET error_issue='quebrado',error='SECRET' WHERE id=?").run(a.target.worktreeId!)
+  const original=join(dir,'held')
+  renameSync(a.cwd,original)
+  const [missing,ready]=await inspect()
+  assert.deepEqual(missing.checkoutIssue,{code:'checkoutUnavailableInThisActivity',args:[]})
+  assert.equal(missing.error,null)
+  assert.equal(ready.worktreeId,b.target.worktreeId)
+  assert.equal(ready.checkoutIssue,undefined)
+  assert.ok(names(await call('files.list',b.target,{path:''})).includes('README.md'))
+  symlinkSync(b.cwd,a.cwd,'junction')
+  assert.deepEqual((await inspect())[0].checkoutIssue,{code:'checkoutOutsideTheActivity',args:[]})
+  fs.unlinkSync(a.cwd)
+  renameSync(original,a.cwd)
+  assert.ok((await inspect()).every(row=>row.state==='Pronta'&&!row.checkoutIssue))
+})
+
+test('Raízes · falha de leitura e pasta inválida mantêm as expansões válidas',()=>{
+  const errors:unknown[]=[]
+  const failed=(error:unknown)=>errors.push(error)
+  const view=readView({getItem:()=>{throw Error('SECRET')}},'id',failed)
+  assert.deepEqual(view,{tab:'files',collapsed:[],expanded:{}})
+  assert.deepEqual(readView({getItem:()=>JSON.stringify({expanded:{a:['folder'],b:5}})},'id',failed).expanded,{a:['folder']})
+  assert.equal(errors.length,2)
+})
+
+test('Raízes · leitura recusada exige escolha explícita antes de substituir a visualização',async()=>{
+  const {explorerView}=await import('../../ui/src/explorer/ExplorerView')
+  let saved='anterior'
+  const storage=()=>({getItem(){throw Error('SECRET')},setItem(_key:string,value:string){saved=value}} as unknown as Storage)
+  const id=randomUUID()
+  const manager=explorerView(id,storage)
+  manager.save(view=>toggleCollapsed(view,'project'))
+  manager.save(view=>({...view,tab:'checks'}))
+  assert.equal(saved,'anterior')
+  const reopened=explorerView(id,storage)
+  assert.equal(reopened.get().view.tab,'checks')
+  reopened.recover()
+  assert.equal(JSON.parse(saved).tab,'checks')
+  assert.equal(reopened.get().issue,undefined)
+})
+
+test('Árvore · falha persistente preserva a lista e retoma sem aguardar o próximo ciclo', async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:1_000})
+  const issues:unknown[]=[], reads:string[][]=[]
+  let failures=2
+  const observer=new VisibleFiles(async (_target,{dirs})=>{
+    if(failures-->0)throw new Error('/private/token')
+    return {generation:'fresh',changed:[],cursor:1,watching:dirs.length,versions:{directories:dirs.map(path=>[path,'v2']),files:[]}}
+  })
+  const tree=observer.observe(env,'directories',['src'],paths=>reads.push(paths),issue=>issues.push(issue))
+  const tick=async(ms:number)=>{t.mock.timers.tick(ms);await Promise.resolve()}
+  await tick(0)
+  assert.deepEqual(issues,[])
+  await tick(1000)
+  assert.equal(issues.length,1)
+  assert.doesNotMatch(JSON.stringify(issues),/private|token/)
+  assert.deepEqual(reads,[['src']])
+  tree.retry()
+  await tick(0)
+  assert.equal(issues.length,2)
+  assert.equal(issues[1],undefined)
+  assert.deepEqual(reads,[['src'],['src']])
+  tree.close()
+  tree.retry()
+  await tick(0)
+  assert.equal(issues.length,2)
+})
+
+test('Árvore · compara versões durante falha do observador nativo',async t=>{
+  const f=await fixture(t)
+  mkdirSync(join(f.root,'area'))
+  const muted=t.mock.method(fs,'watch',()=>{throw new Error('watch unavailable')})
+  syncBuiltinESMExports()
+  t.after(()=>{muted.mock.restore();syncBuiltinESMExports()})
+  const payload={watcherId:'fallback',dirs:['area'],files:['area/a.txt'],cursor:0}
+  const first=await watchFiles(f.store,command('files.watch',f.scope,payload))
+  assert.equal(first.watching,0)
+  writeFileSync(join(f.root,'area','a.txt'),'a')
+  const next=await watchFiles(f.store,command('files.watch',f.scope,{...payload,generation:first.generation}))
+  assert.equal(next.versions?.files[0]?.[0],'area/a.txt')
+  assert.notEqual(first.versions?.files[0]?.[1],next.versions?.files[0]?.[1])
+})
+
+test('Nomes · recibo confirma só a entrada criada e não repete uma ação após troca',async t=>{
+  const f=await fixture(t)
+  for(const action of ['files.create','files.mkdir','files.rename']){
+    const name=action.slice(6)
+    if(action==='files.rename')writeFileSync(join(f.root,'before'),'original')
+    const payload={treeName:true,...action==='files.rename'?{path:'before',name}:{path:name}}
+    const req=command(action,f.scope,payload)
+    const status=async()=> (await f.call('files.nameStatus',f.scope,{action,payload,operationId:req.operationId})).status
+    assert.equal(await status(),'unknown')
+    const job=dispatch(f.store,req)
+    assert.equal(await status(),'pending')
+    const result=await job
+    assert.equal(await status(),'confirmed')
+    assert.deepEqual(await dispatch(f.store,req),result)
+    renameSync(join(f.root,name),join(f.root,name+'-old'))
+    writeFileSync(join(f.root,name),'new')
+    assert.equal(await status(),'changed')
+    await assert.rejects(dispatch(f.store,req),/item mudou/i)
+    assert.equal(readFileSync(join(f.root,name),'utf8'),'new')
+  }
+})
+
+test('Nomes · duas janelas não podem renomear para o mesmo destino',async t=>{
+  const f=await fixture(t)
+  for(const path of ['a','b'])writeFileSync(join(f.root,path),path)
+  const results=await Promise.allSettled(['a','b'].map(path=>f.call('files.rename',f.scope,{treeName:true,path,name:'c'})))
+  assert.deepEqual(results.map(result=>result.status),['fulfilled','rejected'])
+  assert.equal(readFileSync(join(f.root,'c'),'utf8'),'a')
+  assert.equal(readFileSync(join(f.root,'b'),'utf8'),'b')
+})
+
+test('Nomes · rejeita origem substituída e renomeação de pasta com rascunho',async t=>{
+  const f=await fixture(t)
+  mkdirSync(join(f.root,'docs'))
+  const path='docs/a.txt',full=join(f.root,path)
+  writeFileSync(full,'one')
+  const list=await f.call('files.list',f.scope,{path:'docs',identities:true})
+  const expectedIdentity=(list.entries as Data[])[0].identity
+  assert.equal(typeof expectedIdentity,'string')
+  renameSync(full,full+'.old')
+  writeFileSync(full,'two')
+  await assert.rejects(f.call('files.rename',f.scope,{path,name:'b',treeName:true,expectedIdentity}),/item mudou/i)
+  const {revision,base}=await f.call('draft.read',f.scope,{path})
+  await f.call('draft.put',f.scope,{path,content:'edited',revision,base})
+  await assert.rejects(f.call('files.rename',f.scope,{path:'docs',name:'guides',treeName:true}),/alterações pendentes/)
+  assert.equal((await f.call('draft.read',f.scope,{path})).content,'edited')
+  assert.equal(readFileSync(full,'utf8'),'two')
+})
+
+test('Transferência · interrupção de pasta confirma o prefixo sem publicar a cópia incompleta',async t=>{
+  const f=await fixture(t)
+  mkdirSync(join(f.root,'dest'))
+  mkdirSync(join(f.root,'docs'))
+  writeFileSync(join(f.root,'a.txt'),'a')
+  writeFileSync(join(f.root,'docs','original.txt'),'b')
+  const sources=['a.txt','docs'].map(item=>join(f.root,item))
+  const interrupted=t.mock.method(fs.promises,'cp',async (_from:string,to:string)=>{
+    mkdirSync(to)
+    writeFileSync(join(to,'temp'),'incomplete')
+    throw Object.assign(Error('SECRET'),{code:'ENOSPC'})
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{interrupted.mock.restore();syncBuiltinESMExports()})
+  const req=command('files.copy',f.scope,{treeTransfer:true,sources,to:'dest'})
+  const result=await dispatch(f.store,req)
+  assert.deepEqual(result.paths,['dest/a.txt'])
+  assert.deepEqual(result.issue,{code:'treeStorageFull',args:[]})
+  assert.doesNotMatch(JSON.stringify(result),/SECRET/)
+  assert.deepEqual(await dispatch(f.store,req),result)
+  assert.deepEqual(readdirSync(join(f.root,'dest')),['a.txt'])
+  assert.equal(readFileSync(join(f.root,'docs','original.txt'),'utf8'),'b')
+  const status=await f.call('files.transferStatus',f.scope,{action:req.action,payload:req.payload,operationId:req.operationId})
+  assert.deepEqual(status,{status:'confirmed',result})
+  assert.ok(!String(f.store.sql.prepare('SELECT request FROM operations WHERE id=?').get(req.operationId)?.request).includes(f.root))
+})
+
+test('Transferência · mudança em arquivo interno protege a cópia ao desfazer',async t=>{
+  const f=await fixture(t)
+  mkdirSync(join(f.root,'dest'))
+  mkdirSync(join(f.root,'docs','sub'),{recursive:true})
+  writeFileSync(join(f.root,'docs','sub','a.txt'),'one')
+  const req=command('files.copy',f.scope,{treeTransfer:true,sources:[join(f.root,'docs')],to:'dest'})
+  const result=await dispatch(f.store,req)
+  const full=join(f.root,'dest','docs','sub','a.txt')
+  writeFileSync(full,'changed')
+  const status=await f.call('files.transferStatus',f.scope,{action:req.action,payload:req.payload,operationId:req.operationId})
+  assert.deepEqual(status,{status:'changed'})
+  await assert.rejects(f.call('files.trash',f.scope,{treeTransfer:true,paths:result.paths,expectedIdentities:result.identities}),/item mudou/i)
+  assert.equal(readFileSync(full,'utf8'),'changed')
+  assert.deepEqual(f.trashed,[])
+})
+
+test('Transferência · movimento interrompido não repete o primeiro item e mantém a segunda origem',async t=>{
+  const f=await fixture(t)
+  mkdirSync(join(f.root,'dest'))
+  for(const name of ['a','b'])writeFileSync(join(f.root,name),name)
+  const nativeRename=fs.promises.rename
+  const interrupted=t.mock.method(fs.promises,'rename',async (from:string,to:string)=>{
+    if(from===join(f.root,'b'))throw Object.assign(Error('SECRET'),{code:'EACCES'})
+    return nativeRename(from,to)
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{interrupted.mock.restore();syncBuiltinESMExports()})
+  const req=command('files.move',f.scope,{treeTransfer:true,paths:['a','b'],to:'dest'})
+  const result=await dispatch(f.store,req)
+  assert.deepEqual(result.paths,['dest/a'])
+  assert.deepEqual(result.issue,{code:'treeAccessDenied',args:[]})
+  assert.deepEqual(await dispatch(f.store,req),result)
+  assert.equal(interrupted.mock.callCount(),2)
+  assert.equal(readFileSync(join(f.root,'dest','a'),'utf8'),'a')
+  assert.equal(readFileSync(join(f.root,'b'),'utf8'),'b')
+})
+
+test('Transferência · área de transferência vazia, indisponível e com formato alternativo',async()=>{
+  assert.deepEqual(await readClipboardFiles(async()=>[]),[])
+  const deny=async()=>{throw Error('SECRET /private')}
+  await assert.rejects(readClipboardFiles(deny),{message:'clipboardUnavailable'})
+  await assert.rejects(readClipboardFiles(async()=>[{types:['text/uri-list'],getType:deny}]),{message:'clipboardUnavailable'})
+  const item={types:['x-special/gnome-copied-files','text/uri-list'],getType:async(type:string)=>
+    type==='text/uri-list'?deny():new Blob(['copy\nfile:///tmp/a.txt'])}
+  assert.deepEqual(await readClipboardFiles(async()=>[item]),['/tmp/a.txt'])
+})
+
+test('Lixeira · edição ou rascunho posterior à prévia cancela o lote antes do primeiro envio',async t=>{
+  const f=await fixture(t)
+  const paths=['a','b']
+  for(const path of paths)writeFileSync(join(f.root,path),path)
+  const preview=()=>f.call('files.trashPreview',f.scope,{paths})
+  const send=(expectedIdentities:unknown)=>f.call('files.trash',f.scope,{paths,treeTrash:true,expectedIdentities})
+  const initial=await preview()
+  writeFileSync(join(f.root,'b'),'external')
+  await assert.rejects(send(initial.identities),/item mudou/i)
+  const current=await preview()
+  const {revision,base}=await f.call('draft.read',f.scope,{path:'b'})
+  await f.call('draft.put',f.scope,{path:'b',revision,base,content:'edited'})
+  await assert.rejects(send(current.identities),/alterações pendentes/)
+  await assert.rejects(preview(),/alterações pendentes/)
+  assert.deepEqual(f.trashed,[])
+  assert.equal(readFileSync(join(f.root,'a'),'utf8'),'a')
+  assert.equal((await f.call('draft.read',f.scope,{path:'b'})).content,'edited')
+})
+
+test('Lixeira · falha parcial guarda somente o prefixo confirmado e não repete o envio',async t=>{
+  const f=await fixture(t)
+  const paths=['a','b','c']
+  for(const path of paths)writeFileSync(join(f.root,path),path)
+  const moved=join(f.dir,'moved')
+  const native=t.mock.method(platform,'trash',async ([file]:string[])=>{
+    if(file===join(f.root,'b'))throw Error('SECRET /private')
+    renameSync(file,moved)
+    return {count:1}
+  })
+  const {identities}=await f.call('files.trashPreview',f.scope,{paths})
+  const req=command('files.trash',f.scope,{paths,treeTrash:true,expectedIdentities:identities})
+  const status=()=>f.call('files.trashStatus',f.scope,{action:req.action,payload:req.payload,operationId:req.operationId})
+  const job=dispatch(f.store,req)
+  assert.deepEqual(await status(),{status:'pending'})
+  const result=await job
+  assert.deepEqual(result.trashed,['a'])
+  assert.deepEqual(result.issue,{code:'couldNotMoveToTrash',args:[]})
+  assert.deepEqual(await status(),{status:'confirmed',result})
+  assert.deepEqual(await dispatch(f.store,req),result)
+  assert.equal(native.mock.callCount(),2)
+  assert.equal(readFileSync(moved,'utf8'),'a')
+  for(const path of paths.slice(1))assert.equal(readFileSync(join(f.root,path),'utf8'),path)
+  writeFileSync(join(f.root,'a'),'new')
+  assert.deepEqual(await status(),{status:'changed'})
+  await assert.rejects(dispatch(f.store,req),/item mudou/i)
+  assert.equal(readFileSync(join(f.root,'a'),'utf8'),'new')
+})
+
+test('Lixeira · sem confirmação nativa a ausência não comprova envio',async t=>{
+  const f=await fixture(t)
+  const paths=['a']
+  writeFileSync(join(f.root,'a'),'a')
+  const native=t.mock.method(platform,'trash',async ([file]:string[])=>{
+    renameSync(file,join(f.dir,'unknown'))
+    throw Error('SECRET')
+  })
+  const {identities}=await f.call('files.trashPreview',f.scope,{paths})
+  const req=command('files.trash',f.scope,{paths,treeTrash:true,expectedIdentities:identities})
+  await assert.rejects(dispatch(f.store,req),{issue:{code:'invalidResponse',args:[]}})
+  assert.deepEqual(await f.call('files.trashStatus',f.scope,{action:req.action,payload:req.payload,operationId:req.operationId}),{status:'unknown'})
+  assert.equal(native.mock.callCount(),1)
+})
+
+test('Lixeira · revalida o item seguinte se o disco mudar durante a confirmação nativa',async t=>{
+  const f=await fixture(t)
+  const paths=['a','b']
+  for(const path of paths)writeFileSync(join(f.root,path),path)
+  const {identities}=await f.call('files.trashPreview',f.scope,{paths})
+  const native=t.mock.method(platform,'trash',async ([file]:string[])=>{
+    renameSync(file,join(f.dir,'moved'))
+    writeFileSync(join(f.root,'b'),'new')
+    return {count:1}
+  })
+  const result=await f.call('files.trash',f.scope,{paths,treeTrash:true,expectedIdentities:identities})
+  assert.deepEqual(result.trashed,['a'])
+  assert.deepEqual(result.issue,{code:'treeItemChanged',args:[]})
+  assert.equal(readFileSync(join(f.root,'b'),'utf8'),'new')
+  assert.equal(native.mock.callCount(),1)
+})
+
+test('Busca · recusa na raiz é diferente de uma consulta sem arquivos e de uma subpasta inacessível',async t=>{
+  const f=await fixture(t)
+  const list=()=>f.call('files.list',f.scope,{path:'',recursive:true})
+  const native=fs.promises.readdir
+  let hidden=f.root
+  const blocked=t.mock.method(fs.promises,'readdir',async(path:string,options:{withFileTypes:true})=>{
+    if(path===hidden)throw Object.assign(Error('SECRET /private'),{code:'EACCES'})
+    return native(path,options)
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{blocked.mock.restore();syncBuiltinESMExports()})
+  await assert.rejects(list(),{issue:{code:'treeReadDenied',args:[]}})
+  hidden=join(f.root,'private')
+  assert.deepEqual(await list(),{files:[],path:f.root,truncated:false})
+  mkdirSync(hidden)
+  writeFileSync(join(hidden,'SECRET.txt'),'data')
+  writeFileSync(join(f.root,'visible.txt'),'visible')
+  const partial=await list()
+  assert.deepEqual(partial,{files:['visible.txt'],path:f.root,truncated:false,partial:true,inaccessible:1})
+  hidden=''
+  assert.deepEqual((await list()).files,['visible.txt','private/SECRET.txt'])
+})
+
+test('Busca · uma pasta substituída por link durante a busca não expõe os arquivos externos',async t=>{
+  const f=await fixture(t)
+  const dir=join(f.root,'docs')
+  mkdirSync(dir)
+  writeFileSync(join(f.dir,'SECRET.txt'),'data')
+  const native=fs.promises.readdir
+  const swapped=t.mock.method(fs.promises,'readdir',async(path:string,options:{withFileTypes:true})=>{
+    const entries=await native(path,options)
+    if(path===f.root){
+      renameSync(dir,join(f.dir,'original'))
+      symlinkSync(f.dir,dir,'junction')
+    }
+    return entries
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{swapped.mock.restore();syncBuiltinESMExports()})
+  const result=await f.call('files.list',f.scope,{recursive:true})
+  assert.deepEqual(result,{files:[],path:f.root,truncated:false,partial:true,inaccessible:1})
+})
+
+test('Busca · nomes incompatíveis em disco não invalidam os demais resultados',{skip:process.platform==='win32'},async t=>{
+  const f=await fixture(t)
+  for(const name of ['a.txt','c:example.txt','item\\name.txt'])writeFileSync(join(f.root,name),'')
+  assert.deepEqual(await f.call('files.list',f.scope,{recursive:true}),
+    {files:['a.txt'],path:f.root,truncated:false,partial:true,inaccessible:2})
+})
+
+test('Documento · reserva por proprietário, confirmação e desconexão',async t=>{
+  const f=await fixture(t),{target}=f.checkout(),owner={}
+  const run=(action:string,socket=owner,path='README.md')=>dispatch(f.store,command(action,target,{editorId:'a',path}),socket)
+  await run('files.hold')
+  await run('files.hold')
+  assert.deepEqual(await run('files.held'),{held:true})
+  for(const action of ['files.hold','files.held','files.release']){
+    await assert.rejects(run(action,{}))
+    await assert.rejects(run(action,owner,'other'))
+  }
+  assert.deepEqual(openFilePaths(f.store,target.worktreeId!),['README.md'])
+  await run('files.release')
+  await run('files.release')
+  assert.deepEqual(await run('files.held'),{held:false})
+  await run('files.hold')
+  releaseFiles(f.store,owner)
+  assert.deepEqual(await run('files.held'),{held:false})
+})
+
+test('Documento · arquivo ausente preserva o rascunho sem expor caminho',async t=>{
+  const f=await fixture(t),{target,cwd}=f.checkout(),path='README.md'
+  await assert.rejects(f.call('draft.read',target,{path:'ausente.md'}),error=>
+    error instanceof ApplicationError&&error.issue.code==='fileReadMissing')
+  const {revision,base}=await f.call('draft.read',target,{path})
+  await f.call('draft.put',target,{path,revision,base,content:'local'})
+  rmSync(join(cwd,path))
+  const result=await f.call('draft.read',target,{path})
+  assert.equal(result.missing,'ENOENT')
+  assert.equal(result.content,'local')
+  assert.equal(result.conflict,true)
+})
+
+test('Código · falha na substituição conserva o original e o rascunho até a retomada',async t=>{
+  const f=await fixture(t),path='codigo.ts',original='const x=1',content='const x=2'
+  const {target,cwd}=f.checkout({[path]:original}),full=join(cwd,path)
+  const {base,revision}=await f.call('draft.read',target,{path})
+  await assert.rejects(f.call('draft.put',target,{path,base,content}))
+  const put=await f.call('draft.put',target,{path,base,revision,content})
+  await assert.rejects(f.call('draft.save',target,{path}))
+  const rename=fs.promises.rename
+  let code='EROFS'
+  const blocked=t.mock.method(fs.promises,'rename',async(from:string,to:string)=>{
+    if(to===full&&code)throw Object.assign(Error('SECRET'),{code})
+    return rename(from,to)
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{blocked.mock.restore();syncBuiltinESMExports()})
+  const save=()=>f.call('draft.save',target,{path,revision:put.revision})
+  for(const [failure,expected] of [['EROFS','draftStorageDenied'],['EDQUOT','draftStorageFull'],['ENOSPC','draftStorageFull']]){
+    code=failure
+    await assert.rejects(save(),error=>error instanceof ApplicationError&&error.issue.code===expected&&!error.message.includes('SECRET'))
+    assert.equal(readFileSync(full,'utf8'),original)
+    assert.equal((await f.call('draft.read',target,{path})).content,content)
+    assert.equal(readdirSync(cwd).some(name=>name.startsWith('.mirai-write-')),false)
+  }
+  code=''
+  await save()
+  assert.equal(readFileSync(full,'utf8'),content)
+  assert.equal((await f.call('draft.read',target,{path})).dirty,false)
+})
+
+test('Código · files.save não trunca ao falhar e respeita o conteúdo esperado',async t=>{
+  const f=await fixture(t),path='arquivo.ts',content='novo'
+  const {target,cwd}=f.checkout({[path]:'original'}),full=join(cwd,path)
+  const swap=t.mock.method(fs.promises,'rename',async()=>{throw Object.assign(Error(),{code:'ENOSPC'})})
+  syncBuiltinESMExports()
+  try{await assert.rejects(f.call('files.save',target,{path,content}),{code:'ENOSPC'})}
+  finally{swap.mock.restore();syncBuiltinESMExports()}
+  await assert.rejects(f.call('files.save',target,{path,content,expectedContent:'outra versão'}))
+  assert.equal(readFileSync(full,'utf8'),'original')
+  assert.equal(readdirSync(cwd).some(name=>name.startsWith('.mirai-write-')),false)
+  await f.call('files.save',target,{path,content})
+  assert.equal(readFileSync(full,'utf8'),content)
+})
+
+test('Markdown · caminhos inválidos e saídas da área não disparam leitura',()=>{
+  for(const source of ['../privado.png','%2e%2e%2fprivado.png','/etc','%2Fexterna','%zz','%00','%5C','//externo','#bloco','https://example.org/foto','file:///tmp/a']){
+    assert.equal(documentPath('README.md',source),undefined)
+  }
+  assert.equal(documentPath('docs/README.md','../a%20b.png?x=1#item'),'a b.png')
+})
+
+test('Markdown · bytes inválidos são recusados antes de criar a imagem',()=>{
+  for(const value of [{},{size:-1,base64:''},{size:3,base64:'YQ=='},{size:1,base64:'$$$$'},{size:2,base64:1234}]){
+    assert.throws(()=>imageBytes(value),error=>error instanceof ApplicationError&&error.issue.code==='invalidResponse')
+  }
+})
+
+test('Markdown · imagem local ausente, restaurada e link fora da área',async t=>{
+  const f=await fixture(t),{target,cwd}=f.checkout(),path='diagrama.png'
+  const read=()=>f.call('files.readBinary',target,{path})
+  await assert.rejects(read(),error=>error instanceof ApplicationError&&error.issue.code==='fileReadMissing')
+  const bytes=Buffer.from('89504e470d0a1a0a','hex')
+  writeFileSync(join(cwd,path),bytes)
+  assert.deepEqual(Buffer.from(imageBytes(await read())),bytes)
+  if(process.platform!=='win32'){
+    symlinkSync(join(cwd,'..','privado.png'),join(cwd,'externa.png'))
+    await assert.rejects(f.call('files.readBinary',target,{path:'externa.png'}),error=>
+      error instanceof ApplicationError&&error.issue.code==='linkOutsideTheFileTree')
+  }
+})
+
+test('Imagem · limite de 30 MiB e recuperação após redução',async t=>{
+  const f=await fixture(t),path='amostra.png',file=join(f.root,path)
+  writeFileSync(file,'')
+  fs.truncateSync(file,30*2**20+1)
+  const read=()=>f.call('files.readBinary',f.scope,{path})
+  await assert.rejects(read(),error=>error instanceof ApplicationError&&error.issue.code==='fileTooLargeToPreviewMb')
+  fs.truncateSync(file,30*2**20)
+  assert.equal((await read()).size,30*2**20)
+})
+
+test('Imagem · recusa de acesso e troca durante a leitura mantêm o caminho privado',async t=>{
+  const f=await fixture(t),path='privada.png',file=join(f.root,path)
+  writeFileSync(file,'old')
+  let deny=true
+  const open=fs.promises.open
+  const changed=t.mock.method(fs.promises,'open',async (name:string,flags:number)=>{
+    if(name===file&&deny)throw Object.assign(Error('SECRET'),{code:'EACCES'})
+    const handle=await open(name,flags)
+    if(name===file){
+      const stat=handle.stat.bind(handle)
+      t.mock.method(handle,'stat',async()=>{
+        const before=await stat()
+        writeFileSync(file,'new image')
+        return before
+      })
+    }
+    return handle
+  })
+  syncBuiltinESMExports()
+  const read=()=>f.call('files.readBinary',f.scope,{path})
+  try{
+    await assert.rejects(read(),error=>error instanceof ApplicationError&&error.issue.code==='fileReadDenied'&&!error.message.includes('SECRET'))
+    deny=false
+    await assert.rejects(read(),error=>error instanceof ApplicationError&&error.issue.code==='treeItemChanged')
+  }finally{changed.mock.restore();syncBuiltinESMExports()}
+  assert.equal(Buffer.from(imageBytes(await read())).toString(),'new image')
+})
+
+test('Consulta · linha sem SQL ou dados, revisão e resultado vazio',async t=>{
+  const f=await fixture(t),path='privado.csv',{target}=f.checkout({[path]:'valor\nSECRET\n'})
+  const run=(sql:string)=>f.call('data.query',target,{path,sql})
+  for(const [sql,expected] of [[' ','emptyQuery'],['-- comentário','emptyQuery'],['/* vazio */ ;','emptyQuery'],['SELECT * FROM','querySyntax'],['x'.repeat(100001),'queryTooLong'],
+    ['SELECT\n SECRET FROM data','querySyntax'],["SELECT * FROM read_csv_auto('/private/SECRET.csv')",'queryAccessDenied']]){
+    await assert.rejects(run(sql),error=>{
+      assert.ok(error instanceof ApplicationError)
+      assert.equal(error.issue.code,expected)
+      assert.doesNotMatch(JSON.stringify(error.issue),/SECRET|privado|SELECT|private/)
+      if(expected==='querySyntax')assert.deepEqual(error.issue.args,[sql.includes('SECRET')?'2':'1'])
+      return true
+    })
+    assert.deepEqual(openFilePaths(f.store,target.worktreeId!),[])
+  }
+  const result=await run('SELECT * FROM data WHERE false')
+  assert.deepEqual(result.rows,[])
+  assert.equal(result.more,false)
+  assert.deepEqual((await run('SELECT * FROM data')).rows,[['SECRET']])
+})
+
+test('Consulta · arquivo ausente, JSON e Parquet inválidos e retomada',async t=>{
+  const f=await fixture(t),{target,cwd}=f.checkout({'x.json':'{"SECRET":','x.parquet':'SECRET'})
+  const run=(path:string)=>f.call('data.query',target,{path,sql:'SELECT * FROM data'})
+  for(const [path,expected] of [['ausente.csv','fileReadMissing'],['x.json','queryDataInvalid'],['x.parquet','queryParquetInvalid']]){
+    await assert.rejects(run(path),error=>{
+      assert.ok(error instanceof ApplicationError)
+      assert.equal(error.issue.code,expected)
+      assert.doesNotMatch(JSON.stringify(error.issue),/SECRET|\.json|\.parquet|\.csv/)
+      return true
+    })
+    assert.deepEqual(openFilePaths(f.store,target.worktreeId!),[])
+  }
+  writeFileSync(join(cwd,'x.json'),'[{"id":3}]')
+  assert.deepEqual((await run('x.json')).rows,[['3']])
+})
+
+test('Consulta · resultado de arquivo substituído é descartado',async t=>{
+  const f=await fixture(t),path='mudou.csv',full=join(f.root,path)
+  writeFileSync(full,'id\n1\n')
+  const stat=fs.promises.lstat
+  let checks=0
+  const changed=t.mock.method(fs.promises,'lstat',async(name:string)=>{
+    if(name===full&&++checks===3)writeFileSync(full,'id\n1234\n')
+    return stat(name)
+  })
+  syncBuiltinESMExports()
+  const read=()=>f.call('data.query',f.scope,{path,sql:'SELECT * FROM data'})
+  try{await assert.rejects(read(),error=>error instanceof ApplicationError&&error.issue.code==='treeItemChanged')}
+  finally{changed.mock.restore();syncBuiltinESMExports()}
+  assert.deepEqual((await read()).rows,[['1234']])
+})
+
+async function unsavedDocument(t:TestContext){
+  const f=await fixture(t),state=await f.call('tabs.read',f.scope) as TabStrip
+  const source:UntitledTab={kind:'untitled',target:f.scope,id:randomUUID(),number:1}
+  const path=untitledDraftPath(source.id)
+  await f.call('tabs.save',f.scope,{revision:state.revision,tabs:[...state.tabs,source],selected:tabKey(source)})
+  const loaded=await f.call('draft.read',f.scope,{path})
+  const put=await f.call('draft.put',f.scope,{path,revision:loaded.revision,base:loaded.base,content:'texto local'})
+  const save={path,revision:put.revision,destination:f.scope,filePath:'docs/guia.txt'}
+  mkdirSync(join(f.root,'docs'))
+  return {f,save,file:join(f.root,'docs/guia.txt')}
+}
+
+test('Salvar como · rejeita troca do diretório e confirma a gravação uma única vez',async t=>{
+  const {f,save,file}=await unsavedDocument(t)
+  const list=()=>f.call('files.list',f.scope,{path:'docs',directoryIdentity:true})
+  const before=await list()
+  assert.equal(typeof before.directoryIdentity,'string')
+  renameSync(join(f.root,'docs'),join(f.root,'original'))
+  mkdirSync(join(f.root,'docs'))
+  await assert.rejects(f.call('draft.saveUntitled',f.scope,{...save,directoryIdentity:before.directoryIdentity}),
+    error=>error instanceof ApplicationError&&error.issue.code==='treeItemChanged')
+  assert.equal(existsSync(file),false)
+  const request=command('draft.saveUntitled',f.scope,{...save,directoryIdentity:(await list()).directoryIdentity})
+  const saved=await dispatch(f.store,request)
+  assert.deepEqual(await dispatch(f.store,request),saved)
+  assert.equal(readFileSync(file,'utf8'),'texto local')
+  assert.deepEqual(readdirSync(join(f.root,'docs')),['guia.txt'])
+})
+
+test('Salvar como · falha depois da criação conserva o rascunho e o arquivo',async t=>{
+  const {f,save,file}=await unsavedDocument(t)
+  const stop=t.mock.method(f.store,'once',()=>{throw Error('SECRET')})
+  try{await assert.rejects(f.call('draft.saveUntitled',f.scope,save),
+    error=>error instanceof ApplicationError&&error.issue.code==='draftDestinationCreated')}
+  finally{stop.mock.restore()}
+  assert.equal(readFileSync(file,'utf8'),'texto local')
+  assert.equal((await f.call('draft.read',f.scope,{path:save.path})).content,'texto local')
+  writeFileSync(file,'outra edição')
+  await assert.rejects(f.call('draft.saveUntitled',f.scope,save),
+    error=>error instanceof ApplicationError&&error.issue.code==='anItemWithThatNameAlreadyExists')
+  assert.equal(readFileSync(file,'utf8'),'outra edição')
+})
+
+test('Pendentes · comprovante do descarte continua verificável após remover arquivo',async t=>{
+  const f=await fixture(t),path='rascunho.txt',full=join(f.root,path)
+  writeFileSync(full,'original')
+  const {base,revision}=await f.call('draft.read',f.scope,{path})
+  const put=await f.call('draft.put',f.scope,{path,revision,base,content:'local'})
+  rmSync(full)
+  const discard=command('draft.put',f.scope,{path,base,revision:put.revision,discard:true,content:''})
+  await dispatch(f.store,discard)
+  const check=await f.call('draft.read',f.scope,{path,verifyOperation:discard.operationId})
+  assert.deepEqual([check.confirmed,check.dirty,check.missing],[true,false,'ENOENT'])
+  await assert.rejects(f.call('draft.read',f.scope,{path,verifyOperation:randomUUID()}))
+  await assert.rejects(f.call('draft.read',f.scope,{path}))
+  assert.equal(existsSync(full),false)
+})
+
+test('Pendentes · gravação concorrente não confirma outra operação com o mesmo texto',async t=>{
+  const f=await fixture(t),path='janela.txt'
+  writeFileSync(join(f.root,path),'original')
+  const {base,revision}=await f.call('draft.read',f.scope,{path})
+  const put=await f.call('draft.put',f.scope,{path,revision,base,content:'local'})
+  const save=command('draft.save',f.scope,{path,revision:put.revision})
+  await dispatch(f.store,save)
+  const check=(verifyOperation:string)=>f.call('draft.read',f.scope,{path,verifyOperation})
+  assert.equal((await check(save.operationId)).confirmed,true)
+  assert.equal((await check(randomUUID())).confirmed,false)
+  assert.equal(readFileSync(join(f.root,path),'utf8'),'local')
+})
+
+test('Recuperação · recibo da cópia distingue alterações e não guarda o texto',async t=>{
+  const f=await fixture(t),path='copia.txt',content='SECRET-MIRAI-COPY'
+  const request=command('files.create',f.scope,{path,content,treeName:true,draftCopy:true})
+  const {action,payload,operationId}=request
+  const check=()=>f.call('files.nameStatus',f.scope,{action,payload,operationId})
+  assert.equal((await check()).status,'unchanged')
+  const result=await dispatch(f.store,request)
+  assert.deepEqual(await dispatch(f.store,request),result)
+  assert.equal((await check()).status,'confirmed')
+  const log=f.store.sql.prepare('SELECT request,result FROM operations WHERE id=?').get(operationId)
+  assert.ok(log)
+  assert.doesNotMatch(JSON.stringify(log),/SECRET-MIRAI-COPY/)
+  assert.equal(readFileSync(join(f.root,path),'utf8'),content)
+  await assert.rejects(f.call('files.nameStatus',f.scope,{action,payload:{...payload,content:'outro'},operationId}))
+  writeFileSync(join(f.root,path),'externo')
+  assert.equal((await check()).status,'changed')
+  await assert.rejects(dispatch(f.store,request))
+  assert.equal(readFileSync(join(f.root,path),'utf8'),'externo')
+})
+
+test('Recuperação · colisão real com conteúdo idêntico nunca confirma uma criação anterior',async t=>{
+  const f=await fixture(t),path='copia.txt',content='mesmo texto'
+  const request=command('files.create',f.scope,{path,content,treeName:true,draftCopy:true})
+  writeFileSync(join(f.root,path),content)
+  await assert.rejects(dispatch(f.store,request),error=>error instanceof ApplicationError&&error.issue.code==='anItemWithThatNameAlreadyExists')
+  const {action,payload,operationId}=request
+  assert.equal((await f.call('files.nameStatus',f.scope,{action,payload,operationId})).status,'changed')
+  assert.equal(readFileSync(join(f.root,path),'utf8'),content)
+  await assert.rejects(f.call('files.read',f.scope,{path:'ausente.txt',compareDraft:true}),
+    error=>error instanceof ApplicationError&&error.issue.code==='fileReadMissing')
+})
+
+test('Trecho · confirma a conversa antes da inserção sem enviar mensagem',async t=>{
+  const f=await fixture(t)
+  const state=await f.call('tabs.read',f.scope) as TabStrip
+  const destination=state.tabs.find(tab=>tab.kind==='session')!.target
+  const check=(target=destination)=>f.call('session.lifecycle',target,{snippet:true})
+  assert.deepEqual(await check(),{target:destination,ended:false,archived:false})
+  await assert.rejects(check({...destination,conversationId:randomUUID()}))
+  await f.call('session.end',destination)
+  assert.equal((await check()).ended,true)
+  f.archive()
+  assert.equal((await check()).archived,true)
+})
+
+test('Trecho · leitura recusada, cota, resposta perdida e edição posterior',t=>{
+  const target={...env,workspaceId:randomUUID(),sessionId:randomUUID(),conversationId:randomUUID()}
+  const key=composerKey(target)
+  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  let value='anterior',mode='read',writes=0
+  const received:string[]=[]
+  const listener=(event:Event)=>received.push((event as CustomEvent).detail.text)
+  composerFills.addEventListener(key,listener)
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem(id:string){
+      assert.equal(id,'mirai.draft.'+key)
+      if(mode==='read')throw new DOMException('SECRET','SecurityError')
+      return value
+    },
+    setItem(id:string,next:string){
+      assert.equal(id,'mirai.draft.'+key)
+      writes++
+      if(mode==='full')throw new DOMException('SECRET','QuotaExceededError')
+      value=next
+      if(mode==='lost'){mode='read';throw Error('SECRET')}
+    },
+  }})
+  t.after(()=>{
+    composerFills.removeEventListener(key,listener)
+    if(original)Object.defineProperty(globalThis,'localStorage',original)
+    else Reflect.deleteProperty(globalThis,'localStorage')
+  })
+  const block='trecho'
+  assert.equal(insertSnippet(target,block).cause,'EACCES')
+  assert.equal(writes,0)
+  mode='full'
+  assert.equal(insertSnippet(target,block).cause,'ENOSPC')
+  assert.equal(value,'anterior')
+  mode='lost'
+  const lost=insertSnippet(target,block)
+  assert.equal(lost.status,'unknown')
+  assert.deepEqual(received,[])
+  mode='normal'
+  assert.equal(insertSnippet(target,block,lost.attempt).status,'confirmed')
+  assert.deepEqual(received,['anterior\n\ntrecho'])
+  value='edição em outra janela'
+  assert.equal(insertSnippet(target,block,lost.attempt).status,'changed')
+  assert.equal(insertSnippet({...target,conversationId:randomUUID()},block,lost.attempt).status,'changed')
+  assert.equal(value,'edição em outra janela')
+  assert.equal(writes,2)
+})
+
+test('Índice · recibo vinculado à versão, aos caminhos e ao checkout',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base','b':'base'})
+  const other=f.checkout({'a':'base'})
+  writeFileSync(join(cwd,'a'),'nova')
+  const status=await f.call('git.status',target,{inspectIndex:true})
+  const operationId=randomUUID(),action='git.stage',payload={paths:['a'],expectedVersion:status.version}
+  const check={inspectIndex:true,operationId,action,payload}
+  assert.equal((await f.call('git.status',target,check)).result,'unchanged')
+  const receipt=await f.call(action,target,{...payload,operationId})
+  assert.equal(receipt.result,'confirmed')
+  assert.equal((await f.call('git.status',target,check)).result,'confirmed')
+  assert.equal((await f.call(action,target,{...payload,operationId})).version,receipt.version)
+  assert.equal((await f.call('git.status',other.target,check)).result,'unknown')
+  assert.equal((await f.call('git.status',target,{...check,action:'git.discard'})).result,'unknown')
+  writeFileSync(join(cwd,'a'),'mais recente')
+  assert.equal((await f.call('git.status',target,check)).result,'changed')
+  await assert.rejects(f.call(action,target,{...payload,operationId}))
+  assert.equal(gitIn(cwd,'show',':a'),'nova')
+})
+
+test('Índice · recusa descarte após outra edição ou com rascunho pendente',async t=>{
+  const f=await fixture(t)
+  const path='a.md',{target,cwd}=f.checkout({[path]:'base'})
+  writeFileSync(join(cwd,path),'primeira')
+  const read=()=>f.call('git.status',target,{inspectIndex:true})
+  const discard=(expectedVersion:unknown)=>f.call('git.discard',target,{paths:[path],expectedVersion,operationId:randomUUID()})
+  const before=await read()
+  writeFileSync(join(cwd,path),'nova alteração')
+  await assert.rejects(discard(before.version),e=>e instanceof ApplicationError&&e.issue.code==='treeItemChanged')
+  const {revision,base}=await f.call('draft.read',target,{path})
+  await f.call('draft.put',target,{path,revision,base,content:'rascunho'})
+  await assert.rejects(discard((await read()).version),e=>e instanceof ApplicationError&&e.issue.code==='treeDraftPending')
+  assert.equal(readFileSync(join(cwd,path),'utf8'),'nova alteração')
+  assert.equal((await f.call('draft.read',target,{path})).content,'rascunho')
+})
+
+test('Índice · trava real não altera o índice nem autoriza reenvio automático',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  writeFileSync(join(cwd,'a'),'editado')
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const operationId=randomUUID(),action='git.stage',payload={paths:['a'],expectedVersion:version}
+  const lock=gitIn(cwd,'rev-parse','--absolute-git-dir')+'/index.lock'
+  writeFileSync(lock,'ocupado')
+  await assert.rejects(f.call(action,target,{...payload,operationId}))
+  assert.equal((await f.call('git.status',target,{inspectIndex:true,operationId,action,payload})).result,'unchanged')
+  rmSync(lock)
+  await assert.rejects(f.call(action,target,{...payload,operationId}))
+  assert.equal(gitIn(cwd,'show',':a'),'base')
+  assert.equal((await f.call(action,target,{...payload,operationId:randomUUID()})).result,'confirmed')
+})
+
+test('Índice · retirar antes do primeiro commit preserva o conteúdo no disco',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  gitIn(cwd,'switch','--orphan','inicio')
+  writeFileSync(join(cwd,'a'),'primeiro')
+  gitIn(cwd,'add','a')
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const next=await f.call('git.unstage',target,{paths:['a'],expectedVersion:version,operationId:randomUUID()})
+  assert.deepEqual(next.staged,[])
+  assert.deepEqual(next.changes,[{path:'a',letter:'U'}])
+  assert.equal(readFileSync(join(cwd,'a'),'utf8'),'primeiro')
+})
+
+test('Índice · versão de descarte obsoleta produz recusa verificável',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  writeFileSync(join(cwd,'a'),'primeira')
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const operationId=randomUUID(),action='git.discard',payload={paths:['a'],expectedVersion:version}
+  assert.equal((await f.call('git.status',target,{inspectIndex:true,operationId,action,payload})).result,'unknown')
+  writeFileSync(join(cwd,'a'),'mais recente')
+  await assert.rejects(f.call(action,target,{...payload,operationId}))
+  assert.equal((await f.call('git.status',target,{inspectIndex:true,operationId,action,payload})).result,'changed')
+  assert.equal(readFileSync(join(cwd,'a'),'utf8'),'mais recente')
+})
+
+test('Índice · consulta durante operação exclusiva não confirma sucesso',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout()
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const check={inspectIndex:true,operationId:randomUUID(),action:'git.stage',payload:{paths:['README.md'],expectedVersion:version}}
+  await exclusive(cwd,async()=>{
+    const read=await f.call('git.status',target,check)
+    assert.equal(read.busy,true)
+    assert.equal(read.result,'pending')
+  })
+  assert.equal((await f.call('git.status',target,check)).result,'unchanged')
+})
+
+test('Índice · renomeação requer o par completo no descarte',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  renameSync(join(cwd,'a'),join(cwd,'b'))
+  const {version,changes}=await f.call('git.status',target,{inspectIndex:true})
+  assert.deepEqual(changes,[{path:'b',letter:'R',from:'a'}])
+  await assert.rejects(f.call('git.discard',target,{paths:['b'],expectedVersion:version,operationId:randomUUID()}))
+  assert.equal(readFileSync(join(cwd,'b'),'utf8'),'base')
+  assert.deepEqual(f.trashed,[])
+  const after=await f.call('git.discard',target,{paths:['b','a'],expectedVersion:version,operationId:randomUUID()})
+  assert.equal(after.result,'confirmed')
+  assert.equal(readFileSync(join(cwd,'a'),'utf8'),'base')
+  assert.deepEqual(after.changes,[])
+})
+
+test('Commit · recibo confere o histórico mesmo com nova edição e não duplica o commit',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  writeFileSync(join(cwd,'a'),'preparado')
+  gitIn(cwd,'add','a')
+  writeFileSync(join(cwd,'a'),'pendente')
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const action='git.commit',operationId=randomUUID(),payload={all:false,message:'uma mudança',expectedVersion:version}
+  const check={inspectIndex:true,action,operationId,payload}
+  const send=()=>f.call(action,target,{...payload,operationId})
+  assert.equal((await send()).result,'confirmed')
+  assert.equal(gitIn(cwd,'show','HEAD:a'),'preparado')
+  // A missing receipt cannot prove a commit was refused, even if the
+  // inspected version matches. Queries must never run the commit again.
+  const missing={...check,operationId:randomUUID(),payload:{...payload,expectedVersion:(await f.call('git.status',target,{inspectIndex:true})).version}}
+  for(let i=0;i<10;i++){
+    assert.equal((await f.call('git.status',target,missing)).result,'unknown')
+    assert.equal((await f.call('git.status',target,check)).result,'confirmed')
+  }
+  writeFileSync(join(cwd,'a'),'edição posterior')
+  assert.equal((await f.call('git.status',target,check)).result,'confirmed')
+  assert.equal((await send()).result,'confirmed')
+  assert.equal(gitIn(cwd,'rev-list','--count','HEAD'),'2')
+  assert.equal((await f.call('git.status',target,{...check,payload:{...payload,message:'outra'}})).result,'unknown')
+  const reopened=new Store(join(f.dir,'mirai.sqlite'),env.environmentId)
+  try{
+    assert.equal((await dispatch(reopened,command('git.status',target,check))).result,'unknown')
+  }finally{reopened.close()}
+  for(let i=0;i<256;i++){
+    await assert.rejects(f.call(action,target,{...payload,operationId:randomUUID()}),{issue:{code:'treeItemChanged',args:[]}})
+  }
+  assert.equal((await f.call('git.status',target,check)).result,'unknown')
+  assert.equal(gitIn(cwd,'rev-list','--count','HEAD'),'2')
+  gitIn(cwd,'commit','-qam','próximo')
+  assert.equal((await f.call('git.status',target,check)).result,'unknown')
+  await assert.rejects(send())
+  assert.equal(gitIn(cwd,'rev-list','--count','HEAD'),'3')
+})
+
+test('Commit · recusa do hook após preparar tudo mantém o índice e a revisão anterior',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  const before=gitIn(cwd,'rev-parse','HEAD')
+  writeFileSync(join(cwd,'a'),'novo')
+  writeFileSync(join(cwd,'.git','hooks','pre-commit'),'#!/bin/sh\nexit 1\n',{mode:0o755})
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const action='git.commit',operationId=randomUUID(),payload={all:true,message:'uma mudança',expectedVersion:version}
+  await assert.rejects(f.call(action,target,{...payload,operationId}),e=>e instanceof ApplicationError&&e.issue.code==='gitCommit')
+  const check=await f.call('git.status',target,{inspectIndex:true,action,operationId,payload})
+  assert.equal(check.result,'changed')
+  assert.equal(gitIn(cwd,'rev-parse','HEAD'),before)
+  assert.equal(gitIn(cwd,'show',':a'),'novo')
+})
+
+test('Commit · mensagem vazia, falta de identidade e versão antiga não preparam arquivos',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  writeFileSync(join(cwd,'a'),'novo')
+  const {version}=await f.call('git.status',target,{inspectIndex:true})
+  const send=(message:string)=>f.call('git.commit',target,{message,all:true,operationId:randomUUID(),expectedVersion:version})
+  await assert.rejects(send('  '),e=>e instanceof ApplicationError&&e.issue.code==='enterACommitMessage')
+  gitIn(cwd,'config','user.email','')
+  gitIn(cwd,'config','user.name','')
+  await assert.rejects(send('mensagem'),e=>e instanceof ApplicationError&&e.issue.code==='gitCommitIdentity')
+  writeFileSync(join(cwd,'a'),'edição posterior')
+  await assert.rejects(send('mensagem'),e=>e instanceof ApplicationError&&e.issue.code==='treeItemChanged')
+  assert.equal(gitIn(cwd,'show',':a'),'base')
+})
+
+async function localRemote(t:TestContext){
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  const remote=join(f.dir,'remote.git')
+  gitIn(f.dir,'init','-q','-b','main','--bare',remote)
+  gitIn(cwd,'remote','add','origin',remote)
+  const read=()=>f.call('git.status',target,{inspectIndex:true})
+  async function operation(action:string){
+    const operationId=randomUUID(),payload={expectedVersion:(await read()).version}
+    return {
+      send:()=>f.call(action,target,{...payload,operationId}),
+      check:()=>f.call('git.status',target,{inspectIndex:true,operationId,action,payload}),
+    }
+  }
+  return {...f,cwd,target,remote,read,operation}
+}
+
+test('Remoto · push sem recibo é incerto, publicação confirmada e pull preservam o histórico',async t=>{
+  const f=await localRemote(t)
+  const push=await f.operation('git.push')
+  assert.equal((await push.check()).result,'unknown')
+  assert.equal((await push.send()).upstream,'origin/main')
+  assert.equal((await push.check()).result,'confirmed')
+  assert.equal((await push.send()).result,'confirmed')
+  const other=join(f.dir,'other')
+  gitIn(f.dir,'clone','-q',f.remote,other)
+  writeFileSync(join(other,'a'),'nova edição')
+  gitIn(other,'commit','-qam','novo')
+  gitIn(other,'push','-q')
+  const pull=await f.operation('git.pull')
+  assert.equal((await pull.send()).result,'confirmed')
+  assert.equal((await pull.check()).result,'confirmed')
+  assert.equal(gitIn(f.cwd,'rev-parse','HEAD'),gitIn(other,'rev-parse','HEAD'))
+  assert.equal(readFileSync(join(f.cwd,'a'),'utf8'),'nova edição')
+})
+
+test('Remoto · troca da URL ou pushurl impede publicação e preserva ambos os destinos',async t=>{
+  const f=await localRemote(t)
+  const alternate=join(f.dir,'alternate.git')
+  gitIn(f.dir,'init','-q','-b','main','--bare',alternate)
+  const first=await f.operation('git.push')
+  gitIn(f.cwd,'remote','set-url','origin',alternate)
+  await assert.rejects(first.send(),e=>e instanceof ApplicationError&&e.issue.code==='treeItemChanged')
+  assert.equal((await first.check()).result,'changed')
+  const second=await f.operation('git.push')
+  gitIn(f.cwd,'remote','set-url','--push','origin',f.remote)
+  await assert.rejects(second.send())
+  assert.equal(gitIn(alternate,'branch','--list'),'')
+  assert.equal(gitIn(f.remote,'branch','--list'),'')
+  assert.ok(!JSON.stringify(await f.read()).includes(f.dir))
+})
+
+test('Remoto · pull bloqueia rascunho e recusa divergência sem rebase ou merge',async t=>{
+  const f=await localRemote(t)
+  await (await f.operation('git.push')).send()
+  const other=join(f.dir,'other')
+  gitIn(f.dir,'clone','-q',f.remote,other)
+  for(const path of [other,f.cwd]){
+    writeFileSync(join(path,'a'),path===other?'recebido':'local')
+    gitIn(path,'commit','-qam','edição')
+  }
+  gitIn(other,'push','-q')
+  const before=gitIn(f.cwd,'rev-parse','HEAD')
+  const pull=await f.operation('git.pull')
+  await assert.rejects(pull.send(),e=>e instanceof ApplicationError&&e.issue.code==='gitRemoteDiverged')
+  assert.equal((await pull.check()).result,'changed')
+  const {base,revision}=await f.call('draft.read',f.target,{path:'a'})
+  await f.call('draft.put',f.target,{path:'a',base,revision,content:'pendente'})
+  await assert.rejects((await f.operation('git.pull')).send(),e=>e instanceof ApplicationError&&e.issue.code==='treeDraftPending')
+  assert.equal(gitIn(f.cwd,'rev-parse','HEAD'),before)
+  assert.equal(readFileSync(join(f.cwd,'a'),'utf8'),'local')
+})
+
+test('Diff · referência inicial ausente preserva as seções válidas sem indicar projeto limpo',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  f.store.sql.prepare('UPDATE worktrees SET commit_id=? WHERE id=?').run('0'.repeat(40),target.worktreeId!)
+  const read=()=>f.call('worktree.diff',target,{inspectDiff:true})
+  await assert.rejects(read(),e=>e instanceof ApplicationError&&e.issue.code==='gitDiffFailed'&&!e.message.includes(cwd))
+  writeFileSync(join(cwd,'a'),'no índice')
+  gitIn(cwd,'add','a')
+  writeFileSync(join(cwd,'a'),'no disco')
+  const result=await read()
+  assert.deepEqual(result.missing,['committed'])
+  assert.match(String(result.staged),/\+no índice/)
+  assert.match(String(result.working),/\+no disco/)
+  await assert.rejects(f.call('worktree.diff',target))
+  f.store.sql.prepare('UPDATE worktrees SET commit_id=? WHERE id=?').run(gitIn(cwd,'rev-parse','HEAD'),target.worktreeId!)
+  assert.equal((await read()).missing,undefined)
+})
+
+test('Diff · versão local ilegível mantém patch e pode ser relida sem modificar arquivos',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout({'a':'base'})
+  const path=join(cwd,'a')
+  writeFileSync(path,'edição')
+  const read=()=>f.call('worktree.diff',target,{file:'a',inspectDiff:true})
+  const old=fs.promises.readFile
+  const mock=t.mock.method(fs.promises,'readFile',async (file:string,...args:[])=>{
+    if(file===path)throw Error('SECRET')
+    return old(file,...args)
+  })
+  syncBuiltinESMExports()
+  try{
+    const result=await read()
+    assert.deepEqual(result.versions,{kind:'unavailable'})
+    assert.match(String(result.diff),/\+edição/)
+    assert.doesNotMatch(JSON.stringify(result),/SECRET/)
+  }finally{mock.mock.restore();syncBuiltinESMExports()}
+  assert.deepEqual((await read()).versions,{kind:'text',original:'base',modified:'edição'})
+  assert.equal(gitIn(cwd,'show',':a'),'base')
+})
+
+test('GitHub · dados parciais preservam checks, falha de acesso invalida a leitura completa',async t=>{
+  const f=await fixture(t)
+  const {target,cwd}=f.checkout()
+  gitIn(cwd,'remote','add','origin','https://github.com/acme/api.git')
+  const bin=join(f.dir,'mock-gh')
+  mkdirSync(bin)
+  const old=process.env.PATH
+  t.after(()=>{process.env.PATH=old})
+  process.env.PATH=bin+':'+old
+  const pr={number:7,title:'Correção',state:'OPEN',isDraft:false,headRefName:'main',updatedAt:'2026-12-12T18:30:00Z',url:'https://github.com/acme/api/pull/7',
+    statusCheckRollup:[{name:'build',status:'COMPLETED',conclusion:'FAILURE',detailsUrl:'file:///SECRET'}]}
+  const fake=(comments:string,details:unknown=pr)=>writeFileSync(join(bin,'gh'),`#!/bin/sh
+case "$*" in
+ *"pr view"*) echo '${JSON.stringify(details)}';;
+ *issues*) ${comments};;
+ *reviews*) echo '[[{"state":"APPROVED","body":"","user":{"login":"ana"}}]]';;
+esac
+`,{mode:0o755})
+  const read=()=>f.call('github.pr',target,{inspectChecks:true})
+  fake('echo "HTTP 403 rate limit SECRET" >&2; exit 1')
+  const partial=await read()
+  assert.equal(partial.repository,'acme/api')
+  assert.equal(partial.originVersion,(await f.call('git.status',target,{inspectIndex:true})).originVersion)
+  assert.deepEqual(partial.missing,['comments'])
+  assert.deepEqual(partial.issue,{code:'githubRateLimit',args:[]})
+  assert.equal((partial.checks as Data[])[0].conclusion,'FAILURE')
+  assert.equal((partial.comments as Data[])[0].author,'ana')
+  assert.ok(!JSON.stringify(partial).includes('SECRET'))
+  for(const [code,reason] of [[403,'projectPullsDenied'],[401,'githubSignIn'],[404,'projectPullsDenied']]){
+    fake('echo "HTTP '+code+' SECRET" >&2; exit 1')
+    await assert.rejects(read(),e=>e instanceof ApplicationError&&e.issue.code===reason&&!e.message.includes('SECRET'))
+  }
+  fake("echo '[[{\"body\":\"][\",\"user\":{\"login\":\"b\"}}],[]]'")
+  const full=await read()
+  assert.equal(full.missing,undefined)
+  assert.equal((full.comments as Data[])[0].body,'][')
+  fake("echo '[]'",{...pr,headRefName:'outra'})
+  await assert.rejects(read(),{issue:{code:'invalidResponse',args:[]}})
+  fake("git remote set-url origin https://github.com/acme/other.git; echo '[]'")
+  await assert.rejects(read(),{issue:{code:'treeItemChanged',args:[]}})
+})

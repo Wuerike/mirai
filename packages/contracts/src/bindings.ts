@@ -1,4 +1,4 @@
-import {matchesWhen,type Context} from './when'
+import {conditionKeys,matchesWhen,type Context} from './when'
 export interface Rule{command:string;key:string;when?:string;args?:unknown}
 export function validRule(v:unknown):v is Rule{
  return !!v&&typeof v==='object'&&'command'in v&&typeof v.command==='string'&&'key'in v&&typeof v.key==='string'&&(!('when'in v)||typeof v.when==='string')
@@ -50,4 +50,28 @@ export function presentAssignments(active:Rule[],meta:CommandPresentation={}):As
 export function primaryAssignment(assignments:Assignment[],meta:CommandPresentation={},context?:Context){
  const active=assignments.filter(item=>!item.disabled&&(!context||matchesWhen(item.rule.when,context)))
  return active.find(item=>item.id===meta.primary)??active[0]
+}
+
+// Keep '+' usable as a key, both alone and at the end of a shortcut such as Ctrl++.
+export function validShortcut(key:string){
+ if(!key.trim()||key!==key.trim()||Array.from(key).some(char=>char.charCodeAt(0)<32))return false
+ return key.split(/ +/).every(chord=>{
+  const parts=chord.toLowerCase().split('+')
+  let name=parts.pop()
+  if(!name&&parts.at(-1)===''){parts.pop();name='+'}
+  if(!name||/^(ctrl|control|alt|shift|cmd|command|meta|win|dead|unidentified|altgraph)$/.test(name))return false
+  const mods=new Set<string>()
+  for(const part of parts){
+   if(!/^(ctrl|control|alt|shift|cmd|command|meta|win)$/.test(part))return false
+   const modifier=normalizeKey(part+'+x')
+   if(mods.has(modifier))return false
+   mods.add(modifier)
+  }
+  return true
+ })
+}
+
+export function invalidBindingIndex(rules:unknown[]){
+ return rules.findIndex(rule=>!validRule(rule)||!rule.command.trim()||rule.command==='-'||
+  !(rule.command.startsWith('-')&&rule.key==='')&&!validShortcut(rule.key)||!conditionKeys(rule.when))
 }

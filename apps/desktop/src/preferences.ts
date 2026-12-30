@@ -2,9 +2,10 @@ import {existsSync,watch,type FSWatcher} from 'node:fs'
 import {join} from 'node:path'
 import {appError,type FirstUseDisposition,type FirstUseState} from '@mirai/contracts'
 import {readProfileFile,replaceProfileFile} from './profileFiles'
+import {invalidBindingIndex} from '../../../packages/contracts/src/bindings'
 import {readConfig} from '../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../packages/contracts/src/merge'
-import {invalidSetting,type Settings} from '../../../packages/contracts/src/catalog'
+import {invalidSetting,repairsPreference,sessionSelectionChanged,type Settings} from '../../../packages/contracts/src/catalog'
 
 type Doc='settings'|'keys'
 type Documents=Record<Doc,string>
@@ -21,7 +22,20 @@ export class Preferences{
  private watcher?:FSWatcher
  private timer?:NodeJS.Timeout
  private tail=Promise.resolve()
- drain(){return this.tail}
+ private writes=new Set<Promise<unknown>>()
+ async drain(){
+  // The queue tail deliberately recovers so a failed save cannot poison later
+  // operations. During exit also await the writes whose answers are outstanding.
+  const results=await Promise.allSettled([this.tail,...this.writes])
+  for(const result of results)if(result.status==='rejected')throw result.reason
+ }
+ private saveJob<T>(fn:()=>Promise<T>){
+  const job=this.queue(fn)
+  this.writes.add(job)
+  const done=()=>this.writes.delete(job)
+  void job.then(done,done)
+  return job
+ }
  constructor(private dir:string,private changed:()=>void,private write=replaceProfileFile){}
  private file(doc:Doc){return join(this.dir,doc==='settings'?'settings.json':'keybindings.json')}
  private queue<T>(fn:()=>Promise<T>){
@@ -64,11 +78,20 @@ export class Preferences{
     }
     else state[doc]=text
    }
-   this.watcher??=watch(this.dir,(_,name)=>{
-    if(name&&!['settings.json','keybindings.json'].includes(name))return
-    clearTimeout(this.timer)
-    this.timer=setTimeout(this.changed,80)
-   })
+   if(!this.watcher){
+    const watcher=watch(this.dir,(_,name)=>{
+     if(name&&!['settings.json','keybindings.json'].includes(name))return
+     clearTimeout(this.timer)
+     this.timer=setTimeout(this.changed,80)
+    })
+    this.watcher=watcher
+    watcher.once('error',()=>{
+     if(this.watcher!==watcher)return
+     watcher.close()
+     this.watcher=undefined
+     this.changed()
+    })
+   }
    return state
   })
  }
@@ -83,29 +106,46 @@ export class Preferences{
    }
   })
  }
- close(){clearTimeout(this.timer);this.watcher?.close()}
+ close(){clearTimeout(this.timer);this.watcher?.close();this.watcher=undefined}
  private async prepare(doc:Doc,base:string,next:string){
   const path=this.file(doc),raw=await readProfileFile(path)
   const disk=raw??(doc==='keys'?'[]':'{}')
-  validate(doc,next)
+  // A broken original must still be replaceable once the user has repaired its syntax.
+  try{validate(doc,next)}catch(error){
+   if(doc!=='settings'||base!==disk||!repairsPreference(readConfig(base) as Settings,readConfig(next) as Settings))throw error
+  }
   if(base===disk||next===disk)return {path,raw,text:next,conflicts:[] as string[]}
   validate(doc,base);validate(doc,disk)
+  if(doc==='settings'&&sessionSelectionChanged(readConfig(base) as Settings,readConfig(next) as Settings,readConfig(disk) as Settings))
+   throw appError('deliveryStateChanged')
   const merged=mergeDocuments(doc,base,next,disk)
   return {path,raw,text:merged.conflicts.length?disk:merged.text,conflicts:merged.conflicts.map(item=>item.id)}
  }
  save(doc:Doc,base:string,next:string){
-  return this.queue(async()=>{
+  return this.saveJob(async()=>{
    if(doc!=='keys'&&doc!=='settings')throw Error('Unknown document')
+   if(doc==='keys'&&invalidBindingIndex(readConfig(next,true) as unknown[])!==-1)throw appError('invalidContent')
    const {path,raw,text,conflicts}=await this.prepare(doc,base,next)
    if(!conflicts.length&&text!==raw){await this.write(path,raw,text);this.changed()}
    return {text,conflicts}
   })
  }
- savePair(base:Documents,next:Documents){
-  return this.queue(async()=>{
+ savePair(base:Documents,next:Documents,strict=false){
+  return this.saveJob(async()=>{
    const settings=await this.prepare('settings',base.settings,next.settings)
    const keys=await this.prepare('keys',base.keys,next.keys)
+   // A reassignment is authorized only for the pair reviewed in the dialog.
+   // A merge could introduce a third owner of the same shortcut.
+   if(strict&&(keys.raw!==base.keys||settings.raw!==base.settings))throw appError('deliveryStateChanged')
    const documents={settings,keys}
+   // Preserve opaque entries from external editors, but never install a new incomplete binding.
+   if(keys.raw!==null&&keys.text!==keys.raw&&!keys.conflicts.length){
+    const previous=new Set((readConfig(keys.raw,true) as unknown[]).map(rule=>JSON.stringify(rule)))
+    for(const rule of readConfig(keys.text,true) as unknown[]){
+     if(previous.has(JSON.stringify(rule)))continue
+     if(invalidBindingIndex([rule])!==-1)throw appError('invalidContent')
+    }
+   }
    if(!settings.conflicts.length&&!keys.conflicts.length){
     if(settings.raw===null||keys.raw===null)throw Error('Missing profile document')
     const written:typeof settings[]=[]

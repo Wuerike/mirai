@@ -1,3 +1,5 @@
+import { RecoveryLayer, Recovery } from './Recovery'
+import { Notice } from './Page'
 import { DialogFooter, Button } from './Button'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
@@ -14,8 +16,12 @@ export function Dialog({label,onClose,className,children}:{label:string;onClose:
   // Esc reaches onCancel; the backdrop click is the pointer's equivalent of it.
   // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard closes the dialog through onCancel.
   return <dialog ref={ref} className={className ? `dialog ${className}` : 'dialog'} aria-label={label}
+    onKeyDown={event=>{
+      // A diagnostic can be portalled from an editor with its own Escape shortcut.
+      if(event.key==='Escape')event.stopPropagation()
+    }}
     onCancel={event=>{if(event.target===ref.current){event.preventDefault();onClose()}}} onClick={event=>{if(event.target===ref.current)onClose()}}>
-    <div className="dialog-body">{children}</div>
+    <RecoveryLayer><div className="dialog-body">{children}</div></RecoveryLayer>
   </dialog>
 }
 
@@ -33,7 +39,7 @@ export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,
     <h2 ref={heading} tabIndex={-1}>{title}</h2>
     {busy && <span className="sr-only" role="status">{t('loading')}</span>}
     {children}
-    {error && <p role="alert">{error}</p>}
+    {error && <Recovery><Notice tone="error" role="alert">{error}</Notice></Recovery>}
     <DialogFooter>
       <Button ref={cancel} disabled={busy} onClick={onClose}>{t('cancel')}</Button>
       <Button variant={tone} loading={busy} onClick={onConfirm}>{confirm}</Button>

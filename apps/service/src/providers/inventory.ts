@@ -142,7 +142,15 @@ export class AgentInventory {
     const completed=new Map<ProviderName,AgentClient>()
     const clients=await Promise.all(providers.map(async id=>{
       let client:AgentClient
-      try{client=await this.inspect(id,environment)}catch{client={id,status:'failed'}}
+      // A stalled client must not hold every other result in 'checking'
+      // or leave the shared detection promise permanently pending.
+      let timer:ReturnType<typeof setTimeout>|undefined
+      try{
+        client=await Promise.race([this.inspect(id,environment),new Promise<AgentClient>(resolve=>{
+          timer=setTimeout(()=>resolve({id,status:'failed'}),25000)
+        })])
+      }catch{client={id,status:'failed'}}
+      finally{clearTimeout(timer)}
       if(this.read(environmentId)?.generation===generation){
         // Publish the matching catalog revision before exposing the client to status readers.
         onClient?.(client)

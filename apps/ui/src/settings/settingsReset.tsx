@@ -1,5 +1,8 @@
 import { MenuItem, Button, IconButton, ConfirmDialog, MenuButton } from '../ui'
-import {useState} from 'react'
+import {useState,useSyncExternalStore} from 'react'
+import {SettingsIssue} from './SettingsIssue'
+import {resetController,requiresResetReview,type ResetRequest} from './resetRecovery'
+import type {ActionReport} from '../tabs/tabRecovery'
 import {defaults,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {Icon} from '../Icon'
@@ -41,37 +44,64 @@ function resetPlan(keys:string[],shortcuts:boolean,current:ReturnType<typeof pro
  const expands=keys.includes('mirai.sessions.accessMode')&&current.values['mirai.sessions.accessMode']==='ask-for-approval'
  return {base,next:{settings,keys:start.keys},count,expands}
 }
+const resets=resetController(profile,async({change,page,shortcuts},verify)=>{
+ let issue:ActionReport|undefined
+ const failure=(_:unknown,report?:ActionReport)=>{issue=report}
+ if(shortcuts)await savePreferencePair(change.next,change.base,page,failure,verify)
+ else await saveDocument('settings',change.next.settings,change.base.settings,undefined,failure,page,verify)
+ return issue
+})
+function Confirmation({request,busy,close}:{request:ResetRequest;busy:boolean;close:()=>void}){
+ const {change,title}=request
+ return <ConfirmDialog title={title} confirm={title} busy={busy} onClose={close} onConfirm={()=>void resets.run(request).then(close)}>
+    <p data-reset-count>{t('restoreSettingsCount',change.count)}</p>
+    {change.expands&&<p role="alert">{t('restoreAccessWarning')}</p>}
+  </ConfirmDialog>
+}
+export function useResetStatus(pages:readonly string[]){
+ const state=useSyncExternalStore(resets.subscribe,resets.snapshot)
+ const current=Object.values(state).find(item=>item&&pages.includes(item.request.page))
+ if(current)return {phase:current.busy?'saving':'failed',issue:current.issue}
+}
+
+export function ResetFailures({pages}:{pages:readonly string[]}){
+ const state=useSyncExternalStore(resets.subscribe,resets.snapshot)
+ const [review,setReview]=useState<ResetRequest>()
+ return Object.values(state).map(item=>{
+  if(!item?.issue||!pages.includes(item.request.page))return null
+  const {request,issue,busy}=item
+  const changed=issue.outcome==='changed'
+  const confirm=issue.outcome==='unchanged'&&requiresResetReview(request)
+  return <section key={request.page} className="settings-reset-failure">
+   <SettingsIssue place="reset" title={request.title} issue={issue} busy={busy} field={request.key}
+    review={confirm||changed} dismiss={issue.outcome==='unchanged'?()=>resets.dismiss(item):undefined}
+    recover={()=>{if(changed)resets.dismiss(item);else if(confirm)setReview(request);else void resets.run(request)}}/>
+   {review===request&&<Confirmation request={request} busy={busy} close={()=>setReview(undefined)}/>}
+  </section>
+ })
+}
 export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=false,disabled=false}:{keys:string[];scope?:Scope;label?:string;tip?:string;shortcuts?:boolean;menu?:boolean;disabled?:boolean}){
  const snapshot=useProfile()
  useBindings()
- const [plan,setPlan]=useState<ReturnType<typeof resetPlan>>()
- const [busy,setBusy]=useState(false)
- const [failed,setFailed]=useState<ReturnType<typeof resetPlan>>()
+ const [plan,setPlan]=useState<ResetRequest>()
+ const page=scope==='global'?'advanced':shortcuts?'shortcuts':preferenceScope(keys[0]??'')
+ const pending=useSyncExternalStore(resets.subscribe,resets.snapshot)[page]
+ const busy=!!pending
  const current=resetPlan(keys,shortcuts,snapshot)
  const title=scope==='global'?t('restoreAllSettings'):scope==='page'?(shortcuts?t('restoreDefaultShortcuts'):t('restoreSettingsPage')):t('restorePreference')
- async function restore(change:ReturnType<typeof resetPlan>){
-  setBusy(true);setFailed(undefined)
-  const page=scope==='global'?'advanced':shortcuts?'shortcuts':preferenceScope(keys[0]??'')
-  const ok=shortcuts?await savePreferencePair(change.next,change.base,page,()=>{}):await saveDocument('settings',change.next.settings,change.base.settings,undefined,()=>{},page)
-  setBusy(false);setPlan(undefined)
-  if(!ok&&!profile().conflicts[page])setFailed(change)
- }
+ const request:ResetRequest={scope,shortcuts,page,title:label?title+' · '+label:title,key:scope==='item'?keys[0]:undefined,change:current}
  if(scope==='item'&&!current.count)return null
  const action={
   'data-reset-scope':scope,disabled:disabled||busy||!current.count,title:tip??title,
-  onClick:()=>{if(scope!=='item'||current.expands)setPlan(current);else void restore(current)},
+  onClick:()=>{if(requiresResetReview(request))setPlan(request);else void resets.run(request)},
  }
  const accessibleName=label?title+' · '+label:title
  return <>
   {menu?<div className="settings-page-menu"><MenuButton label={t('moreActions')} buttonLabel={t('moreActions')} title={t('moreActions')} className="icon-button" role="menu" button={<Icon name="more"/>}>
-    {close=><MenuItem data-reset-scope={scope} disabled={disabled||busy||!current.count} onClick={()=>{close();setPlan(current)}}>{title}</MenuItem>}
+    {close=><MenuItem data-reset-scope={scope} disabled={disabled||busy||!current.count} onClick={()=>{close();setPlan(request)}}>{title}</MenuItem>}
   </MenuButton></div>:scope==='item'
     ? <IconButton {...action} data-restore={keys[0]} icon="restore" label={accessibleName}/>
     : <Button {...action} variant="ghost" aria-label={accessibleName}>{title}</Button>}
-  {failed&&<div role="alert" className="save-failure" data-reset-failure>{t('settingsSaveFailed')} <Button disabled={busy} onClick={()=>void restore(failed)}>{t('retryProjectPreparation')}</Button></div>}
-  {plan&&<ConfirmDialog title={title} confirm={title} busy={busy} onClose={()=>setPlan(undefined)} onConfirm={()=>void restore(plan)}>
-    <p data-reset-count>{t('restoreSettingsCount',plan.count)}</p>
-    {plan.expands&&<p role="alert">{t('restoreAccessWarning')}</p>}
-  </ConfirmDialog>}
+  {plan&&<Confirmation request={plan} busy={!!pending?.busy} close={()=>setPlan(undefined)}/>}
  </>
 }

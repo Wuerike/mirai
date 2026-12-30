@@ -94,7 +94,7 @@ test('MCP do Claude expõe apenas consulta e descarta resposta após desconexão
 
 test('MCP valida os campos usados nas três variantes do painel',()=>{
   const resource={uri:'fixture://docs',name:'docs'}
-  const server={name:'docs',editable:true,tools:[{name:'read',readOnly:true}],resources:[resource],templates:[]}
+  const server={name:'docs',editable:true,enabled:true,version:'v1',tools:[{name:'read',readOnly:true}],resources:[resource],templates:[]}
   const context={provider:'codex',threadId:'thread',connectionId:'connection'}
   const catalog={mode:'manage',context,servers:[server]}
   assert.ok(isMcpCatalog(catalog))
@@ -114,9 +114,11 @@ test('MCP ignora conclusão de login de outra conexão ou conversa após reconec
   const context={provider:'codex' as const,threadId:'thread',connectionId:'current'}
   const event=(sequence:number,source=context)=>({
     sequence,operationId:randomUUID(),target:{environmentId:'test'},kind:'chat.codexComposer.changed',
-    payload:{context:source,panel:'mcp',login:'complete'},
+    payload:{context:source,panel:'mcp',login:'complete',serverName:'first'},
   })
   const stale=[event(1),event(2,{...context,connectionId:'old'}),event(3,{...context,threadId:'old'})]
-  assert.equal(loginOutcome(stale,context,1),undefined)
-  assert.equal(loginOutcome([...stale,event(4)],context,1),'complete')
+  assert.equal(loginOutcome(stale,context,1,{name:'first'}),undefined)
+  assert.equal(loginOutcome([event(4)],context,1,{name:'other'}),undefined)
+  assert.equal(loginOutcome([event(4)],context,1,{name:'first',environmentId:'other'}),undefined)
+  assert.equal(loginOutcome([...stale,event(4)],context,1,{name:'first'}),'complete')
 })

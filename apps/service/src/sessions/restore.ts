@@ -24,6 +24,14 @@ export function selectActivity(store:Store, req:Command) {
   })
 }
 
+export function historyStatus(chats:Chats,req:Command) {
+  const session=chats.session(req.target)
+  const sql=chats.store.sql
+  const previous=!!sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id)
+  const allowed=previous&&!!sql.prepare('SELECT 1 FROM history_consent WHERE conversation=?').get(session.conversation)
+  return {previous,allowed}
+}
+
 export function allowHistory(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const session=chats.session(req.target)

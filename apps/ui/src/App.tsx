@@ -1,16 +1,20 @@
-import { MenuItem, RailAction, Button, IconButton, ContextMenu, EmptyState, Notice } from './ui'
-import { orderedItems, readOrder } from './workspaces/sidebarOrder'
-import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
+import { PendingDeletions } from './lifecycle/DeletionIssue'
+import { MenuItem, RailAction, IconButton, ContextMenu, EmptyState, RecoveryLayer, RecoveryScope } from './ui'
+import { orderedItems } from './workspaces/sidebarOrder'
+import { OrderedSection, useSidebarOrder, visibleOrder } from './workspaces/OrderedSection'
 import { useActivitySwitch } from './workspaces/useActivitySwitch'
 import { registerSidebarToggle } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
 import { profile, ProfileSnapshot, useProfile } from './settings/profile'
-import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { usePaneSize } from './tabs/paneSize'
+import { tabGuidance,type RecoveryPanel } from './tabs/tabRecovery'
+import { TabRecoveryNotice, type RecoveryActions } from './tabs/TabRecoveryNotice'
 import { WorkspacePane } from './tabs/WorkspacePane'
+import { useTabCreation } from './tabs/useTabCreation'
+import { CreationIssue,SessionSettingsAction } from './tabs/CreationIssue'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { Fragment, type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { projectActivitySessionGroups, projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
@@ -18,28 +22,31 @@ import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
-import { Home } from './Home'
+import { Home,StartupOffline } from './Home'
+import { readFirstUse,finishFirstUse } from './startup'
+import { reportWindow,windowAction,clearWindowIssue } from './windowRecovery'
+import { saveNavigation } from './windowRecovery'
 import { WindowTitleBar } from './WindowTitleBar'
-import { formatMessage, command, isInside, layoutFor, tabKey, wslPath, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
+import {ServiceRecoveryNotice} from './ServiceRecoveryNotice'
+import { isInside, layoutFor, tabKey, wslPath, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
+import {ProjectCatalogIssue} from './projects/ProjectCatalogIssue'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
-import { RightSidebar } from './explorer/RightSidebar'
+import { RightSidebar,type ExplorerControl } from './explorer/RightSidebar'
 import { mentionText, retarget, treeExpansionForKey } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
-import { formatSnippet } from './files/snippets'
-import { workspacePath } from './chat/mentions'
-import { fillComposer, readComposerDraft, appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
+import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { discardComposerImages } from './chat/composerImages'
 import { UntitledView } from './files/UntitledView'
 import { useUnsaved } from './files/editorDrafts'
 import { FileView, type OpenFile } from './files/FileView'
-import { Terminals,createTerminal } from './worktrees/Terminals'
+import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, sessionDefaultsFromSettings } from './sessions/defaults'
-import { ActivityResume, SessionRow,useCreateSession } from './sessions/SessionActions'
+import { ActivityResume, SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import {FirstUseGuide} from './settings/FirstUseGuide'
@@ -51,19 +58,15 @@ import './styles'
 
 import { useLocale } from './settings/locale'
 
-export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError=''}:{autoOpenGuide?:boolean;skipInitialAgentSetup?:boolean;firstUseError?:string}={}) {
+export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError}:{autoOpenGuide?:boolean;skipInitialAgentSetup?:boolean;firstUseError?:unknown}={}) {
   const [guideOpen,setGuideOpen]=useState(autoOpenGuide)
   const [guideFinishing,setGuideFinishing]=useState(false)
-  const [guideIssue,setGuideIssue]=useState<{message:string;status?:'skipped'|'completed'}|undefined>(firstUseError?{message:firstUseError}:undefined)
   const suppressNextSetup=useRef(skipInitialAgentSetup)
   const language = useLocale()
   // A close notification can arrive after another gesture has opened the same activity menu.
   const menuOpening=useRef(0)
   const [activityMenu,setActivityMenu]=useState<{opening:number;key:string;x:number;y:number;origin:HTMLElement}>()
-  const [activityMenuError,setActivityMenuError]=useState<{key:string;message:string}>()
-  const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
-  const endAttempt = useRef(0)
   const settingsValues=useProfile().values
   const defaults=useMemo(()=>sessionDefaultsFromSettings(settingsValues),[settingsValues])
   const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
@@ -91,13 +94,13 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       window.removeEventListener('keydown', dismiss)
     }
   }, [drawer])
-  const { environments, loading, retry:retryEnvironments } = useEnvironments()
+  const { environments, loading, startupIssue, reconnect, retry:retryEnvironments } = useEnvironments()
   const [selected, select] = useState<string>()
   const [collapsedActivity, setCollapsedActivity] = useState<string>()
   const focusComposer=useRef<string>(undefined)
   const focusNewFile=useRef<string>(undefined)
   const saveFile=useRef<(()=>void)|null>(null)
-  const {strips,update,error:tabError}=useTabStrips()
+  const {strips,update,issues,dismiss,retry:retryTab}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
   const [section, setSection] = useState<'activities'|'projects'|'archive'|'settings'|'manage'>('activities')
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('sessions')
@@ -106,7 +109,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [revealedProject,setRevealedProject]=useState<{id:string;request:number;scope?:string}>()
   const [adding, setAdding] = useState(false)
   const chosen = environments.find(env => env.connected)
-  const {catalog,loaded,error:catalogError,refresh:refreshCatalog} = useCatalog(chosen?.id)
+  const {catalog,loaded,failure:catalogFailure,refresh:refreshCatalog,reviewRemoval,detach:detachCatalog} = useCatalog(chosen?.id)
   const project = catalog.projects.find(p=>p.id===projectId) ?? catalog.projects[0]
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events,language)), [environments,language])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
@@ -118,8 +121,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if(!target.sessionId || wanted!==destination)setCollapsedActivity(undefined)
     setDrawer(undefined);select(destination);setPanel(undefined)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
-    const {environmentId,workspaceId}=target
-    void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
+    void saveNavigation(target)
   }
   const activities = useMemo(()=>{
     const all=environments.flatMap(env=>projectActivities(env.events))
@@ -227,7 +229,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if (!resolution || resolution !== current?.key) return
     const field = document.getElementById(composerFieldId(resolution))
     const area = field?.closest('.chat-view') ?? (panelId ? document.getElementById(panelId) : null)
-    const selectors = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button']
+    const selectors = ['.pending-dock .response-issue button', '.pending-dock input:enabled', '.pending-dock textarea:enabled', '.pending-dock button:enabled']
     const control = selectors.map(selector => area?.querySelector<HTMLElement>(selector)).find(Boolean) ?? field
     control?.focus()
     control?.scrollIntoView({block:'nearest'})
@@ -237,6 +239,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const noTab=!!activity && (!tab || (tab.kind==='session' && !current))
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
+  const [explorerControl,setExplorerControl]=useState<ExplorerControl>()
+  const recovery:RecoveryActions|undefined=scope && scopeId ? {
+    issues:issues[scopeId] ?? [],connected:!!scopeConnected,
+    accept:issue=>dismiss(scope,issue),reveal:revealRecovery,
+    retry:issue=>retryTab(scope,issue),
+  } : undefined
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
   const agentEnvironment=environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
   const distribution=activity && wslPath(activity.path)?.[1].toLowerCase()
@@ -246,8 +254,40 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     [agentEnvironment,agentWorkspace])
   const setupKey=agentEnvironment && JSON.stringify([agentEnvironment,distribution])
   const [openSetup,setOpenSetup]=useState<string>()
+  useEffect(()=>{
+    if(firstUseError===undefined)return
+    reportWindow('preferences:firstUse',firstUseError,async()=>{
+      const result=await readFirstUse()
+      if(result?.status==='pending'){setOpenSetup(undefined);setGuideOpen(true)}
+      if(result?.status==='skipped')setOpenSetup(undefined)
+    })
+    return ()=>clearWindowIssue('preferences:firstUse')
+  },[firstUseError])
   const assessedSetups=useRef(new Set<string>())
-  const agents=useAgentInventory(setupTarget,setupKey,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey)
+  const repairDefault=useRef<'model'|'effort'|null>(null)
+  useLayoutEffect(()=>{
+    if(!settingsView||settingsPage!=='sessions'||!repairDefault.current)return
+    const section=document.querySelector<HTMLElement>('.session-models')
+    if(!section)return
+    const selector=repairDefault.current==='model'?'.picker-search input':'.picker-effort [role=radio][tabindex="0"]'
+    repairDefault.current=null
+    section.focus()
+    // Inventory detection can replace the entire catalog. Never reclaim
+    // focus after the user has moved on to another setting.
+    const observer=new MutationObserver(focusDefault)
+    function focusDefault(){
+      if(document.activeElement!==section){observer.disconnect();return}
+      const field=section?.querySelector<HTMLElement>(selector+':enabled')??
+        section?.querySelector<HTMLElement>('[data-unavailable] button:enabled')
+      if(!field)return
+      observer.disconnect()
+      field.focus()
+    }
+    observer.observe(section,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','tabindex']})
+    focusDefault()
+    return ()=>observer.disconnect()
+  },[settingsView,settingsPage])
+  const agents=useAgentInventory(setupTarget,setupKey,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey,distribution)
   // Preferences sort by installation status. Publish the groups together, while chat can use partial results.
   const preferenceAgents={...agents,inventory:agents.completed?.inventory,catalogRevisions:agents.completed?.catalogRevisions}
   const activeTarget=useRef(current?.target)
@@ -291,8 +331,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   async function finishGuide(status:'skipped'|'completed'){
     if(guideFinishing)return
     setGuideFinishing(true)
-    try{await window.mirai?.finishFirstUse?.(status);setGuideIssue(undefined)}
-    catch(error){setGuideIssue({message:errorText(error),status})}
+    clearWindowIssue('preferences:firstUse')
+    try{await windowAction('preferences:finishFirstUse',finishFirstUse(window.mirai??{},status))}
     finally{
       if(!inventoryId)suppressNextSetup.current=true
       dismissAgentSetup()
@@ -332,7 +372,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const visibleSessions = activityGroup?.open ?? []
   const openAtTop=useProfile().values['mirai.activities.openPosition']==='top'
   const topActivity=openAtTop && view==='activities' && !activity?.archived ? scopeId : undefined
-  const {sorted:active,controls}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target),topActivity)
+  const {sorted:active,controls,issue:orderIssue}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target),topActivity)
   const navigation=useRef<HTMLElement>(null)
   useLayoutEffect(()=>{
     const nav=navigation.current
@@ -348,24 +388,15 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   },[topActivity,scopeId,view])
   const archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
-  const waiting = loading || environments.some(env => env.connected === undefined)
+  const waiting = loading || environments.some(env => env.connected === undefined || env.busy)
   function openPanel(value:'activity') {
     setDrawer(undefined);setPanel(value);setSection('activities')
   }
   function openProjects(add=false) {
     setDrawer(undefined);setSection('projects');setAdding(add)
-    void refreshCatalog().catch(()=>{})
+    detachCatalog()
+    void refreshCatalog(undefined,true)
   }
-  async function endSession(session: Session) {
-    const attempt = ++endAttempt.current
-    setEndIssue(undefined)
-    try { await window.mirai!.command(command('session.end', session.target)) }
-    catch (error) {
-      if (attempt !== endAttempt.current) return
-      setEndIssue({row:session.key,target:session.target,error})
-    }
-  }
-  const endReason=endIssue ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
     const currentActivity=activity===a
     const selected=currentActivity && !activityFormVisible && !managing
@@ -390,7 +421,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     }
     function showMenu(origin:HTMLElement,x:number,y:number){
       origin.focus({preventScroll:true})
-      setActivityMenuError(undefined)
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
     const reorder=a.archived ? {} : controls(key)
@@ -418,35 +448,26 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}
           </span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools" data-density="compact">
-          {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
+          {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} activeSessions={group.open} connected={!!env?.connected} open={navigate}/>}
           {pencil}
           <IconButton icon="settings" data-activity-manage disabled={!env?.connected} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>
         </div>
       </>}</RenameActivity>
-      {activityMenu?.key===key&&<ActivityContextMenu key={activityMenu.opening} activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
-        position={activityMenu} close={()=>setActivityMenu(current=>current===activityMenu?undefined:current)} error={message=>setActivityMenuError({key,message})}
+      <ActivityContextMenu activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
+        position={activityMenu?.key===key?activityMenu:undefined} close={()=>setActivityMenu(current=>current===activityMenu?undefined:current)}
         open={item=>{
           if(item.kind==='session'){focusComposer.current=sessionKey(item.target);navigate(item.target)}
           else {navigate(a.target);void update(a.target,{open:item})}
-        }}/>}
-      {activityMenuError?.key===key&&<p role="alert">{activityMenuError.message}</p>}
+        }}/>
       {expanded && <div className="nav-sessions" id={groupId}>
         {group && <OrderedSection scope={key} kind="sessions" items={group.open} identify={session=>session.key}>
           {(session,props)=>{
           const tasks=group.tasks.get(session.key)
           return <div key={session.key}>
-            <SessionRow session={session} archived={a.archived} connected={!!env?.connected} end={()=>endSession(session)}>
+            <SessionRow session={session} archived={a.archived} connected={!!env?.connected} resolve={()=>{setResolution(session.key);navigate(session.target)}}>
                 <SessionLink reorder={props} session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
             </SessionRow>
-            {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
-              <p>{endReason}</p>
-              <Button variant="ghost" onClick={()=>{
-                setResolution(sessionKey(endIssue.target))
-                navigate(endIssue.target)
-                setEndIssue(undefined)
-              }}>{t('resolvePendingItem')}</Button>
-            </div>}
-            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined}
+            {tasks && <SessionSubagents tasks={tasks} selectedConversation={tab?.target.conversationId} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined}
               expanded={subagentExpansion[session.key]??true} expand={value=>setSubagentExpansion(current=>({...current,[session.key]:value}))}
               open={openActivityTab}/>}
           </div>
@@ -524,6 +545,30 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     // Keep focus in the editor or composer when a shortcut changes the layout.
     if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '[data-explorer-toggle]' : '#workspace-explorer .explorer-tab[aria-selected=true]')?.focus())
   }
+  function revealRecovery(panel:RecoveryPanel){
+    if(panel==='navigation'){
+      if(!navigationPanel.expanded)toggleNavigation()
+      setCollapsedActivity(undefined)
+    }else{
+      if(!explorerVisible)toggleExplorer(false)
+      explorerControl?.select(panel)
+    }
+    requestAnimationFrame(()=>document.querySelector<HTMLElement>(
+      panel==='navigation'?'.sidebar-panel .tab-side-issues button':'#workspace-explorer .tab-side-issues button'
+    )?.focus())
+  }
+  // Route once. Hidden panels never swallow a pending action or open on their own.
+  function recoveryAt(place:'strip'|'navigation'|'explorer'):RecoveryActions|undefined{
+    if(!recovery || !workspace || !strip)return
+    const items=recovery.issues.filter(issue=>{
+      const {panel}=tabGuidance(issue)
+      const location=panel==='navigation' && navigationPanel.expanded ? 'navigation' :
+        panel && panel===explorerControl?.tab && explorerVisible ? 'explorer' : 'strip'
+      return place===location
+    })
+    return {...recovery,issues:items,reveal:place==='strip'?revealRecovery:undefined}
+  }
+  const navRecovery=recoveryAt('navigation'),explorerRecovery=recoveryAt('explorer')
   const onSidebarShortcut = useEffectEvent((side: Sidebar, source: Element) => {
     if (side === 'navigation') toggleNavigation()
     else if (exploring) toggleExplorer(!!source.closest('#workspace-explorer,[data-explorer-toggle],.explorer-resizer'))
@@ -542,7 +587,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   function snippetDestinations(){
     if(activity?.archived || !scopeId)return []
     const shown=new Set(layout?.groups.map(group=>group.selected))
-    const order=readOrder(localStorage,`mirai.sessions.order.v1.${scopeId}`)
+    const order=visibleOrder(`mirai.sessions.order.v1.${scopeId}`).keys
     const sessions=orderedItems(visibleSessions,order,session=>session.key)
     const byRecency=orderedItems(sessions,recent.current,session=>session.key)
     const inPane=(session:Session)=>Number(shown.has(tabKey({kind:'session',target:session.target})))
@@ -585,10 +630,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
       }}/>
     if(item.kind==='file')return <FileView file={item} destinations={snippetDestinations}
-      onSnippet={(session,absolute,snippet)=>{
-        const path=item.target.worktreeId ? workspacePath(absolute,session.cwd ?? '') : item.path
-        const draft=readComposerDraft(session.target)
-        fillComposer(session.target,draft+(draft ? '\n\n' : '')+formatSnippet(path,snippet))
+      onSnippet={session=>{
         focusComposer.current=session.key
         navigate(session.target)
       }} saveRef={focused ? saveFile : undefined} editorRef={editor=>{
@@ -600,29 +642,35 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
     return <Fragment key={composerKey(session.target)}>
-      {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
       <Conversation configure={setupKey?()=>setOpenSetup(setupKey):undefined} open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session}
         projectRevision={projectRevision} revealProject={id=>{setRevealedProject(previous=>({id,request:(previous?.request??0)+1,scope:scopeId}));if(!explorerVisible)toggleExplorer(false)}}
-        connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking} agentDetectionError={agents.error}
+        connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking} agentDetectionError={agents.error} detectAgents={agents.detect}
         previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
           e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
           (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&
           (e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.'))) : undefined}/>
     </Fragment>
   }
-  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame" style={{'--panel-gap':panelGap+'px'} as CSSProperties}>
+  return <SessionSettingsAction.Provider value={field=>{
+    repairDefault.current=field
+    setSettingsSearch({query:'',modified:false})
+    setSettingsPage('sessions')
+    setDrawer(undefined)
+    setSection('settings')
+  }}><SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame" style={{'--panel-gap':panelGap+'px'} as CSSProperties}>
     <WindowTitleBar resetLayout={resetLayout} navigationVisible={navigationPanel.expanded}
       toggleNavigation={toggleNavigation} explorerVisible={explorerVisible} toggleExplorer={exploring ? ()=>toggleExplorer() : undefined}/>
     <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':visibleNavWidth+'px','--explorer-width':visibleExplorerWidth+'px'} as CSSProperties}>
+    <RecoveryLayer>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'&&!navCollapsed} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
         {rail.map(item=><RailAction key={item.id} label={item.label} icon={item.icon} current={view===item.id}
           panel={navigationPanel} disabled={item.disabled} badge={item.badge} onClick={()=>openRailSection(item.open)}/>)}
       </nav>
-      <div id={navigationPanel.id} className="sidebar-panel" hidden={!navigationPanel.expanded}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
+      <div id={navigationPanel.id} className="sidebar-panel" hidden={!navigationPanel.expanded}><RecoveryLayer inherit={!floatingNav}><nav ref={navigation} aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
-        projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
-          select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
+        projectsView ? <ProjectList projects={catalog.projects} loaded={loaded} selected={project?.id} adding={adding}
+          select={id=>{detachCatalog();setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
         view==='archive' ? <section className="nav-group" aria-label={t('archiveSection')}><div className="nav-heading"><h2>{t('archiveSection')}</h2></div>
           {!archived.length && <p className="nav-empty">{t('noArchivedActivities')}</p>}
           {archived.map(entry)}
@@ -630,38 +678,47 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         <section className="nav-group" aria-label={t('activities')}><div className="nav-heading"><h2>{t('activities')}</h2>
           <IconButton data-nav-add size="xs" label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
             disabled={!connected} onClick={() => openPanel('activity')} icon="add"/></div>
+          {orderIssue}
           {!active.length && <p className="nav-empty">{t('noActivitiesYet')}</p>}
           {active.map((item,index)=><Fragment key={stripKey(item.target)}>
             {topActivity && index===1 && <h3 className="nav-other-activities">{t('otherActivities')}</h3>}
             {entry(item)}
           </Fragment>)}
         </section>}
-      </div></nav></div>
+      </div></nav>
+      {navRecovery && <TabRecoveryNotice side actions={navRecovery} shared={floatingNav}/>}
+      </RecoveryLayer>
+      </div>
     </aside>
     {navigationPanel.expanded && !floatingExplorer && <SidebarResizer width={visibleNavWidth} available={floatingNav?navLimit:sideWidth+spare}
       preview={floatingNav?setDrawerPreview:undefined} resize={resizeNavigation}/>}
     <main id="workspace-main" inert={!!drawer}>
+      <PendingDeletions active={managing&&!activityFormVisible&&!settingsView&&!projectsView&&activity.archived?activity.target:undefined}/>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
-      {(!settingsView||settingsPage==='sessions')&&environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
-      {guideIssue&&(!settingsView||settingsPage==='sessions')&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<Button onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</Button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
-      {tabError && !settingsView && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
-      {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
+      {(connected||managing||archiveEmpty||settingsView||browsing&&!!(strip||recovery?.issues.length))&&
+        environments.toSorted((a,b)=>Number(b===currentEnv)-Number(a===currentEnv)).map(env=>env.failure&&<ServiceRecoveryNotice key={env.id} issue={env.failure}
+            current={env===currentEnv&&(workspace||managing)} environment={env.id==='local'?t('environmentLocal'):env.id} retry={()=>reconnect(env.id)} busy={env.busy}/>)}
+      {catalogFailure&&!guideOpen&&(projectsView||catalogFailure.stage==='registered')&&<ProjectCatalogIssue {...catalogFailure}/>}
+      {projectsView&&!loaded&&!catalogFailure&&<p className="main-notice" role="status">{t('loadingProjects')}</p>}
       {panel && chosen && <div style={{display:activityFormVisible?'contents':'none'}} inert={!activityFormVisible}>
-        <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/>
+        <RecoveryScope active={activityFormVisible}><WorkspaceForm environmentId={chosen.id} onOpen={navigate}/></RecoveryScope>
       </div>}
       {settingsView ? <ProfileSnapshot.Provider value={background?.profile}><SettingsDetail key={settingsPage} page={settingsPage} defaults={background?.defaults??defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
         agents={background?.agents??preferenceAgents} openGuide={openGuide}/></ProfileSnapshot.Provider> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
-            const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
-            if(saved){setProjectId(saved.id);setAdding(false)}
+            if(!paths.length)setAdding(true)
+            await refreshCatalog({paths,complete:projects=>{
+              const saved=projects.find(p=>p.path===paths.at(-1))
+              if(saved){setProjectId(saved.id);setAdding(false)}
+            }})
           }}/> :
-          <ProjectDetail key={project.id} project={project} environmentId={chosen.id} refresh={refreshCatalog} activities={activities}
+          <ProjectDetail key={JSON.stringify([chosen.id,project.id,project.path])} project={project} reviewRemoval={reviewRemoval} refresh={refreshCatalog} activities={activities}
              openActivity={a=>navigate(a.target)}/>) :
        activityFormVisible ? null : managing ? <ActivityManagement key={scopeId} activity={activity}
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
-      </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
+      </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip} recovery={recoveryAt('strip')}
         frameWidth={frameWidth} minimum={size.minimum} allowSplit={size.allowSplit}
         sessions={visibleSessions} editable={!!scopeConnected&&!activity.archived} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
         saved={file=>void savedUntitled(file,true)}
@@ -678,42 +735,48 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
               if(value.kind==='session') return openNewSession(value.target,group)
               if(value.kind==='file'||value.kind==='untitled') focusNewFile.current=tabKey(value)
               openTab(value,group)
-            }}/>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
+            }}/>}/> : browsing && recovery?.issues.length ? <TabRecoveryNotice inline actions={recovery}/> : !connected ?
+          waiting&&!startupIssue ? <EmptyState title={t('connecting')}/> : <StartupOffline retry={retryEnvironments} busy={waiting} issue={startupIssue}/> :
+          noTab ? null : <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-labelledby="explorer-region-title" className="explorer" hidden={!explorerVisible}>
       <h2 className="sr-only" id="explorer-region-title">{t('activityExplorer')}</h2>
-      <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
+      <RightSidebar onControl={setExplorerControl} key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
         observing={explorerVisible} revealedProject={revealedProject?.scope===scopeId?revealedProject:undefined} onProject={id=>{setProjectId(id);openProjects()}} onManage={()=>navigate(activity.target,'manage')}/>
+      {explorerRecovery && <TabRecoveryNotice side actions={explorerRecovery}/>}
     </aside>}
     {explorerVisible && !floatingNav && <ExplorerResizer width={visibleExplorerWidth} available={floatingExplorer?explorerLimit:explorerWidth+spare}
       preview={floatingExplorer?setDrawerPreview:undefined} resize={resizeExplorer}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
-  </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
-    {guideOpen&&<FirstUseGuide defaults={defaults} agents={preferenceAgents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
+    </RecoveryLayer>
+  </div><SubscriptionFooter configure={setupKey?()=>setOpenSetup(setupKey):undefined}
+    detect={()=>void agents.detect()} detectionFailed={!!agents.error} updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
+    {guideOpen&&<FirstUseGuide defaults={defaults} agents={preferenceAgents} onRetryEnvironment={retryEnvironments} environmentBusy={waiting} environmentIssue={startupIssue} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={paths=>{if(chosen&&chosen.id===setupTarget?.environmentId)void refreshCatalog({paths})}}/>}
     {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
-  </div></SessionDefaultsContext.Provider>
+  </div></SessionDefaultsContext.Provider></SessionSettingsAction.Provider>
 }
 
-function ActivityContextMenu({activity,connected,hasEnded,position,close,error,open}:{
-  activity:Activity;connected:boolean;hasEnded:boolean;position:{x:number;y:number;origin:HTMLElement}
-  close:()=>void;error:(message:string)=>void;open:(tab:WorkspaceTab)=>void
+function ActivityContextMenu({activity,connected,hasEnded,position,close,open}:{
+  activity:Activity;connected:boolean;hasEnded:boolean;position?:{opening:number;x:number;y:number;origin:HTMLElement}
+  close:()=>void;open:(tab:WorkspaceTab)=>void
 }){
-  const createSession=useCreateSession(activity.target)
-  async function create(kind:'session'|'terminal'){
-    try{open(kind==='session'?{kind,target:await createSession()}:await createTerminal(activity.target))}
-    catch(err){error(errorText(err))}
-  }
+  const creation=useTabCreation(activity.target,activity.target,open,true)
+  const {busy,issue,create}=creation
+  const checking=issue?.outcome==='unknown'
   function fromIcon(selector:string){
+    if(!position)return
     const button=position.origin.closest('.nav-activity-row')?.querySelector<HTMLButtonElement>(selector)
     position.origin.focus({preventScroll:true})
     button?.click()
   }
-  return <ContextMenu x={position.x} y={position.y} label={t('actionsForEntry',activity.title)} onClose={close}>
-    <MenuItem disabled={!connected||activity.archived} onClick={()=>void create('session')}><Icon name="chat"/>{t('newSession')}</MenuItem>
-    <MenuItem disabled={!connected||activity.archived} onClick={()=>void create('terminal')}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
+  return <>{position&&<ContextMenu key={position.opening} x={position.x} y={position.y} label={t('actionsForEntry',activity.title)} onClose={close}>
+    <MenuItem disabled={!connected||activity.archived||busy||checking} onClick={()=>void create('session')}><Icon name="chat"/>{t('newSession')}</MenuItem>
+    <MenuItem disabled={!connected||activity.archived||busy||checking} onClick={()=>void create('terminal')}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
     <MenuItem disabled={!connected||activity.archived||!hasEnded} onClick={()=>fromIcon('[data-activity-resume]')}><Icon name="archive"/>{t('viewEndedSessions')}</MenuItem>
     <MenuItem disabled={!connected} onClick={()=>fromIcon('[data-rename-item]')}><Icon name="edit"/>{t('renameActivity')}</MenuItem>
     <MenuItem disabled={!connected} onClick={()=>fromIcon('[data-activity-manage]')}><Icon name="settings"/>{t('manageActivity')}</MenuItem>
-  </ContextMenu>
+  </ContextMenu>}
+    <CreationIssue creation={creation} activity={activity.title} connected={connected}/>
+  </>
 }

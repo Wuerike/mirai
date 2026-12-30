@@ -136,6 +136,7 @@ export function updateController(options:Options) {
 
   const opening = options.packaged ? restore() : Promise.resolve()
   async function query():Promise<CheckResult> {
+    state.checkRevision = state.revision + 1
     state.checkState = 'checking'
     state.checkFailure = undefined
     publish()

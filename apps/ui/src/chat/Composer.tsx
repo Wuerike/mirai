@@ -1,20 +1,26 @@
-import { MenuButton, MenuOption } from '../ui'
+import {AttachmentIssue} from './AttachmentIssue'
+import {ModeIssue,activeMode} from './ModeIssue'
+import {modeController} from './modeRecovery'
+import { Button, MenuButton, MenuOption, Notice, Recovery } from '../ui'
 import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { accessModes, appError, composerCommand, type PanelRequest, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention, resourceMention } from '@mirai/contracts'
-import { sending, sendFailed } from './pending'
+import { sendMessage,useSubmission,reviewMessage } from './pending'
+import {useStopTurn} from './useStopTurn'
+import {ComposerIssue} from './ComposerIssue'
+import {draftFailure,retryDraft,subscribeDraft} from './composerTarget'
 import { Icon } from '../Icon'
 import { useProviderModelPicker } from './ProviderModelPicker'
 import { type Session } from '../navigation'
-import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
+import { addImages, DraftImages, imageDraftError, type DraftImage } from './Attachments'
 import { useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 import { expand, mentionParts, shorten, pruneResourceMentions, type Mentions } from './mentions'
-import { composerFieldId, composerFills, composerKey, fillComposer, readComposerDraft, writeComposerDraft } from './composerTarget'
-import { composerImages, finishComposerImages, setComposerImages, takeComposerImages, useComposerImages } from './composerImages'
+import { composerFieldId, composerFills, composerKey, readComposerDraft, writeComposerDraft } from './composerTarget'
+import { composerImages, setComposerImages, useComposerImages } from './composerImages'
 import { ComposerPanels } from './panels/ComposerPanels'
 import { useCodexSkills } from './useCodexComposer'
 import { decodeSkillMentions, encodeSkills, moveSkillMentions, moveTextRanges, skillMentionsFor, skillParts } from './skillDraft'
@@ -64,10 +70,34 @@ export function ComposerAccess({ current, disabled, onChange, onOpen }: {
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }) {
+type ComposerProps={ session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }
+
+export function Composer(props:ComposerProps){
+  return <DraftLoader key={composerKey(props.session.target)} {...props}/>
+}
+
+function DraftLoader(props:ComposerProps){
+  function load(){
+    try{return readComposerDraft(props.session.target)}
+    catch{return undefined}
+  }
+  const [initial,setInitial]=useState(load)
+  if(initial===undefined)return <div className="chat-note"><ComposerIssue issue={{intent:'composer',operation:'composer.draft.read',
+    cause:'EACCES',outcome:'unavailable',attempts:[{operation:'composer.draft.read',result:'failed'}]}} recover={()=>setInitial(load())}/></div>
+  return <LoadedComposer {...props} initial={initial}/>
+}
+
+function LoadedComposer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions, initial }: ComposerProps&{initial:string}) {
   const {picker,status,openModels,configurationJob,transferBlocked,initialIssue}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
-  const canSend = canExecute && !failed && !transferBlocked && !initialIssue
+  const pending=useSubmission(composerKey(session.target))
+  const localIssue=useSyncExternalStore(subscribeDraft,()=>draftFailure(session.target))
+  const locked=pending?.busy||pending?.issue?.outcome==='unknown'
+  const [mode]=useState(()=>modeController(session.target,request=>window.mirai!.command(request)))
+  const access=useSyncExternalStore(mode.subscribe,mode.snapshot)
+  const accessLocked=!!(access.issue||access.busy)
+  const modeDisabled=accessLocked||!connected||failed||transferBlocked
+  const canSend = !accessLocked && !locked && canExecute && !failed && !transferBlocked && !initialIssue
   const conversation = composerKey(session.target)
   const fieldId = composerFieldId(session.key)
   const codex = session.provider==='codex'
@@ -79,12 +109,14 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const directory=useContext(MentionDirectoryContext)
   const mentions = useRef<Mentions>(new Map())
   const [{text:draft,mentions:explicitSkills,literalBullets}, setDraftState] = useState(() => ({
-    ...decodeSkillMentions(shorten(readComposerDraft(session.target),mentions.current)), literalBullets: [] as readonly TextRange[],
+    ...decodeSkillMentions(shorten(initial,mentions.current)), literalBullets: [] as readonly TextRange[],
   }))
   const beforeEdit = useRef<{start:number;end:number}>(undefined)
   const history = useRef<{prompts: string[]; index: number; drafts: Map<number, DraftSnapshot>}>(undefined)
   const releaseTab = useRef(false)
+  const [error, setError] = useState('')
   const saveDraft=useCallback((text: string, selected: readonly SkillMention[], literal: readonly TextRange[]) => {
+    setError('')
     pruneResourceMentions(text,mentions.current)
     writeComposerDraft(conversation, expand(encodeSkills(text,selected), mentions.current))
     setDraftState({text,mentions:[...selected],literalBullets:literal})
@@ -116,12 +148,19 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     }
     if(next!==draft)saveDraft(next,skills,bullets)
   },[directory,draft,explicitSkills,literalBullets,saveDraft])
-  const [error, setError] = useState('')
-  const [accessError, setAccessError] = useState('')
-  async function changeAccess(accessMode: AccessMode) {
-    try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
-    catch (err) { setAccessError(errorText(err)) }
+  function changeAccess(accessMode: AccessMode) {
+    if(modeDisabled)return
+    void mode.change(accessMode,session.accessMode,session.nextAccessMode)
   }
+  const modeFocus=useRef(false)
+  useLayoutEffect(()=>{
+    if(!modeFocus.current||access.busy)return
+    modeFocus.current=false
+    const form=field.current?.form
+    if(document.activeElement!==document.body&&!document.activeElement?.closest('.mode-issue'))return
+    const button=form?.querySelector<HTMLButtonElement>('.mode-issue button,.composer-mode button:enabled')
+    ;(button??field.current)?.focus()
+  })
   const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
@@ -169,7 +208,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       start += part.text.length
     }
     return false
-  }, panel=>showPanel({panel}), otherSessions, codex?{skills:skillCatalog.skills,insert:insertSkill}:undefined)
+  }, panel=>showPanel({panel}), otherSessions, codex?{...skillCatalog,insert:insertSkill}:undefined)
   useEffect(() => {
     const fill = (event: globalThis.Event) => {
       const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
@@ -226,10 +265,10 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     } satisfies Position)
   },[tab,conversation])
   const imageError=imageDraftError(images)
+  const previewBlocked=images.some(i=>i.preview!=='ready')
   const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()
-  const [stopRequested,setStopRequested]=useState(false)
-  useEffect(()=>{if(!session.running)setStopRequested(false)},[session.running])
+  const interruption=useStopTurn(session.target,session.events,session.running)
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
@@ -284,12 +323,12 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   }, [])
   function remove(image: DraftImage) {
     URL.revokeObjectURL(image.url)
-    setComposerImages(session.target,composerImages(session.target).filter(i => i !== image)); setRefused([])
+    setComposerImages(session.target,composerImages(session.target).filter(i => i !== image)); setRefused([]);field.current?.focus()
   }
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
-    if ((!text && !images.length) || !canSend) return
+    if ((!text && !images.length) || !connected || !canSend) return
     const action=codex&&explicitSkills.length?undefined:composerCommand(session.provider,text)
     if(action==='arguments'){setError(t(codex?'codexPanelArguments':'agentPanelArguments'));return}
     if(action==='blocked'){setError(errorText(appError('agentNativeCommandUnavailable')));return}
@@ -299,41 +338,22 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       waitingToSend.current = true
       try { if (!await configurationJob.current) return } finally { waitingToSend.current = false }
     }
-    const submitted = readComposerDraft(session.target)
+    if(mode.snapshot().busy||mode.snapshot().issue)return
+    const submitted=expand(encodeSkills(draft,explicitSkills),mentions.current)
+    if(!field.current||field.current.value!==draft)return
     const currentImages = composerImages(session.target)
     if (!submitted.trim() && !currentImages.length) return
     if (composerCommand(session.provider, submitted)) {
       setError(errorText(appError('agentNativeCommandUnavailable')))
       return
     }
-    if (imageDraftError(currentImages)) return
-    const sent = takeComposerImages(session.target)
+    if (imageDraftError(currentImages)||currentImages.some(i=>i.preview!=='ready')) return
     history.current=undefined
-    setError(''); setRefused([]); setDraft('')
+    setError(''); setRefused([])
     const parsed=decodeSkillMentions(submitted)
     const prompt=codex?encodeSkills(parsed.text,skillMentionsFor(parsed.text,parsed.mentions,skillCatalog.skills)):submitted
     const request = command('chat.send', session.target, { text: prompt })
-    const restoreDraft=()=>{
-      if(finishComposerImages(session.target,sent,false)&&submitted){
-        const current=readComposerDraft(session.target)
-        fillComposer(session.target,current ? submitted+'\n'+current : submitted,false)
-      }
-    }
-    sending(conversation, request)
-    try {
-      if (sent.length) request.payload.images = await encodeImages(sent)
-      await window.mirai!.command(request)
-      finishComposerImages(session.target,sent,true)
-    } catch (err) {
-      sendFailed(conversation, request.operationId, err)
-      restoreDraft()
-    }
-  }
-  async function stop() {
-    setError('')
-    setStopRequested(true)
-    try { await window.mirai!.command(command('chat.stop', session.target)) }
-    catch (err) { setStopRequested(false);setError(errorText(err)) }
+    await sendMessage(request,submitted)
   }
   function navigateHistory(el: HTMLTextAreaElement, previous: boolean) {
     if (!atHistoryBoundary(el, marks.current, previous)) return false
@@ -437,9 +457,17 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     return parts
   }
   let offset=0
-  return <>{status}<form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
+  return <>{status}<form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}
+    onBlur={event=>{
+      if(event.target.closest('.suggestion-issue')&&!event.relatedTarget?.closest('.suggestion-issue,.composer-field'))setFocused(false)
+    }}
+    onKeyDown={event=>{
+      if(event.key==='Escape'&&event.target instanceof Element&&event.target.closest('.suggestion-issue')&&!event.target.closest('dialog')){
+        event.preventDefault();event.stopPropagation();menus.keyDown(event);field.current?.focus()
+      }
+    }}>
     {openPanel?<ComposerPanels key={panelKey+openPanel.panel} open={openPanel} session={session} catalog={skillCatalog} close={closePanel} insert={insertSkill} insertCommand={insertCommand}/>:menus.node}
-    <DraftImages images={images} remove={remove}/>
+    <DraftImages images={images} target={session.target} remove={remove}/>
     <label className="sr-only" htmlFor={fieldId}>{t('message')}</label>
     <div className="composer-field">
       {/* The same text behind the field, with mentions and bullet markers styled. */}
@@ -461,25 +489,50 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
           beforeEdit.current=undefined
           setCaret(e.target.selectionStart)
         }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
-        onFocus={e => { setFocused(true); setCaret(e.currentTarget.selectionStart) }} onBlur={() => { releaseTab.current=false; setFocused(false) }}
+        onFocus={e => { setFocused(true); setCaret(e.currentTarget.selectionStart) }} onBlur={event => { releaseTab.current=false;if(!event.relatedTarget?.closest('.suggestion-issue'))setFocused(false) }}
         onPointerDown={() => { releaseTab.current=false }}
         onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
         onKeyDown={keyDown} onPaste={paste}/>
     </div>
     <span id={`${fieldId}-keyboard`} className="sr-only">{t('composerKeyboardHint')}</span>
-    {attachmentErrors.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
+    {!!attachmentErrors.length&&<div className="attachment-refusals">{attachmentErrors.map(cause=>
+      <AttachmentIssue key={cause} operation="attachment.add" cause={cause} recover={cause===imageError?undefined:()=>{
+        setRefused(previous=>previous.filter(code=>code!==cause));field.current?.focus()
+      }}/>)}</div>}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
-    {error && <p className="composer-error" role="alert">{error}</p>}
-    {session.running&&stopRequested&&<span role="status" className="composer-status">{t('stopRequested')}</span>}
-    {accessError && <p className="composer-error" role="alert">{accessError}</p>}
+    {error && <Recovery><Notice className="composer-error" tone="error" actions={
+      <Button size="sm" data-review-panel onClick={()=>{
+        const input=field.current
+        if(!input)return
+        const start=composerCommand(session.provider,input.value)==='arguments'?input.value.match(/^\s*\/\s*\S+\s+/)?.[0].length:0
+        setError('')
+        input.focus()
+        input.setSelectionRange(start??0,input.value.length)
+      }}>{t('queueReview')}</Button>
+    }><span role="alert">{error}</span></Notice></Recovery>}
+    {!localIssue&&pending?.recorded&&<ComposerIssue issue={{intent:'composer',operation:'composer.draft.read',cause:'EACCES',
+      outcome:'unknown',attempts:[{operation:'chat.send',result:'ok'},{operation:'composer.draft.read',result:'failed'}]}}
+      busy={pending.busy} recover={()=>reviewMessage(pending.event,()=>field.current?.focus())}/>}
+    {localIssue&&<ComposerIssue issue={localIssue} recover={()=>{retryDraft(session.target);if(!draftFailure(session.target))field.current?.focus()}}/>}
+    {session.running&&interruption.entry?.issue&&<ComposerIssue issue={interruption.entry.issue} busy={interruption.entry.busy}
+      recover={()=>{interruption.review();if(interruption.entry?.issue?.outcome!=='unknown')field.current?.focus()}}/>}
+    {session.running&&interruption.entry&&!interruption.entry.issue&&<span role="status" className="composer-status">{t('stopRequested')}</span>}
+    {access.issue&&access.requested?<ModeIssue issue={access.issue} requested={access.requested}
+      current={access.selection?.current??session.accessMode} next={access.selection?access.selection.next:session.nextAccessMode}
+      busy={access.busy} reconnect={access.reconnect} recover={()=>{modeFocus.current=true;void mode.review()}}/>:
+      session.nextAccessMode?<div className="mode-status" data-current={session.accessMode} data-next={session.nextAccessMode}>
+        <span role="status">{activeMode(session.accessMode,session.nextAccessMode)}</span>
+        <Button size="sm" data-cancel-mode disabled={modeDisabled} onClick={()=>{modeFocus.current=true;changeAccess(session.accessMode)}}>
+          {t('modeCancelSchedule')}
+        </Button>
+      </div>:access.busy&&<span className="composer-status" role="status">{t('modeChecking')}</span>}
     <div className="composer-bar">
       {picker}
-      <ComposerAccess current={session.nextAccessMode ?? session.accessMode}
-        onChange={changeAccess} onOpen={() => setAccessError('')} disabled={!connected || failed || transferBlocked}/>
+      <ComposerAccess current={session.accessMode} onChange={changeAccess} disabled={modeDisabled||!!session.nextAccessMode}/>
       {session.context && <ContextRing context={session.context}/>}
-      {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
+      {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected||!!interruption.entry} onClick={interruption.stop}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}
-           disabled={!connected || transferBlocked || !canSend || (!text && !images.length) || !!imageError}><Icon name="send"/></button>}
+           disabled={!connected || transferBlocked || !canSend || (!text && !images.length) || !!imageError || previewBlocked}><Icon name="send"/></button>}
     </div>
   </form></>
 }

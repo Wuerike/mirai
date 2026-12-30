@@ -1,18 +1,20 @@
-import { Input, IconButton, Button, MenuButton, MenuOption } from '../ui'
+import type {ActionReport} from '../tabs/tabRecovery'
+import {ModelIssue} from './ModelIssue'
+import { Input, IconButton, Button, MenuButton, MenuOption, Recovery } from '../ui'
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode,type RefObject} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
-import {initialPickerFilter,toggleModelFavorite,useModelFavorites} from '../settings/modelFavorites'
+import {initialPickerFilter,toggleModelFavorite,useFavoriteState,reloadFavorites,restartFavorites} from '../settings/modelFavorites'
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
-export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string;outdated?:boolean}
+export type CatalogAgent={id:string;issue?:ActionReport;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string;outdated?:boolean}
 export type PickerSelection={model:PickerModel;effort?:EffortLevel;useAgentDefault?:true}
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
   onResetSelection:()=>void;onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter
   checkingAgents?:boolean;action?:ReactNode;notice?:ReactNode;hidden?:boolean;error?:string;loadingEffort?:boolean
-  effortOutdated?:boolean;effortError?:string;onEffortRetry?:()=>void;onUseDefault?:()=>void
+  locked?:boolean;failure?:ReactNode;effortIssue?:ActionReport;effortOutdated?:boolean;effortError?:string;onEffortRetry?:()=>void;onUseDefault?:()=>void
 }
 
 const effortLabels={
@@ -99,12 +101,28 @@ export function ModelRows({visible,legacy,selectedModel,favorites,onSelect,onFav
 }
 
 export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSelection,onEffort,onRetry,initialFilter,checkingAgents,action,notice,hidden,error,loadingEffort,
-  effortOutdated,effortError,onEffortRetry,onUseDefault}:Props){
-  const favorites=useModelFavorites()
+  locked,failure,effortIssue,effortOutdated,effortError,onEffortRetry,onUseDefault}:Props){
+  const {items:favorites,cause:favoriteCause,raw}=useFavoriteState()
   const [view,setView]=useState<PickerFilter|undefined>(initialFilter)
   const [query,setQuery]=useState('')
   const catalog=useRef<HTMLDivElement>(null)
   const list=useRef<HTMLDivElement>(null)
+  const favoriteFocus=useRef(false)
+  function recoverFavorites(reset=false){
+    favoriteFocus.current=true
+    if(reset&&typeof raw==='string')restartFavorites(raw)
+    else reloadFavorites()
+  }
+  useLayoutEffect(()=>{
+    if(!favoriteFocus.current)return
+    favoriteFocus.current=false
+    if(document.activeElement===document.body||document.activeElement?.closest('.favorite-issue')){
+      const action=list.current?.closest('.model-catalog-menu')?.querySelector<HTMLButtonElement>('.favorite-issue button')??
+        list.current?.querySelector<HTMLButtonElement>('[data-picker-star]')??
+        catalog.current?.querySelector<HTMLButtonElement>('[data-filter=all]')
+      action?.focus()
+    }
+  })
   const models=agents.flatMap(agent=>agent.state==='ready'?agent.models??[]:[])
   const filter=view!==undefined&&(view==='all'||view==='favorites'||agents.some(agent=>agent.id===view))
     ? view : initialPickerFilter(models,favorites)
@@ -169,8 +187,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
     <div className="picker-columns">
       <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
-          <Button variant="ghost" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</Button>
-          <Button variant="ghost" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</Button>
+          <Button variant="ghost" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>{t('pickerFavorites')}</Button>
+          <Button variant="ghost" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button>
         </div>
         <div className="picker-wide-agents">{agentButtons()}</div>
         {agents.length>0&&<MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options"
@@ -186,14 +204,21 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
         if((event.target as HTMLElement).classList.contains('picker-model-select'))navigateModels(event,list)
       }}>
         <h3>{filter==='favorites'?t('pickerFavoriteModels'):filter==='all'?t('pickerAllModels'):pickerAgentName(filter)}</h3>
+        {favoriteCause&&<Recovery><div className="favorite-issue" data-cause={favoriteCause}>
+          <ModelIssue issue={{intent:'modelPicker',operation:'picker.favorites',cause:favoriteCause,outcome:'unavailable',
+            attempts:[{operation:'picker.favorites',result:'failed'}]}} recover={()=>recoverFavorites()}/>
+          {favoriteCause==='invalidResponse'&&typeof raw==='string'&&<Button size="sm" onClick={()=>recoverFavorites(true)}>{t('modelFavoriteRestart')}</Button>}
+        </div></Recovery>}
         <ModelRows visible={visible} legacy={legacy} selectedModel={selection.model} favorites={favorites}
           onSelect={onSelect} onFavorite={()=>setView(filter)}/>
         {detecting&&!loading&&<p className="picker-note" role="status">{t('agentSetupChecking')}</p>}
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
         {outdated.map(agent=><p key={agent.id} className="picker-note" role="status" data-catalog-stale={agent.id}>{agent.label} · {t('pickerCatalogOutdated')}</p>)}
         {unavailable.filter(agent=>agent.state==='unavailable'||!!agent.message).map(agent=><div className="picker-note" key={agent.id}>
-          <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
-          {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
+          {agent.issue?<Recovery><ModelIssue issue={agent.issue} retryId={agent.id} stale={!!agent.models} recover={()=>onRetry(agent.id)}/></Recovery>:<>
+            <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
+            {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
+          </>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!detecting&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{filter==='favorites'&&!query.trim()&&!favorites.size
@@ -205,8 +230,12 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
         {needsModel?<p>{t('pickerChooseModel')}</p>:<>
           {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
           {lookup&&<div className="picker-effort-wait" role="status">{slowLookup===lookup?t('loading'):null}</div>}
-          {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort}/>}
-          {!lookup&&!efforts.length&&!effortError&&<p>{t('pickerNoEffort')}</p>}
+          {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort} disabled={locked}/>}
+          {!lookup&&!efforts.length&&!effortError&&!effortIssue&&<p>{t('pickerNoEffort')}</p>}
+          {effortIssue&&<Recovery><div className="picker-effort-error">
+            <ModelIssue issue={effortIssue} effort stale={!!efforts.length} recover={()=>onEffortRetry?.()}/>
+            <Button data-effort-default disabled={locked} onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>
+          </div></Recovery>}
           {effortError&&<div className="picker-note picker-effort-error">
             <p role="alert">{effortError}</p>
             <Button data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</Button>
@@ -216,8 +245,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
       </div>
     </div>
     <footer className="picker-footer">
-      <div>{error?<p role="alert">{error}</p>:needsModel?<span className="picker-model-prompt">{t('pickerChooseModel')}</span>:
-        notice??<><Icon name="check"/>{t(pending?'pickerPending':'pickerCurrent')}</>}</div>
+      <div>{failure?<Recovery>{failure}</Recovery>:(error?<p role="alert">{error}</p>:needsModel?<span className="picker-model-prompt">{t('pickerChooseModel')}</span>:
+        notice??<><Icon name="check"/>{t(pending?'pickerPending':'pickerCurrent')}</>)}</div>
       {action}
     </footer>
   </div>

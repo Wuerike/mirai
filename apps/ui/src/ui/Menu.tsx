@@ -1,5 +1,5 @@
 import { moveMenuFocus } from './moveMenuFocus'
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
 /**
  * A button that opens a list in the top layer, anchored to it: Esc or a click outside closes it,
@@ -33,6 +33,9 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
   const items=()=>[...menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []]
   function keyDown(event:KeyboardEvent) {
     if(event.defaultPrevented)return
+    // A nested modal owns Escape until it closes.
+    const dialog=event.target instanceof Element&&event.target.closest('dialog[open]')
+    if(dialog&&event.currentTarget.contains(dialog))return
     if(event.key==='Escape'){
       event.preventDefault()
       event.stopPropagation()
@@ -65,7 +68,7 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
         if(!opened)return
         onOpen?.()
       }}>
-      {open && children(close)}
+      {open && <Fragment key={opening}>{children(close)}</Fragment>}
     </div>
   </>
 }

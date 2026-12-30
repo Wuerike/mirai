@@ -15,6 +15,7 @@ interface Login {
   status:AgentLoginView['status']
   output:string
   cursor:number
+  lastInputId?:string
   pty?:IPty
   pending?:Promise<void>
 }
@@ -32,6 +33,7 @@ export class ProviderLogins {
   private discard(key:string,login:Login){
     this.sessions.delete(key)
     login.output=''
+    login.lastInputId=undefined
     login.controller.abort()
   }
 
@@ -75,6 +77,7 @@ export class ProviderLogins {
       })
       output.dispose()
       login.pty=undefined
+      signal.throwIfAborted()
       const inventory=await this.refresh(environment)
       login.status=code===0&&inventory.clients.some(client=>client.id===provider&&client.status==='ready')?'complete':'failed'
     }catch{login.status='failed'}
@@ -83,6 +86,15 @@ export class ProviderLogins {
 
   request(request:Command,environment:AgentEnvironment,owner:object){
     const {payload}=request
+    if(request.action==='providers.loginStatus'){
+      if(!isProviderName(payload.provider)||typeof payload.operationId!=='string'||!payload.operationId||
+        Object.keys(payload).some(key=>key!=='provider'&&key!=='operationId'))throw appError('invalidAccess')
+      const active=this.sessions.get(environment.id+'/'+payload.provider)
+      // Other connections can learn only whether the provider is busy.
+      if(!active||active.status!=='running'&&(active.owner!==owner||active.id!==payload.operationId))return {state:'none'}
+      if(active.owner!==owner)return {state:'busy'}
+      return {state:'owned',operationId:active.id}
+    }
     if(request.action==='providers.login'){
       if(!isProviderName(payload.provider)||Object.keys(payload).some(key=>key!=='provider'))throw appError('invalidAccess')
       const key=environment.id+'/'+payload.provider
@@ -101,18 +113,26 @@ export class ProviderLogins {
     if(!active)throw appError('invalidAccess')
     const [key,login]=active
     if(request.action==='providers.loginClose'){
+      if(Object.keys(payload).some(key=>key!=='operationId'))throw appError('invalidAccess')
       this.discard(key,login)
       return {closed:true}
     }
     if(request.action==='providers.loginWrite'){
-      if(typeof payload.input!=='string'||payload.input.length>4096||!login.pty||login.status!=='running')throw appError('invalidAccess')
+      if(typeof payload.input!=='string'||!payload.input||payload.input.length>4096||
+        Object.keys(payload).some(key=>key!=='operationId'&&key!=='input'))throw appError('invalidAccess')
+      if(login.lastInputId===request.operationId)return {accepted:true}
+      if(!login.pty||login.status!=='running'||login.controller.signal.aborted)throw appError('invalidAccess')
       login.pty.write(payload.input)
+      login.lastInputId=request.operationId
       return {accepted:true}
     }
     const after=payload.after
     if(request.action!=='providers.loginRead'||typeof after!=='number'||!Number.isSafeInteger(after)||after<0||after>login.cursor)throw appError('invalidCursor')
     const output=login.output.slice(Math.max(0,after-(login.cursor-login.output.length)))
     const view:AgentLoginView={cursor:login.cursor,output,status:login.status,
+      inputReady:!!login.pty&&login.status==='running'&&!login.controller.signal.aborted,
+      ...(login.lastInputId&&{lastInputId:login.lastInputId}),
+      ...(after<login.cursor-login.output.length&&{truncated:true}),
       ...(login.status==='failed'&&{issue:appError('agentLoginFailed').issue})}
     return {...view}
   }

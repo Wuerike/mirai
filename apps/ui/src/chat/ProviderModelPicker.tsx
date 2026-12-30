@@ -1,12 +1,16 @@
-import { Button, MenuButton } from '../ui'
-import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,providerNames,unavailableConfiguration,
+import {configurationController,modelFailure} from './modelRecovery'
+import {ModelIssue} from './ModelIssue'
+import type {ActionReport} from '../tabs/tabRecovery'
+import { Button, MenuButton, Notice, Recovery, RecoveryLayer } from '../ui'
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
+import {appError,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,providerNames,unavailableConfiguration,
   type AgentInventoryState,type ChatConfiguration,type ChatModelCatalogSnapshot,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import type {Session} from '../navigation'
 import {t} from '../settings/text'
 import {detectedAgents,agentOptionLabel} from '../settings/useAgentInventory'
-import {errorText} from '../ui/useAction'
+import {handoffController} from './handoffRecovery'
+import {HandoffIssue} from './HandoffIssue'
 import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} from './HandoffStatus'
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
 import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
@@ -14,7 +18,7 @@ import {modelKey,needsEffortRefresh,pickerAgentName,type PickerModel} from './pi
 import {freshModelCatalog,modelCatalogKey,requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
 type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:EffortLevel;confirmedAt?:number}
-type CatalogLoad={error?:string;revision?:string}
+type CatalogLoad={error?:ActionReport;revision?:string}
 type Options={session:Session;connected:boolean;inventory?:AgentInventoryState;catalogRevisions?:CatalogRevisions}
 
 export function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
@@ -52,7 +56,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
       const local=loads[id],revision=catalogRevisions?.[id]
       const stored=snapshots.get(modelCatalogKey(id,revision))
       const localCurrent=local?.revision===revision?local:undefined
-      if(stored&&stored.catalogRevision===revision&&Array.isArray(stored.models))result[id]={
+      if(stored&&(revision===undefined||stored.catalogRevision===revision)&&Array.isArray(stored.models))result[id]={
         ...localCurrent,models:catalogModels(stored,id),revision,
         current:typeof stored.current==='string'&&stored.current!=='default'?stored.current:undefined,
         currentEffort:isEffortLevel(stored.currentEffort)?stored.currentEffort:undefined,
@@ -70,22 +74,22 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const [review,setReview]=useState<PickerReview>()
   const [initialFilter,setInitialFilter]=useState<string>()
   const [preparing,setPreparing]=useState(false)
-  const [applying,setApplying]=useState(false)
-  const [checking,setChecking]=useState(false)
-  const [error,setError]=useState('')
-  const [chatError,setChatError]=useState('')
+  const [controller]=useState(()=>configurationController(session.target,req=>window.mirai!.command(req)))
+  const state=useSyncExternalStore(controller.subscribe,controller.snapshot)
+  const applying=state.busy
+  const [transfer]=useState(()=>handoffController(session.target,req=>window.mirai!.command(req)))
+  const delivery=useSyncExternalStore(transfer.subscribe,transfer.snapshot)
+  const locked=!!(applying||state.issue||delivery.busy||delivery.issue)
   const [localAttempt,setLocalAttempt]=useState<HandoffAttempt>()
-  const [effortLookup,setEffortLookup]=useState<{key:string;loading?:boolean;error?:string}>()
+  const [effortLookup,setEffortLookup]=useState<{key:string;loading?:boolean;error?:ActionReport}>()
   const element=useRef<HTMLDivElement|null>(null)
   const preparation=useRef(0)
   const effortRequest=useRef(0)
   const confirmedEffortDemand=useRef<string|undefined>(undefined)
   const reviewId=useRef<string|undefined>(undefined)
   const configurationJob=useRef<Promise<boolean>|null>(null)
-  const transferJob=useRef(false)
-  const nextOpen=useRef<HandoffRecovery|{action:'review';attempt:HandoffAttempt}|undefined>(undefined)
+  const nextOpen=useRef<HandoffRecovery|undefined>(undefined)
   const [target]=useState(session.target)
-  const request=useCallback((action:string,payload:Data)=>window.mirai!.command(command(action,target,payload)),[target])
   const codexDefault=provider==='codex'&&(!session.model||session.model==='default')
   const resolved=codexDefault?catalogs.codex:undefined
   const actual:ChatConfiguration={provider,model:resolved?.current??session.model??'default',effort:session.effort??resolved?.currentEffort}
@@ -103,7 +107,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     const identity={id:client.id,label,inventoryStatus:client.status,fullLabel:agentOptionLabel(client)}
     if(client.status!=='ready')return {...identity,state:'unavailable',message:agentOptionLabel(client).slice(providerNames[client.id].length).replace(/^ · /,'')||t('loading')}
     return {...identity,state:result?.models?'ready':result?.error?'error':'loading',
-      message:result?.error,models:initialIssue&&result?.models&&!result.models.some(row=>row.value==='default')?
+      issue:result?.error,message:result?.error?t('defaultModelCatalogError'):undefined,models:initialIssue&&result?.models&&!result.models.some(row=>row.value==='default')?
         [{provider:client.id,value:'default',displayName:t('defaultFromProvider'),description:''},...result.models]:result?.models,outdated:result?.confirmedAt!==undefined&&Date.now()-result.confirmedAt>=modelCatalogOutdatedMs}
   })
   const makeSelection=(value:ChatConfiguration):PickerSelection=>({
@@ -114,7 +118,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     effort:value.effort,
   })
   const confirmed=makeSelection(actual)
-  const selection=draft?{...draft,model:makeSelection(configuration(draft)??actual).model}:confirmed
+  const selection=state.selection?{...makeSelection(state.selection),useAgentDefault:state.selection.useAgentDefault}:draft?{...draft,model:makeSelection(configuration(draft)??actual).model}:confirmed
   const destination=agents.find(agent=>agent.id===selection.model.provider)
   const effortKey=JSON.stringify([modelKey(selection.model),isProviderName(selection.model.provider)?catalogRevisions?.[selection.model.provider]:undefined])
   const currentEffortKey=useRef(effortKey)
@@ -126,14 +130,30 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const savedAttempt=latestHandoff(session.events)
   const attempt=localAttempt&&(!savedAttempt||savedAttempt.id!==localAttempt.id)?localAttempt:savedAttempt
   const blocked=switchBlocker(session,attempt)
-  const transferBlocked=attempt?.state==='pending'||attempt?.state==='uncertain'
+  const transferBlocked=attempt?.state==='pending'||attempt?.state==='uncertain'||
+    !!(delivery.job?.action==='handoff.confirm'&&(delivery.busy||delivery.issue?.outcome==='unknown'))
   const canOpen=connected&&!session.ended&&!transferBlocked
   const modelAvailable=destination?.models?.some(model=>model.value===selection.model.value)
   const selectionIssue=changed&&(destination?.state==='unavailable'||destination?.state==='error')?destination.message:
     changed&&(!destination||destination.state==='ready'&&!modelAvailable)?t('pickerModelUnavailable'):undefined
-  const disabled=preparing||applying||effortLoading||!canOpen||destination?.state!=='ready'||
+  const disabled=preparing||locked||!!destination?.issue||effortLoading||!canOpen||destination?.state!=='ready'||
     !modelAvailable||!!effortError||needsHandoff&&!!blocked
-  const cancel=useCallback((id:string)=>{void request('handoff.cancel',{id}).catch(()=>{})},[request])
+  const restorePickerFocus=useCallback(()=>{
+    requestAnimationFrame(()=>{
+      if(document.activeElement!==document.body)return
+      const popup=element.current
+      if(popup?.matches(':popover-open')){
+        const button=popup.querySelector<HTMLElement>('.recovery-list :is(.model-issue,.handoff-issue) button')
+        if(button)button.focus()
+        else popup.querySelector<HTMLElement>('.picker-search input')?.focus()
+      }else{
+        const action=popup?.closest('.conversation-body')?.querySelector<HTMLElement>('.handoff-issue button,[data-handoff]:enabled')
+        if(action)action.focus()
+        else (popup?.previousElementSibling as HTMLElement|null)?.focus()
+      }
+    })
+  },[])
+  const cancel=useCallback((id:string)=>{void transfer.run('handoff.cancel',{id}).then(()=>restorePickerFocus())},[transfer,restorePickerFocus])
   useEffect(()=>()=>{preparation.current++;effortRequest.current++;if(reviewId.current)cancel(reviewId.current)},[cancel])
 
   const loadCatalog=useCallback(async(id:ProviderName,retry=false)=>{
@@ -145,10 +165,10 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     catalogRequests.current.add(key)
     setLoads(previous=>({...previous,[id]:{revision}}))
     try{
-      if(!retry)await requestModelCatalog(target,id,revision,'snapshot')
+      if(!retry)await requestModelCatalog(target,id,revision,'snapshot').catch(()=>undefined)
       await requestModelCatalog(target,id,revision,retry?'retry':'refresh')
     }catch(error){
-      setLoads(previous=>previous[id]?.revision!==revision?previous:{...previous,[id]:{revision,error:errorText(error)}})
+      setLoads(previous=>previous[id]?.revision!==revision?previous:{...previous,[id]:{revision,error:modelFailure(id,'chat.models',error)}})
     }finally{catalogRequests.current.delete(key)}
   },[target,catalogRevisions,codexDefault])
 
@@ -187,12 +207,12 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     void requestModelCatalog(target,provider,revision,retry?'retry':'refresh',{model:value}).then(data=>{
       if(token!==effortRequest.current||currentEffortKey.current!==key)return
       const result=catalogModels(data,provider).find(item=>item.value===value)
-      if(data.catalogRevision!==revision||result?.efforts===undefined)throw Error(t('pickerEffortUnavailable'))
+      if(result?.efforts===undefined)throw appError('invalidEffort')
       if(adoptDefault)setDraft(previous=>previous&&modelKey(previous.model)===modelKey(model)&&previous.effort===undefined
         ? {...previous,effort:result.defaultEffort}:previous)
       setEffortLookup(undefined)
     }).catch(error=>{
-      if(token===effortRequest.current&&currentEffortKey.current===key)setEffortLookup({key,error:errorText(error)})
+      if(token===effortRequest.current&&currentEffortKey.current===key)setEffortLookup({key,error:modelFailure(provider,'chat.models',error)})
     })
   },[target,catalogRevisions])
 
@@ -211,7 +231,6 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     reviewId.current=undefined
     setReview(undefined)
     setPreparing(false)
-    setError('')
     setMode(undefined)
   }
   function close(){
@@ -227,14 +246,14 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
 
   function closePicker(){
     setOpen(false)
-    resetSelection()
+    if(!controller.snapshot().selection&&!transfer.snapshot().issue)resetSelection()
   }
 
   function choose(model:PickerModel){
+    if(locked)return
     const key=modelKey(model)
     if(key===modelKey(selection.model))return
     effortRequest.current++
-    setError('')
     setEffortLookup(undefined)
     const same=key===modelKey(confirmed.model)
     setDraft({model,effort:same?confirmed.effort:model.defaultEffort})
@@ -244,32 +263,56 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   function apply(){
     const choice=configuration(selection)
     if(!choice||configurationJob.current||disabled)return
-    setError('')
-    setApplying(true)
-    configurationJob.current=request('chat.configure',{...choice,useAgentDefault:selection.useAgentDefault,catalogRevision:catalogs[choice.provider]?.revision}).then(()=>{
-      close()
-      return true
-    }).catch(error=>{setError(errorText(error));return false}).finally(()=>{
-      configurationJob.current=null
-      setApplying(false)
-    })
+    const expected={provider,model:session.model??'default',effort:session.effort}
+    configurationJob.current=controller.apply(choice,expected,catalogs[choice.provider]?.revision,selection.useAgentDefault).then(ok=>{
+      if(ok){resetSelection();close()}
+      restorePickerFocus()
+      return ok
+    }).finally(()=>{configurationJob.current=null})
   }
+  async function reviewConfiguration(){
+    const restore=state.issue?.outcome==='unchanged'&&state.selection
+    if(await controller.review()){resetSelection();close()}
+    else if(!controller.snapshot().issue){
+      if(restore)setDraft({...makeSelection(restore),useAgentDefault:restore.useAgentDefault})
+      else resetSelection()
+      if(!open&&canOpen)element.current?.showPopover()
+    }
+    restorePickerFocus()
+  }
+  async function resolveTransfer(){
+    const token=preparation.current
+    const ready=await transfer.recover()
+    if(ready){
+      if(token!==preparation.current){cancel(ready.id);return}
+      const value=makeSelection(ready.choice)
+      setDraft(value)
+      reviewId.current=ready.id
+      setMode(undefined)
+      setReview({id:ready.id,resume:ready.resume,selection:value})
+      if(!element.current?.matches(':popover-open'))element.current?.showPopover()
+    }else if(!transfer.snapshot().issue&&(delivery.job?.action==='handoff.prepare'||delivery.issue?.outcome==='changed')&&!open&&canOpen){
+      if(delivery.job?.choice)setDraft(makeSelection(delivery.job.choice))
+      element.current?.showPopover()
+    }
+    restorePickerFocus()
+  }
+  const transferIssue=delivery.issue&&<HandoffIssue issue={delivery.issue} pending={delivery.result==='pending'} busy={delivery.busy}
+    recover={()=>void resolveTransfer()}/>
+  const failure=state.issue?<ModelIssue issue={state.issue} busy={applying} recover={()=>void reviewConfiguration()}/>:transferIssue
 
   async function prepare(value:PickerSelection,chosenMode?:HandoffMode,replace?:string){
     const choice=configuration(value)
-    if(!choice)return
+    if(!choice||locked)return
     const token=++preparation.current
-    setError('')
     setPreparing(true)
     try{
-      const response=await request('handoff.prepare',{...choice,replace})
-      if(typeof response.id!=='string')throw Error(t('pickerPreparationError',providerNames[provider]))
+      const response=await transfer.run('handoff.prepare',{...choice,replace},choice,provider)
+      if(!response){restorePickerFocus();return}
       if(token!==preparation.current){cancel(response.id);return}
       reviewId.current=response.id
       setMode(chosenMode)
-      setReview({id:response.id,resume:response.resume===true,selection:value})
-    }catch(error){
-      if(token===preparation.current)setError(errorText(error))
+      setReview({id:response.id,resume:response.resume,selection:value})
     }finally{
       if(token===preparation.current)setPreparing(false)
     }
@@ -279,70 +322,37 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     setOpen(true)
     const recovery=nextOpen.current
     nextOpen.current=undefined
-    setInitialFilter(recovery?.attempt.configuration?.provider)
+    setInitialFilter(state.selection?.provider??recovery?.attempt.configuration?.provider)
     if(recovery?.attempt.configuration&&recovery.action!=='catalog'){
       const value=makeSelection(recovery.attempt.configuration)
       setDraft(value)
       const replacement=recovery.action==='newConversation'?recovery.attempt.id:undefined
-      const chosen=recovery.action==='history'||recovery.action==='summary'?recovery.action:undefined
+      const chosen=recovery.action==='history'||recovery.action==='summary'?recovery.action:recovery.action==='retrySummary'?'summary':undefined
       void prepare(value,chosen,replacement)
     }
   }
 
-  async function confirm(id:string,choice:ChatConfiguration,chosenMode:HandoffMode){
-    if(transferJob.current)return
-    transferJob.current=true
-    setChatError('')
-    setLocalAttempt({id,state:'pending',configuration:choice,mode:chosenMode,source:provider})
-    try{
-      await request('handoff.confirm',{id,mode:chosenMode,catalogRevision:catalogs[choice.provider]?.revision})
-    }catch(error){
-      cancel(id)
-      setChatError(errorText(error))
-      if(error instanceof ApplicationError&&error.issue.code==='theConversationOrAccessModeChangedGenerateA'){
-        // Prepare a fresh review of the same destination without selecting a mode on the user's behalf.
-        nextOpen.current={attempt:{id,state:'rejected',configuration:choice},action:'review'}
-        element.current?.showPopover()
-      }
-    }finally{
-      transferJob.current=false
-      setLocalAttempt(undefined)
-    }
-  }
-
   function submitReview(){
-    if(!review||!mode||!reviewId.current||disabled||transferJob.current)return
+    if(!review||!mode||!reviewId.current||disabled||transfer.snapshot().busy)return
     const choice=configuration(review.selection)
     if(!choice)return
+    const id=review.id
     reviewId.current=undefined
     close()
-    void confirm(review.id,choice,mode)
+    setLocalAttempt({id,state:'pending',configuration:choice,mode,source:provider})
+    void transfer.run('handoff.confirm',{id,mode,catalogRevision:catalogs[choice.provider]?.revision},choice,provider)
+      .finally(()=>{setLocalAttempt(undefined);restorePickerFocus()})
   }
 
   async function recover(recovery:HandoffRecovery){
-    if(!connected||checking||transferJob.current)return
-    setChatError('')
+    if(!connected||locked)return
     if(recovery.action==='check'){
-      setChecking(true)
-      try{
-        const value=await request('handoff.check',{id:recovery.attempt.id})
-        if(value.state==='uncertain')setChatError(t('destinationDeliveryUnconfirmed'))
-      }catch(error){setChatError(errorText(error))}
-      finally{setChecking(false)}
+      const {id,configuration,source,state}=recovery.attempt
+      await transfer.run(state==='pending'?'handoff.status':'handoff.check',{id},configuration,source)
+      restorePickerFocus()
       return
     }
-    const choice=recovery.attempt.configuration
-    if(!choice)return
-    if(recovery.action==='retrySummary'){
-      if(preparing)return
-      setPreparing(true)
-      try{
-        const value=await request('handoff.prepare',choice)
-        if(typeof value.id==='string')await confirm(value.id,choice,'summary')
-      }catch(error){setChatError(errorText(error))}
-      finally{setPreparing(false)}
-      return
-    }
+    if(!recovery.attempt.configuration)return
     nextOpen.current=recovery
     element.current?.showPopover()
   }
@@ -362,14 +372,14 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
       {showModel&&<><span className="picker-dot">·</span><b>{confirmed.model.displayName}</b></>}
       {actual.effort&&<><span className="picker-dot">·</span>
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
-    {()=> <>
+    {()=> <RecoveryLayer localSource>
       <ModelCatalogPanel agents={agents} checkingAgents={inventory?.status==='checking'} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
-        hidden={!!review} onResetSelection={resetSelection} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({model:selection.model,effort})}}
-        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||selectionIssue}
+        hidden={!!review} locked={locked} failure={failure} onResetSelection={()=>{if(!locked)resetSelection()}} onSelect={choose} onEffort={(effort:EffortLevel)=>{if(locked)return;setDraft({model:selection.model,effort})}}
+        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={selectionIssue}
         effortOutdated={selection.model.effortConfirmedAt!==undefined&&Date.now()-selection.model.effortConfirmedAt>=modelCatalogOutdatedMs}
-        effortError={modelAvailable?effortError:undefined}
+        effortIssue={modelAvailable?effortError:undefined}
         onEffortRetry={()=>discoverEffort(selection.model,true,changed&&selection.model.efforts===undefined)}
-        onUseDefault={()=>{effortRequest.current++;setEffortLookup(undefined);setDraft({model:selection.model,useAgentDefault:true})}}
+        onUseDefault={()=>{if(locked)return;effortRequest.current++;setEffortLookup(undefined);setDraft({model:selection.model,useAgentDefault:true})}}
         notice={(needsHandoff||!!blocked&&started)&&<div className="picker-switch-notice" role="status"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
           {needsHandoff&&<small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>}
@@ -380,13 +390,22 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
           else apply()
         }}>{preparing||applying?t('loading'):t(needsHandoff?'pickerReviewSwitch':'apply')}</Button>}/>
       {review&&<PickerHandoffReview review={review} origin={confirmed} mode={mode} onMode={setMode}
-        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:error||selectionIssue}/>}
-    </>}
+        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:selectionIssue}/>}
+    </RecoveryLayer>}
   </MenuButton>
   const consultationError=!started&&session.initialConfiguration?catalogs[provider]?.error:undefined
-  const status=<>{initialError&&<p id={issueId} className="composer-configuration-issue" role="alert">{initialError}</p>}
-    {consultationError&&<div className="composer-configuration-query" role="status">{t('defaultModelCatalogError')} {consultationError} <Button variant="ghost" onClick={()=>void loadCatalog(provider,true)}>{t('pickerRetryCatalog')}</Button></div>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
-    busy={checking||preparing} error={attempt?.state==='uncertain'?chatError:undefined} onRecover={recovery=>void recover(recovery)}/>
-    {chatError&&attempt?.state!=='uncertain'&&<p className="chat-note composer-error" role="alert">{chatError}</p>}</>
-  return {picker,status,configurationJob,transferBlocked,initialIssue,openModels:()=>{if(canOpen)element.current?.showPopover()}}
+  const initialEffort=!started&&session.initialConfiguration&&session.effort&&!draft?effortError:undefined
+  const initialFailure=consultationError??initialEffort
+  const status=<>{!open&&failure&&<Recovery>{failure}</Recovery>}
+    {!open&&!state.issue&&initialError&&<Recovery><div id={issueId} className="composer-configuration-issue">
+      <Notice tone="error" actions={<Button size="sm" disabled={!canOpen} onClick={()=>element.current?.showPopover()}>{t('pickerTitle')}</Button>}>
+        <span role="alert">{initialError}</span>
+      </Notice>
+    </div></Recovery>}
+    {!open&&!state.issue&&initialFailure&&<Recovery><div className="composer-configuration-query">
+      <ModelIssue issue={initialFailure} effort={!!initialEffort&&!consultationError} stale={!!consultationError&&!!catalogs[provider]?.models}
+        recover={()=>{if(consultationError)void loadCatalog(provider,true);else discoverEffort(confirmed.model,true)}}/></div></Recovery>}
+    {!delivery.issue&&<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'&&attempt?.state!=='pending'}
+      busy={locked||preparing} onRecover={recovery=>void recover(recovery)}/>}</>
+  return {picker,status,configurationJob,transferBlocked,initialIssue:initialIssue||initialFailure||state.issue||applying,openModels:()=>{if(canOpen)element.current?.showPopover()}}
 }

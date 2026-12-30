@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import {isProviderName,isEffortLevel,type EffortLevel,type ProviderName} from '@mirai/contracts'
+import {validArchiveDays,isProviderName,isEffortLevel,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import {defaultModelKey,defaultEffortKey,type Settings} from '../../../../packages/contracts/src/catalog'
 import { type AccessMode, accessModes } from '@mirai/contracts'
 import { createContext } from 'react'
@@ -20,7 +20,7 @@ function parseSessionDefaults(value: {provider?:unknown;model?:unknown;effort?:u
   return {
     provider:isProviderName(value?.provider)?value.provider:initialDefaults.provider,
     ...(model&&{model}), ...(effort&&{effort}),
-    archiveDays:typeof value?.archiveDays==='number'&&Number.isSafeInteger(value.archiveDays)&&value.archiveDays>0?value.archiveDays:initialDefaults.archiveDays,
+    archiveDays:validArchiveDays(value?.archiveDays)?value.archiveDays:initialDefaults.archiveDays,
     accessMode,
     toolCalls: (['collapsed','expanded','hidden'] as const).find(mode=>mode===value?.toolCalls) ?? initialDefaults.toolCalls,
   }

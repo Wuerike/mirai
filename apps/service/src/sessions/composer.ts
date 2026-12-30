@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { appError, composerCommand, isMcpCatalog, type Command, type Data, type McpCatalog, type SessionCommandCatalog,
+import { appError, composerCommand, providerNames, isMcpCatalog, type Command, type Data, type McpCatalog, type SessionCommandCatalog,
   type SessionCommandContext, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import { codexComposerActions, codexComposerReads } from '../providers/codexComposer'
-import type { ChatProvider, NativeCommand, ProviderRegistry } from '../providers/provider'
+import { isNativeCommandName,type ChatProvider,type NativeCommand,type ProviderRegistry } from '../providers/provider'
 import type { Chats, ChatSession } from './chats'
 
 type Sessions = Pick<Chats, 'store' | 'session' | 'connect' | 'connectedProvider'>
@@ -45,6 +45,7 @@ export class SessionComposer {
 
   async commands({target,payload}: Command): Promise<SessionCommandCatalog> {
     const session = this.sessions.session(target)
+    if(payload.provider!==undefined&&payload.provider!==(session.provider??'claude'))throw appError('agentNativeCommandContextChanged')
     const app = payload.connect === false ? await this.sessions.connectedProvider(session.id) : await this.sessions.connect(session)
     if (!app) return {commands:[],status:'loading',context:this.context(session)}
     const {context,check} = await this.bind(target,session,app)
@@ -53,6 +54,9 @@ export class SessionComposer {
     if (payload.refresh === true) await catalog?.refresh?.()
     const native = catalog ? await catalog.list(payload.includeSkills === true) : []
     check()
+    if(!Array.isArray(native)||native.some(entry=>!entry||!isNativeCommandName(entry.name)||
+      typeof entry.description!=='string'||typeof entry.argumentHint!=='string'))
+      throw appError('agentInvalidReply',providerNames[context.provider])
     const offered = new Map<string,NativeCommand>()
     for (const {name,description,argumentHint,skill} of native) {
       if (!composerCommand(context.provider,`/${name}`)) offered.set(name,{name,description,argumentHint,...skill && {skill}})
@@ -71,10 +75,11 @@ export class SessionComposer {
       // Configuration is readable offline. Native actions require a live catalog.
       const connection = this.sessions.connectedProvider(session.id)
       const app = offline.offersMcpCommand ? await connection?.catch(()=>undefined) : undefined
-      const commands = await app?.nativeCommands?.list().catch(()=>[]) ?? []
+      let partial = false
+      const commands = await app?.nativeCommands?.list().catch(()=>{partial=true;return []}) ?? []
       this.current(target,session)
       const mcpCommand = this.sessions.connectedProvider(session.id) === connection && commands.some(command=>command.name==='mcp')
-      return {mode:'configured', servers, mcpCommand, profileOnly}
+      return {mode:'configured', servers, mcpCommand, profileOnly, ...(partial ? {partial:true} : {})}
     }
     const app = await this.sessions.connect(session)
     const {context,check} = await this.bind(target,session,app)
@@ -103,6 +108,8 @@ export class SessionComposer {
         throw appError('agentNativeCommandContextChanged')
       const result = await app.codexComposer(action,payload)
       check()
+      if(action==='status.read'&&result.threadId!==context.threadId)throw appError('agentNativeCommandContextChanged')
+      if (action === 'mcp.reload') return {context,reloaded:true}
       if (action !== 'mcp.list') return {...result,context}
       const catalog = {...result,context,mode:'manage'}
       if (!isMcpCatalog(catalog)) throw appError('codexComposerUnavailable')

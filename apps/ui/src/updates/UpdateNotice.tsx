@@ -1,34 +1,52 @@
 import { AnchoredPanel } from '../ui'
 import type { UpdateSnapshot } from '@mirai/contracts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState,useSyncExternalStore } from 'react'
 import { Icon } from '../Icon'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
-import { UpdateDetails } from './UpdateDetails'
+import {checkController} from './checkRecovery'
+import {UpdateCheckIssue} from './UpdateCheckIssue'
+import { UpdateDetails,useUpdateActions } from './UpdateDetails'
 import { updateView } from './model'
 
-export function useUpdates() {
-  const [state,setState] = useState<UpdateSnapshot>()
-  useEffect(() => window.mirai?.updates?.subscribe(setState),[])
-  return state
+function SubscriptionFailure({issue,recover}:Pick<React.ComponentProps<typeof UpdateCheckIssue>,'issue'|'recover'>){
+ const [open,show]=useState(false)
+ const trigger=useRef<HTMLButtonElement>(null)
+ return <>
+  <button type="button" className="update-notice" data-warning ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={()=>show(!open)}>
+   <Icon name="alert"/><span>{t('updateReconnect')}</span>
+  </button>
+  {open&&<AnchoredPanel className="update-panel" label={t('updateTitle')} trigger={trigger}
+   onDismiss={reason=>{show(false);if(reason==='escape')trigger.current?.focus()}}>
+   <UpdateCheckIssue issue={issue} recover={recover}/>
+  </AnchoredPanel>}
+ </>
 }
-
 export function UpdateNotice({inline}:{inline?:boolean}) {
-  const state = useUpdates()
-  const notice = state && updateView(state,locale()).notice
+  const [controller]=useState(()=>checkController(()=>window.mirai?.updates))
+  const {state:input,issue,busy}=useSyncExternalStore(controller.subscribe,controller.get)
+  const {action,current:state}=useUpdateActions(input)
+  useEffect(()=>{
+   void controller.load()
+   return controller.stop
+  },[controller])
+  if(!state&&issue&&!inline)return <SubscriptionFailure issue={issue} recover={()=>{if(!busy)void controller.load()}}/>
+  const view=state&&updateView(state,locale())
+  const notice=action.issue?t('updateActionNotice'):view?.notice
+  const warning=!!(action.issue||view?.error||view?.warning)
   if (!state || !notice) return null
-  if(inline)return <button type="button" className="update-notice" aria-controls="update-settings" onClick={()=>{
+  if(inline)return <button type="button" className="update-notice" data-warning={warning||undefined} aria-controls="update-settings" onClick={()=>{
     const target=document.getElementById('update-settings')
     target?.querySelector<HTMLButtonElement>('[data-show-offer]')?.click()
     target?.focus()
     target?.scrollIntoView({block:'nearest'})
   }}>
-    <Icon name={state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
+    <Icon name={warning?'alert':state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
   </button>
-  return <NoticePanel key={state.offer?.offerId} state={state} notice={notice}/>
+  return <NoticePanel key={state.offer?.offerId} state={state} notice={notice} warning={warning}/>
 }
 
-function NoticePanel({state,notice}:{state:UpdateSnapshot; notice:string}) {
+function NoticePanel({state,notice,warning}:{state:UpdateSnapshot; notice:string; warning:boolean}) {
   const [open,setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   function close() {
@@ -36,9 +54,9 @@ function NoticePanel({state,notice}:{state:UpdateSnapshot; notice:string}) {
     trigger.current?.focus()
   }
   return <>
-    <button ref={trigger} className="update-notice" type="button" aria-haspopup="dialog" aria-expanded={open}
+    <button ref={trigger} className="update-notice" data-warning={warning||undefined} type="button" aria-haspopup="dialog" aria-expanded={open}
       aria-controls={open?'update-panel':undefined} onClick={()=>open ? close() : setOpen(true)}>
-      <Icon name={state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
+      <Icon name={warning?'alert':state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
     </button>
     {open && <AnchoredPanel trigger={trigger} id="update-panel" className="update-panel" label={t('updateTitle')}
       onDismiss={reason=>reason==='outside'?setOpen(false):close()}>

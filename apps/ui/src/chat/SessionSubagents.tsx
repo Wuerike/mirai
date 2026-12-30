@@ -4,14 +4,14 @@ import { useId, useState } from 'react'
 import { tabKey, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { duration } from './labels'
-import { subagentTab, summaryLine, taskStates, type SubagentTask } from './subagents'
+import { subagentTab, taskKey, summaryLine, taskStates, type SubagentTask } from './subagents'
 import { useNow } from './SubagentStrip'
 import { treeExpansionForKey } from '../explorer/rules'
 
 const recent = 20
 
-export function SessionSubagents({ tasks, sessionTitle, selected, expanded, expand, open }: {
-  tasks: SubagentTask[]; sessionTitle: string; selected?: string | null; expanded:boolean; expand:(value:boolean)=>void; open: (tab: WorkspaceTab) => void
+export function SessionSubagents({ tasks, sessionTitle, selected, selectedConversation, expanded, expand, open }: {
+  tasks: SubagentTask[]; sessionTitle: string; selected?: string | null; selectedConversation?:string; expanded:boolean; expand:(value:boolean)=>void; open: (tab: WorkspaceTab) => void
 }) {
   const [all, setAll] = useState(false)
   const listId=useId()
@@ -32,12 +32,13 @@ export function SessionSubagents({ tasks, sessionTitle, selected, expanded, expa
     </button>
     <ul id={listId} hidden={!expanded} aria-label={t('subagentsForSession', sessionTitle)}>{shown.map(task => {
       const tab = subagentTab(task)
-      return <li key={task.taskId} className={task.state}>
-        <button type="button" className="nav-session" disabled={!tab} aria-current={tab && tabKey(tab) === selected ? 'page' : undefined}
+      return <li key={taskKey(task)} data-unavailable={!tab} className={task.state}>
+        <button type="button" className="nav-session" disabled={!tab} aria-current={tab && selectedConversation===tab.target.conversationId && tabKey(tab) === selected ? 'page' : undefined}
           title={task.summary ?? task.description} onClick={() => tab && open(tab)}>
           <Icon name="tasks"/><span className="nav-session-title">{task.description}</span>
           <small className="nav-status">{taskStates[task.state]} · {duration((task.endedAt ?? (task.state === 'running' ? now : task.at)) - task.startedAt)}</small>
-          {task.state !== 'running' && task.summary && <small className="nav-status summary">{summaryLine(task.summary)}</small>}
+          {!tab&&<small className="nav-status">{t('agentTaskNoHistory')}</small>}
+          {task.state === 'completed' && task.summary && <small className="nav-status summary">{summaryLine(task.summary)}</small>}
         </button>
       </li>
     })}</ul>

@@ -1,7 +1,11 @@
+import {startupEnvironments,startupFailure} from './startup'
+import {appError} from '@mirai/contracts'
+import type {ActionReport} from './tabs/tabRecovery'
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,isMessage,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
-import { useEffect, useState } from 'react'
+import {observeEnvironment,serviceFailure,type EnvironmentView} from './serviceRecovery'
+import { useEffect, useRef, useState } from 'react'
 import { projectSessionTitles, readTitleOffer, type TitleOffer, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import { stripKey } from './tabs/useTabStrips'
@@ -10,10 +14,11 @@ declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
 export interface Session { provider?:ProviderName; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
-  events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
+  events: Event[]; queue: { items: QueueItem[]; paused: boolean; cause?:string }; pendingRequests: Event[]; running: boolean
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
   promptEvents?: Event[]
   connectionRevision?: number
+  failureRevision?:number
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
   initialConfiguration?:boolean; model?: string; modelLabel?: string; effort?: EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string; failureCode?:Message['code'] }
@@ -83,6 +88,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind === 'provider.reconnecting') session.status = translate(language, 'agentReconnecting')
     if (event.kind === 'provider.intervention') {
       session.status = undefined
+      session.failureRevision = event.sequence
       session.failureCode = isMessage(event.payload.issue)?event.payload.issue.code:undefined
       session.failure = eventErrorText(event.payload,language).replace(/^Error: /,'')
     }
@@ -93,7 +99,8 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     }
     const p = event.payload
     if (event.kind.startsWith('handoff.') || event.kind.startsWith('chat.') || event.kind.startsWith('turn.') || event.kind === 'queue.updated') session.events.push(event)
-    if (event.kind === 'queue.updated') session.queue = { paused: p.paused === true, items: Array.isArray(p.items) ? p.items.filter(isRecord)
+    if (event.kind === 'queue.updated') session.queue = { paused: p.paused === true,
+      ...(p.paused===true&&typeof p.cause==='string'&&{cause:p.cause}),items: Array.isArray(p.items) ? p.items.filter(isRecord)
       .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [], sender: sessionMessageSender(i.sender) })) : [] }
     if (event.kind === 'chat.request') session.pendingRequests = [...session.pendingRequests.filter(r => r.payload.requestId !== p.requestId),
       ...p.state === 'pending' ? [event] : []]
@@ -159,42 +166,59 @@ export function projectActivitySessionGroups(sessions:Session[],events:Event[]) 
   return groups
 }
 
-interface EnvironmentView { id: string; connected?: boolean; error?:string; issue?:Message; events: Event[] }
 export function useEnvironments() {
-  const [environments, setEnvironments] = useState<EnvironmentView[]>([])
-  const [loading, setLoading] = useState(true)
+  const [environments,setEnvironments]=useState<EnvironmentView[]>([])
+  const [loading,setLoading]=useState(true)
   const [attempt,setAttempt]=useState(0)
-  // Retry reattaches subscriptions after a failed environment discovery.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt restarts the discovery and subscriptions.
-  useEffect(() => {
-    let active = true
-    const stops: (() => void)[] = []
-    const api = window.mirai
-    async function attach() {
-      try {
-        if (!api) return
-        const { environments: raw } = await api.command(command('desktop.environments', { environmentId: 'desktop' }))
-        if (!active || !Array.isArray(raw)) return
-        const entries = raw.flatMap(env => isRecord(env) && typeof env.id === 'string'
-          ? [{ id: env.id, events: [] }] : [])
-        setEnvironments(current=>entries.map(entry=>current.find(item=>item.id===entry.id)??entry))
-        for (const env of entries) stops.push(api.subscribe(env.id, 0, update => {
-          if (!active || update.environmentId !== env.id) return
-          setEnvironments(current => current.map(item => {
-            if (item.id !== env.id) return item
-            const last = item.events.at(-1)?.sequence ?? 0
-            const events = update.events.filter(event => event.target.environmentId === env.id && event.sequence > last)
-            const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
-            const history=[...item.events,...events]
-            return { ...item, connected: update.connected, error:update.connected ? undefined : update.error, issue:update.connected ? undefined : update.issue, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
-              (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history }
+  const [discoveryIssue,setDiscoveryIssue]=useState<ActionReport>()
+  const reconnect=useRef<(id:string)=>void>(()=>{})
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt restarts a failed discovery.
+  useEffect(()=>{
+    let active=true
+    const stops=new Map<string,()=>void>()
+    const cursors=new Map<string,number>()
+    const pending=new Set<string>()
+    async function attach(){
+      try{
+        const api=window.mirai
+        if(!api)throw appError('serviceDisconnected')
+        const {environments:raw}=await api.command(command('desktop.environments',{environmentId:'desktop'}))
+        if(!active)return
+        const entries=startupEnvironments(raw)
+        setDiscoveryIssue(undefined)
+        setEnvironments(entries)
+        reconnect.current=id=>{
+          if(!active||pending.has(id))return
+          pending.add(id)
+          stops.get(id)?.()
+          setEnvironments(current=>current.map(item=>item.id===id?{...item,busy:true}:item))
+          stops.set(id,observeEnvironment(api,id,cursors.get(id)??0,(events,error)=>{
+            pending.delete(id)
+            if(events.length)cursors.set(id,events.at(-1)!.sequence)
+            setEnvironments(current=>current.map(item=>{
+              if(item.id!==id)return item
+              if(error!==undefined)return {...item,busy:false,connected:false,failure:serviceFailure(error,item.failure)}
+              const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
+              const history=[...item.events,...events]
+              return {id,connected:true,events:removed.size?history.filter(e=>e.kind==='workspace.deleted' ||
+                (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history}
+            }))
           }))
-        }))
-      } catch { if (active) setEnvironments(current=>current.map(item=>({...item,connected:false}))) }
-      finally { if (active) setLoading(false) }
+        }
+        for(const {id} of entries)reconnect.current(id)
+      }catch(error){
+        if(active)setDiscoveryIssue(previous=>startupFailure('desktop.environments',error,previous))
+      }finally{if(active)setLoading(false)}
     }
     void attach()
-    return () => { active = false; for (const stop of stops) stop() }
-  }, [attempt])
-  return { environments, loading, retry:()=>{setLoading(true);setAttempt(value=>value+1)} }
+    return ()=>{active=false;for(const stop of stops.values())stop()}
+  },[attempt])
+  const failure=environments.find(item=>item.failure)?.failure
+  const startupIssue:ActionReport|undefined=discoveryIssue??(failure&&{...failure,intent:'startup'})
+  function retry(){
+    if(loading)return
+    if(!environments.length){setLoading(true);setAttempt(value=>value+1);return}
+    for(const env of environments)if(env.failure)reconnect.current(env.id)
+  }
+  return {environments,loading,startupIssue,retry,reconnect:(id:string)=>reconnect.current(id)}
 }

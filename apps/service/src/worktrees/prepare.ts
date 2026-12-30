@@ -1,4 +1,8 @@
-import { appError, errorFields, type Message } from "@mirai/contracts"
+import { access,realpath } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { dirname,join } from 'node:path'
+import { existingCheckout } from './retry'
+import { appError, errorFields, isMessage, type Message } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -39,7 +43,8 @@ export async function validateSelection(store:Store,selection:unknown,workspace?
     if(selected.has(projectId) || (workspace && included.get(workspace,projectId)))continue
     const project=registered.get(projectId)
     if(!project)throw appError('unknownProject')
-    const {branches}=await cloneBranches(project.path)
+    const {branches,path}=await cloneBranches(project.path)
+    if(path!==project.path)throw appError('enterTheGitCloneRoot')
     if(!branches.includes(reference))throw appError('projectBranchUnavailable',project.name,reference)
     selected.set(projectId,{projectId,reference})
   }
@@ -134,6 +139,8 @@ export function retryPreparation(store:Store,req:Command) {
       WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
     if (req.target.worktreeId && req.target.worktreeId!==row?.id) throw appError('worktreeBelongsToAnotherProject')
     if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw appError('projectIsNotAwaitingRetry')
+    if(req.payload.expectedState!==undefined&&(req.payload.expectedState!==row.state||req.payload.expectedReference!==row.reference))
+      throw appError('theActivityProjectsChangedRefreshTheList')
     const issue:Message|null=row.error_issue?JSON.parse(String(row.error_issue)):null
     if (issue?.code==='chooseBaseRemote') {
       const remote=textField(req.payload.remote,'Referência')
@@ -145,7 +152,7 @@ export function retryPreparation(store:Store,req:Command) {
       if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw appError('commitDiffersFromTheAvailableChoice')
       store.sql.prepare('UPDATE worktrees SET commit_id=local_commit WHERE id=?').run(row.id)
     }
-    store.sql.prepare('UPDATE worktrees SET error=NULL,local_commit=NULL WHERE id=?').run(row.id)
+    store.sql.prepare('UPDATE worktrees SET error=NULL,error_issue=NULL,local_commit=NULL WHERE id=?').run(row.id)
     store.sql.prepare("UPDATE inclusions SET state='Preparando' WHERE workspace_id=? AND project_id=?").run(workspace,project)
     store.append(req,'worktree.updated',{state:'Preparando'})
     return {id:row.id}
@@ -162,7 +169,42 @@ export function listWorkspaceProjects(store:Store,req:Command) {
     FROM inclusions i JOIN projects p ON p.id=i.project_id LEFT JOIN worktrees w USING(workspace_id,project_id)
     LEFT JOIN project_positions o USING(workspace_id,project_id)
     WHERE i.workspace_id=? ORDER BY o.position IS NULL,o.position,i.rowid`).all(workspace)
-  return {projects:projects.map(({error_issue,...project})=>({...project,projectId:project.projectId,...(error_issue && {issue:JSON.parse(String(error_issue))})}))}
+  return {projects:projects.map(({error_issue,...project})=>{
+    let issue:unknown
+    if(error_issue)try{issue=JSON.parse(String(error_issue))}catch{/* A damaged diagnostic must not hide the other projects. */}
+    return {...project,projectId:project.projectId,...(isMessage(issue)?{issue}:{})}
+  })}
+}
+
+export async function inspectWorkspaceProjects(store:Store,req:Command){
+  const workspace=textField(req.target.workspaceId,'Atividade')
+  const root=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)?.path
+  if(typeof root!=='string')throw appError('activityUnavailable')
+  const parent=join(root,'worktrees')
+  const {projects}=listWorkspaceProjects(store,req)
+  const clones=store.sql.prepare('SELECT path FROM projects WHERE id=?')
+  const rows:Array<Record<string,unknown> & {checkoutIssue?:Message}>=projects.map(project=>({...project,error:null}))
+  const snapshots=rows.map(row=>clones.get(String(row.projectId))?.path)
+  let cursor=0
+  async function inspect(){
+    while(cursor<rows.length){
+      const index=cursor++,row=rows[index],clone=snapshots[index]
+      if(row.state!=='Pronta')continue
+      try{
+        const {path,branch}=row
+        if(typeof path!=='string'||typeof clone!=='string'||!row.commit)throw appError('checkoutUnavailableInThisActivity')
+        if(dirname(path)!==parent||await realpath(path)!==path)throw appError('checkoutOutsideTheActivity')
+        await access(path,constants.R_OK|constants.X_OK)
+        if(typeof branch==='string'&&!await existingCheckout(clone,path,branch))throw appError('checkoutUnavailableInThisActivity')
+      }catch(error){
+        const code=errorFields(error).issue?.code
+        row.checkoutIssue=appError(code==='checkoutOutsideTheActivity'||code==='checkoutDoesNotBelongToTheProject'||
+          code==='theWorktreeBranchChanged'?code:'checkoutUnavailableInThisActivity').issue
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(rows.length,4)},inspect))
+  return {projects:rows}
 }
 
 export async function addProjects(store:Store,req:Command) {
@@ -188,7 +230,11 @@ export function reorderProjects(store: Store, req: Command) {
   return store.once(req, () => {
     if (archived(store, workspace)) throw appError('activityArchived')
     const ids = req.payload.projectIds
-    const current = new Set(listWorkspaceProjects(store, req).projects.map(row => row.projectId))
+    const before=listWorkspaceProjects(store,req).projects.map(row=>row.projectId)
+    const expected=req.payload.previousProjectIds
+    if(expected!==undefined&&(!Array.isArray(expected)||expected.length!==before.length||
+      expected.some((id,index)=>id!==before[index])))throw appError('theActivityProjectsChangedRefreshTheList')
+    const current=new Set(before)
     if (!Array.isArray(ids) || ids.length !== current.size || !ids.every(id => current.delete(id)))
       throw appError('theActivityProjectsChangedRefreshTheList')
     const save = store.sql.prepare(`INSERT INTO project_positions VALUES(?,?,?)

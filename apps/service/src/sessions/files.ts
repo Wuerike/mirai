@@ -53,12 +53,15 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data,call
   })
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
-  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{
+  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content,inspectPrevious:true,...before!==undefined&&{expectedContent:before}}),root).catch(error=>{
     if((error as NodeJS.ErrnoException).code) throw Object.assign(appError('sessionFileWriteDenied',destination,String(error)),{cause:error})
     throw error
   })
-  if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)
-  return JSON.stringify({...result,...(before!==undefined ? {replaced:true} : {})})
+  const {replaced,...saved}:Data=result
+  if(!replaced)return JSON.stringify(saved)
+  const captured=callId&&before!==undefined&&Buffer.byteLength(before)<=1<<20
+  if(captured)chats.replaced.set(callId,before)
+  return JSON.stringify({...saved,replaced:true,...!captured&&{previousUnavailable:true}})
 }
 
 async function readLocal(path: string, operation: 'list'|'read') {

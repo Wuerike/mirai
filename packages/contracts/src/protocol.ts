@@ -4,10 +4,20 @@ export * from './messages.ts'
 export * from './i18n/index.ts'
 export * from './sessionTitle.ts'
 export * from './sessionMessage.ts'
+export {validateAdvice} from './conflictModel.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 34
+export const SERVICE_API_REVISION = 46
+
+export function validTerminalReview(text:unknown):text is string{
+  if(typeof text!=='string'||!text.trim())return false
+  for(const character of text){
+    const code=character.charCodeAt(0)
+    if((code<32&&code!==9&&code!==10&&code!==13)||(code>=127&&code<=159))return false
+  }
+  return true
+}
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -106,6 +116,8 @@ export type UpdateOutcome = {
 }
 export interface UpdateSnapshot {
   revision:number
+  /** Revision at the start of the most recent metadata check. */
+  checkRevision?:number
   installed:string
   checkState:'idle'|'checking'|'available'|'current'|'unavailable'|'error'
   checkFailure?:UpdateCheckFailure
@@ -129,15 +141,18 @@ export interface DesktopApi {
   setTitleBarColors?: (background:string, foreground:string, accent:string) => Promise<void>
   firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
   finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>
+  exportPreferences?: (doc:'settings'|'keys',text:string,operationId:string)=>Promise<PreferenceExportResult>
+  exportStatus?: (operationId:string)=>Promise<PreferenceExportResult>
   writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>
   openPreferences?: (settings:string,keys:string,initialize?:boolean)=>Promise<{settings:string,keys:string}>
   savePreferenceFile?: (doc:"settings"|"keys",base:string,next:string)=>Promise<{text:string,conflicts:string[]}>
-  savePreferencePair?: (base:Record<"settings"|"keys",string>,next:Record<"settings"|"keys",string>)=>Promise<Record<"settings"|"keys",{text:string,conflicts:string[]}>>
+  savePreferencePair?: (base:Record<"settings"|"keys",string>,next:Record<"settings"|"keys",string>,strict?:boolean)=>Promise<Record<"settings"|"keys",{text:string,conflicts:string[]}>>
   watchPreferences?: (notify:()=>void)=>void
   updates?: {
     snapshot: () => Promise<UpdateSnapshot|undefined>
-    act: (action:UpdateAction,offerId?:string) => Promise<void>
-    subscribe: (receive:(state:UpdateSnapshot) => void) => () => void
+    act: (action:UpdateAction,offerId?:string,operationId?:string) => Promise<void>
+    status: (operationId:string) => Promise<{status:'pending'|'applied'|'rejected'|'unknown'; state:UpdateSnapshot}>
+    subscribe: (receive:(state:UpdateSnapshot) => void, onError?:() => void) => () => void
   }
   setMenuBindings?: (bindings:Record<string,string>) => Promise<void>
   ignoreMenuKeys?: (ignore:boolean) => Promise<void>
@@ -181,6 +196,7 @@ export * from './resourceMentions.ts'
 export * from './codexComposer.ts'
 export * from './composerCommands.ts'
 export * from './mcp.ts'
+export * from './mcpTool.ts'
 
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',antigravity:'Google Antigravity',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
@@ -245,6 +261,9 @@ export interface AgentInventoryState {
   clients: AgentClient[]
 }
 export interface AgentLoginView {
+  inputReady:boolean
+  lastInputId?:string
+  truncated?:boolean
   status: 'running' | 'complete' | 'failed'
   output:string
   cursor:number
@@ -252,3 +271,14 @@ export interface AgentLoginView {
 }
 
 export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'
+
+// The confirmed deadline must be both an exact timestamp and a representable Date.
+export function maxArchiveDays(now=Date.now()){
+  return Math.floor((8.64e15-now)/86400000)
+}
+export function validArchiveDays(value:unknown,now=Date.now()):value is number {
+  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1)return false
+  return value<=maxArchiveDays(now)&&Number.isSafeInteger(now+value*86400000)
+}
+
+export type PreferenceExportResult={status:'saved'|'cancelled'|'failed'|'unknown'|'changed';cause?:string}

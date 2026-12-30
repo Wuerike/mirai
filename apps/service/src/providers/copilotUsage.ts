@@ -100,6 +100,6 @@ export async function readCopilotUsage(open=openCopilotUsage,hold?:HoldUsage):Pr
       return prior.status==='available'?{...prior,cached:true}:prior
     }
     return live?{...reading(account),status:'mismatch'}:failed(account)
-  }catch{return account?failed(account):null}
+  }catch{return failed(account??null)}
   finally{clearTimeout(timer);await client.close().catch(()=>{})}
 }

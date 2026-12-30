@@ -1,46 +1,85 @@
-import {notifyBase,useOperation} from '../files/BaseConflictEditor'
+import {notifyBase,useOperation} from '../files/useOperation'
+import {ConflictIssue} from '../files/ConflictIssue'
 import {BasePreview} from './BasePreview'
+import {BaseIssue} from './BaseIssue'
+import {baseFor,releaseBases} from './baseRecovery'
 import type {BaseMonitor} from './baseMonitor'
-import { Textarea, IconButton, Button, ConfirmDialog } from '../ui'
+import { Textarea, IconButton, Button, ConfirmDialog, Recovery, Notice } from '../ui'
 import {FileIcon} from './FileIcon'
 import {useAppearance} from '../settings/appearance'
 import {changeLabel} from '../diff/Mode'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
-import { useState } from 'react'
-import { command, type Change, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { useState, useRef, useSyncExternalStore, useEffect, useEffectEvent } from 'react'
+import { type Change, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { gitClass, gitLetterNames } from './rules'
 import { baseName, fileKind, parentPath } from './tree'
-import type { StatusEntry } from './RightSidebar'
+import {pendingInFolder} from '../files/editorDrafts'
+import {ChangesIssue} from './ChangesIssue'
+import type {IndexController} from './changesRecovery'
 
 const changePaths = (change: Change) => change.from ? [change.path,change.from] : [change.path]
 
 /** One project's changes: branch and sync, the commit box, and the staged, changed and conflicting files. */
-export function Changes({ base, target, project, entry, archived, open, active, onStatus }: {
+export function Changes({ base, target, project, controller, archived, open, active }: {
   base?: BaseMonitor
   active?: { file?: string; staged?: boolean }
-  target: Target; project: WorkspaceProject; entry?: StatusEntry; archived: boolean; open: (tab: WorkspaceTab) => void; onStatus: (status: Status) => void
+  target: Target; project: WorkspaceProject; controller: IndexController; archived: boolean; open: (tab: WorkspaceTab) => void
 }) {
   useAppearance()
-  const { busy, error, run } = useAction()
-  const [message, setMessage] = useState('')
-  const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; change: Change }>()
-  const op=useOperation(target,!archived)
+  const message=useSyncExternalStore(controller.watchMessage,controller.message)
+  const [invalid,setInvalid]=useState(false)
+  const field=useRef<HTMLTextAreaElement>(null)
+  const warningId='commit-required-'+project.worktreeId
+  const [confirm, setConfirm] = useState<{ kind: 'stageAll'; version:string; revision:number } | { kind: 'discard'; change: Change; version:string }>()
+  const pending=useOperation(target,!archived)
+  const op=pending.op
+  const pendingIssue=pending.issue&&<ConflictIssue issue={pending.issue} recover={()=>notifyBase(target)}/>
   const openResolver=()=>open({kind:'diff',target,name:project.name,path:project.path??''})
-  const status = entry?.status
-  if (!status) return entry?.error ? <p className="explorer-error" role="alert">{entry.error}</p> : <p className="explorer-note" role="status">{t('readingStatus')}</p>
-  const git = async (action: string, payload = {}) => {
-    const next = await run(() => window.mirai!.command(command(action, target, payload)))
-    if (next) onStatus(next as unknown as Status)
-    else {
-      const current = await window.mirai!.command(command('git.status',target)).catch(()=>undefined)
-      if (current) onStatus(current as unknown as Status)
-    }
-    return next
+  const entry=controller.get()
+  const status=entry.status
+  const [integration]=useState(()=>baseFor(target))
+  const update=useSyncExternalStore(integration.subscribe,integration.get)
+  const integrating=!!update.busy||update.issue?.outcome==='unknown'
+  const busy=!!entry.busy||!!entry.issue||integrating
+  const reconcile=()=>{
+    notifyBase(target)
+    void controller.refresh()
   }
+  const complete=useEffectEvent(()=>{
+    const {result}=integration.get()
+    if(!result)return
+    integration.close()
+    reconcile()
+    if(result==='pending')openResolver()
+  })
+  useEffect(()=>{if(update.result)complete()},[update.result])
+  useEffect(()=>releaseBases,[])
+  const recover=async(review=false)=>{
+    const root=document.getElementById('group-changes:'+project.projectId)?.closest('.tree-root')
+    if(review)controller.review()
+    else await controller.recover()
+    requestAnimationFrame(()=>{
+      if(document.activeElement!==document.body)return
+      const operation=entry.issue?.operation
+      const remote=operation==='git.pull'?'Pull':operation==='git.push'?'Push':undefined
+      const button=remote&&root?.querySelector<HTMLButtonElement>('.changes-sync-actions button[aria-label="'+remote+'"]:enabled')
+      if(button)button.focus()
+      else if(operation==='git.commit'&&field.current)field.current.focus()
+      else root?.querySelector<HTMLElement>('.tree-head-toggle')?.focus()
+    })
+  }
+  const feedback=entry.issue&&<ChangesIssue issue={entry.issue} recover={()=>void recover()} busy={entry.busy}
+    processing={status?.result==='pending'||status?.busy} stale={entry.stale} partial={status?.partial} review={entry.review?()=>void recover(true):undefined}/>
+  const resume=op&&<Button data-base-resume="" variant="primary" onClick={openResolver}>{t('baseResume')}</Button>
+  if(!status)return <>
+    {resume}
+    {pendingIssue}
+    {feedback??<p className="explorer-note" role="status">{t('readingStatus')}</p>}
+    {update.issue&&<BasePreview target={target} controller={integration} available={false} blocked review={reconcile}/>}
+  </>
   const showDiff = (change: Change, staged: boolean) => open({ kind: 'diff', target, name: project.name, path: project.path ?? '', file: change.path, staged })
   // A staged file may have been renamed, removed or recreated in the working tree.
   const workingTree = new Map(status.changes.map(change => [change.from ?? change.path, change]))
@@ -48,67 +87,79 @@ export function Changes({ base, target, project, entry, archived, open, active, 
     const file = workingTree.get(change.path) ?? change
     return file.letter === 'D' ? undefined : () => open({ kind: 'file', target, path: file.path })
   }
-  async function commit(all = false) {
-    if (await git('git.commit', { message, all })) setMessage('')
-  }
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
-  const writable = !archived && !op
-  const remote = status.upstream || (status.branch ? t('noRemoteBranch') : t('detachedHead'))
+  const writable = !archived && !op && !pending.issue && !pending.busy
+  const remote = !status.branch?t('detachedHead'):status.upstream||t('noRemoteBranch')
+  const remoteBlocked=!status.branch||!!status.conflicts.length
+  const blockedHint=!status.branch?t('syncDetached'):status.conflicts.length?t('syncConflicts'):undefined
+  const uncertain=!!entry.remote||!!entry.stale||!!status.partial||!!status.busy||
+    entry.issue?.operation==='git.pull'||entry.issue?.operation==='git.push'
   return <div className="changes" data-density="compact">
     <div className="changes-sync">
       <Icon name="branch"/>
       <span className="changes-upstream" title={remote}>{remote}</span>
-      {status.upstream && <span className="changes-counts" title={t('branchCommitCounts', status.ahead, status.behind)}>
+      {status.upstream && !uncertain && <span className="changes-counts" title={t('branchCommitCounts', status.ahead, status.behind)}>
         ↓{status.behind} ↑{status.ahead}
       </span>}
       <div className="changes-sync-actions">
         {writable && <>
-          <IconButton icon="pull" label="Pull" disabled={busy || !status.upstream} title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')} onClick={() => void git('git.pull')}/>
-          <IconButton icon="send" label="Push" disabled={busy || !status.branch} title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')} onClick={() => void git('git.push')}/>
+          <IconButton icon="pull" label="Pull" disabled={busy||remoteBlocked||!status.upstream}
+            loading={entry.remote==='git.pull'}
+            title={blockedHint??(status.upstream?t('pullFromBranchWithoutMerge',status.upstream):t('theBranchHasNoRemoteBranch'))}
+            onClick={()=>void controller.sync('git.pull',status.version,pendingInFolder(target,''))}/>
+          <IconButton icon="send" label="Push" disabled={busy||remoteBlocked} loading={entry.remote==='git.push'}
+            title={blockedHint??(status.upstream?t('pushToBranch',status.upstream):t('publishTheBranchToOrigin'))}
+            onClick={()=>void controller.sync('git.push',status.version)}/>
         </>}
         <IconButton icon="compare" label={t('openNamedProjectDiff', project.name)} title={t('projectDiff')} aria-current={active && !active.file ? 'page' : undefined} onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}/>
       </div>
     </div>
-    {op&&<Button variant="primary" onClick={openResolver}>{t('baseResume')}</Button>}
-    {base && <div className="tool-actions" style={{flexWrap:'wrap',overflowWrap:'anywhere'}}>
-      {base.value && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count===1?t('baseOne'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
-      {!!base.value?.count && writable && <BasePreview target={target} integrate={async preview=>{
-        try{
-          const result=await window.mirai!.command(command('base.start',target,{preview}))
-          if(result.op)openResolver()
-        }finally{notifyBase(target)}
-      }}/>}
-      {base.error && <span role="alert">{t('baseFailed')}</span>}
-      {base.value?.choices?.map(r=><Button key={r} onClick={()=>void base.read(r)}>{r}</Button>)}
-      {!base.value?.local && !base.value?.choices && <Button size="sm" disabled={base.busy} onClick={()=>void base.read()}>{base.busy?t('baseChecking'):t('baseCheck')}</Button>}
-    </div>}
-    {writable && !empty && <form className="changes-commit" onSubmit={event => {
+    {entry.remote&&<p className="explorer-note" role="status">{t(entry.remote==='git.pull'?'syncPulling':'syncPushing')}</p>}
+    {writable&&blockedHint&&!entry.issue&&<p className="explorer-note" role="status">{blockedHint}</p>}
+    {entry.issue?.operation!=='git.commit'&&feedback}
+    {pendingIssue}
+    {resume}
+    <div className="tool-actions" style={{flexWrap:'wrap',overflowWrap:'anywhere'}}>
+      {base?.value && !integrating && <span>{base.value.label} · {base.value.local?'Local':base.value.choices?t('baseChoose'):base.value.count===1?t('baseOne'):base.value.count?t('baseIncoming',base.value.count):t('baseCurrent')}</span>}
+      {base?.issue&&!update.issue&&<BaseIssue issue={base.issue} recover={()=>base.read()}/>}
+      {base?.value?.choices?.map(r=><Button key={r} disabled={busy} onClick={()=>void base.read(r)}>{r}</Button>)}
+      <BasePreview target={target} controller={integration} available={!!base?.value?.count&&writable}
+        blocked={!writable||!!entry.busy||!!entry.issue} review={reconcile}/>
+      {base&&!base.issue&&!base.value?.local&&!base.value?.choices&&<Button size="sm" disabled={base.busy||integrating} onClick={()=>void base.read()}>{base.busy?t('baseChecking'):t('baseCheck')}</Button>}
+    </div>
+    {entry.issue?.operation==='git.commit'&&feedback}
+    {((writable&&!empty)||!!message) && <form className="changes-commit" onSubmit={event => {
       event.preventDefault()
-      if (!message.trim()) return
-      if (!status.staged.length) setConfirm({ kind: 'stageAll' }); else void commit()
+      if (busy || !writable || empty || status.conflicts.length) return
+      if (!message.trim()) {setInvalid(true);field.current?.focus();return}
+      if (!status.staged.length) setConfirm({ kind: 'stageAll',version:status.version,revision:controller.revision() })
+      else void controller.commit(false,status.version)
     }}>
       <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t('commitMessage')}</label>
-      <Textarea id={`commit-${project.worktreeId}`} rows={1} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
+      <Textarea id={`commit-${project.worktreeId}`} rows={1} placeholder={t('commitMessagePlaceholder')} ref={field} value={message} readOnly={!writable}
+        aria-invalid={invalid} aria-describedby={invalid?warningId:undefined}
+        onChange={e=>{setInvalid(false);controller.edit(e.target.value)}}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}/>
-      <Button variant="primary" type="submit" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</Button>
+      {invalid&&<Recovery><Notice tone="error"><p role="alert" id={warningId}>{t('commitRequired')}</p></Notice></Recovery>}
+      {!!status.conflicts.length&&<p className="explorer-note" role="status">{t('commitBlocked')}</p>}
+      <Button variant="primary" type="submit" disabled={busy || !writable || empty || !!status.conflicts.length || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}>Commit</Button>
     </form>}
-    {error && <p className="explorer-error" role="alert">{error}</p>}
-    {empty && <div className="explorer-empty" data-density="header"><p><strong>{t('noChanges')}</strong></p>
-      <p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p></div>}
+    {empty && !entry.issue && !uncertain && <div className="explorer-empty" data-density="header"><p><strong>{t('noChanges')}</strong></p>
+      {status.branch&&<p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p>}</div>}
     <ChangeGroup title={t('conflicts')} changes={status.conflicts} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
-      each={writable ? [{label:t('addToIndex'),icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
+      each={writable ? [{label:t('addToIndex'),icon:'add',run:c=>void controller.mutate('git.stage',changePaths(c),status.version)}] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(true)} changes={status.staged} activePath={active?.staged ? active.file : undefined} fileAction={fileAction} onDiff={c => showDiff(c, true)}
-      all={writable ? { label: t('unstageAll'), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
-      each={writable ? [{ label: t('removeFromIndex'), icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
+      all={writable ? { label: t('unstageAll'), icon: 'minus', run: () => void controller.mutate('git.unstage',status.staged.flatMap(changePaths),status.version) } : undefined}
+      each={writable ? [{ label: t('removeFromIndex'), icon: 'minus', run: c => void controller.mutate('git.unstage',changePaths(c),status.version) }] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(false)} changes={status.changes} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
-      all={writable ? { label: t('stageAll'), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
-      each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', change: c }) },
-        { label: t('addToIndex'), icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
+      all={writable ? { label: t('stageAll'), icon: 'add', run: () => void controller.mutate('git.stage',status.changes.flatMap(changePaths),status.version) } : undefined}
+      each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', change: c, version:status.version }) },
+        { label: t('addToIndex'), icon: 'add', run: c => void controller.mutate('git.stage',changePaths(c),status.version) }] : []} busy={busy}/>
     {confirm?.kind === 'stageAll' && <ConfirmDialog title={t('stageAllBeforeCommitPrompt')} confirm={t('stageAndCommit')}
-      busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); void commit(true) }}/>}
+      busy={entry.busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); if(writable&&!busy)void controller.commit(true,confirm.version,confirm.revision) }}/>}
     {confirm?.kind === 'discard' && <ConfirmDialog title={t(confirm.change.letter==='D'?'restoreDeletedPrompt':confirm.change.letter==='U'?'trashNewPrompt':'confirmDiscardFileChanges',confirm.change.path)}
       confirm={t(confirm.change.letter==='D'?'restoreDeleted':confirm.change.letter==='U'?'trashNew':'discard')} tone={confirm.change.letter==='D'?'primary':'danger'}
-      busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { const paths = changePaths(confirm.change); setConfirm(undefined); void git('git.discard', { paths }) }}>
+      busy={entry.busy} onClose={() => setConfirm(undefined)} onConfirm={() => { const paths = changePaths(confirm.change); setConfirm(undefined); void controller.mutate('git.discard',paths,confirm.version,paths.some(path=>pendingInFolder(target,path))) }}>
       {confirm.change.letter==='U'&&<p>{t('untrackedFileTrashWarning')}</p>}
     </ConfirmDialog>}
   </div>

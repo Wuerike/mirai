@@ -31,3 +31,10 @@ export function editConfig(text:string,path:(string|number)[],value:unknown,inse
  const indent=text.match(/^([ \t]+)"/m)?.[1]??'  '
  return applyEdits(text,modify(text,path,value,{isArrayInsertion:insert,formattingOptions:{insertSpaces:!indent.includes('\t'),tabSize:indent.length,eol:text.includes('\r\n')?'\r\n':'\n'}}))
 }
+
+export function configPosition(text:string,key:string|number){
+ const tree=parseTree(text,[],{allowTrailingComma:true})
+ const entry=tree&&findNodeAtLocation(tree,[key])
+ const lines=text.slice(0,entry?.offset??0).split(/\r\n?|\n/)
+ return {line:lines.length,column:1+(lines.at(-1)?.length??0)}
+}

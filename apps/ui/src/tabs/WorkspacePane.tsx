@@ -1,5 +1,6 @@
 import { hasTabAxis, layoutFor, tabKey, type TabAxis, type TabGroupId, type TabSplit, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ReleaseIssue } from '../files/ReleaseIssue'
 import type { OpenFile } from '../files/FileView'
 import { loadUnsaved } from '../files/editorDrafts'
 import type { Session } from '../navigation'
@@ -7,13 +8,17 @@ import { eventKey, registerTabNavigation, shortcut } from '../settings/keyboard'
 import type { TabNavigation } from '../settings/keymap'
 import { t } from '../settings/text'
 import { panelGap } from '../SidebarResizer'
+import { classify, type TabIssue } from './tabRecovery'
+import type { RecoveryActions } from './TabRecoveryNotice'
 import { PaneDivider } from './PaneDivider'
-import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
+import { RecoverySource } from '../ui'
+import { tabButtonId, tabPanelId, tabTitle, WorkspaceTabs } from './WorkspaceTabs'
 import { TabViewContext } from './tabViewState'
 import { useTabDrag } from './useTabDrag'
 import type { TabEdit } from './useTabStrips'
 
 type Props = {
+  recovery?:RecoveryActions
   frameWidth:number; minimum:number; allowSplit:boolean
   activity:Target; strip:TabStrip; sessions:Session[]; editable:boolean; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
   save:()=>boolean; saved:(file:OpenFile)=>void
@@ -50,7 +55,7 @@ function paneLabel({top,left,bottom,right}:GridBounds,columns:boolean,rows:boole
   return t(column==='left'?'leftActivityTabs':column==='right'?'rightActivityTabs':'activityTabs')
 }
 
-export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sessions,editable,edit,select,save,saved,actions,content}:Props) {
+export function WorkspacePane({recovery,frameWidth,minimum,allowSplit,activity,strip,sessions,editable,edit,select,save,saved,actions,content}:Props) {
   const [preview,setPreview]=useState<Partial<Record<TabAxis,number>>>({})
   const frame=useRef<HTMLDivElement>(null)
   const {layout,panes,columns,rows,dividers}=useMemo(()=>{
@@ -79,8 +84,28 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
   const limit=columns ? minimum/length : 0
   const width=Math.max(limit,Math.min(1-limit,preview.columns ?? layout.ratio))
   const height=preview.rows ?? layout.rowRatio ?? .5
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
-  useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
+  const {environmentId,workspaceId}=activity
+  const [draftIssue,setDraftIssue]=useState<TabIssue>()
+  const request=useRef<AbortController>(undefined)
+  const readDrafts=useCallback(async()=>{
+    request.current?.abort()
+    const controller=new AbortController()
+    request.current=controller
+    try{
+      await loadUnsaved({environmentId,workspaceId},controller.signal)
+      if(!controller.signal.aborted)setDraftIssue(undefined)
+    }catch(error){
+      if(controller.signal.aborted)return
+      setDraftIssue(previous=>({id:-1,intent:'loadDrafts',operation:'draft.list',cause:classify(error),outcome:'unknown',
+        attempts:[...previous?.attempts??[],{operation:'draft.list',result:'failed'}]}))
+    }
+  },[environmentId,workspaceId])
+  useEffect(()=>{
+    void readDrafts()
+    return ()=>request.current?.abort()
+  },[readDrafts])
+  const showDraftIssue=strip.tabs.some(tab=>tab.kind==='file'||tab.kind==='untitled')
+  const issues=showDraftIssue && draftIssue ? [...recovery?.issues??[],draftIssue] : recovery?.issues??[]
   useEffect(()=>{
     setPreview(current=>!columns && current.columns!==undefined || !rows && current.rows!==undefined
       ? {columns:columns?current.columns:undefined,rows:rows?current.rows:undefined} : current)
@@ -117,8 +142,9 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
   function focus(group:TabGroupId){
     if(layout.focus!==group)edit({focus:group})
   }
-  // biome-ignore lint/a11y/noStaticElementInteractions: keyboard save also works when focus is on the selected file tab.
-  return <div className="workspace-panes" ref={frame} data-split={columns || rows} data-columns={columns} data-rows={rows} {...dragging.handlers} onKeyDown={event=>{
+  return <>
+  {/* biome-ignore lint/a11y/noStaticElementInteractions: keyboard save also works when focus is on the selected file tab. */}
+  <div className="workspace-panes" ref={frame} data-split={columns || rows} data-columns={columns} data-rows={rows} {...dragging.handlers} onKeyDown={event=>{
     if(!event.defaultPrevented && event.target instanceof Element && !event.target.closest('dialog,[data-key-capture]') &&
       eventKey(event.nativeEvent)===shortcut('file.save','Mod+S') && save())event.preventDefault()
   }} style={{
@@ -129,6 +155,9 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
       preview={value=>setPreview(current=>({...current,[axis]:value}))} resize={value=>edit({resize:value,axis})}/>)}
     {panes.map(({group,items,bounds,focused,selected})=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions} editable={editable}
+        recovery={recovery && {...recovery,retry:issue=>issue.intent==='loadDrafts'?readDrafts():recovery.retry(issue),
+          issues:issues.filter(issue=>
+          issue.key && strip.tabs.some(tab=>tabKey(tab)===issue.key) ? group.keys.includes(issue.key) : group===layout.groups[0])}}
         label={paneLabel(bounds,columns,rows)}
         focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})} saved={saved}
         drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
@@ -147,8 +176,12 @@ export function WorkspacePane({frameWidth,minimum,allowSplit,activity,strip,sess
           focus(group.id)
           if(event.target instanceof Element&&!event.target.closest("button,a,input,textarea,select,[contenteditable=true],.monaco-editor,.xterm"))event.currentTarget.focus({preventScroll:true})
         }} onFocusCapture={()=>focus(group.id)}>
-        <TabViewContext.Provider value={key}>{content(selected,group.id,focused)}</TabViewContext.Provider>
+        <TabViewContext.Provider value={key}>
+          <RecoverySource.Provider value={tabTitle(selected,sessions)}>{content(selected,group.id,focused)}</RecoverySource.Provider>
+        </TabViewContext.Provider>
       </section>
     })}
   </div>
+  <ReleaseIssue activity={activity}/>
+  </>
 }

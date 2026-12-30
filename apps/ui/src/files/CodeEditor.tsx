@@ -23,7 +23,9 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,onSendSelection,compact,handle,tab,view="code"}:{
+export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure,compact,handle,tab,view="code"}:{
+  onStartupFailure?:()=>void
+  onGrammarFailure?:(retry:()=>Promise<void>)=>void
   readOnly?:boolean
   path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void
   /** Ctrl+Enter, such as running a query. */
@@ -47,8 +49,8 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
   const replacing=useRef(false)
-  const callbacks=useRef({onChange,onCursor,onSubmit,onSendSelection})
-  callbacks.current={onChange,onCursor,onSubmit,onSendSelection}
+  const callbacks=useRef({onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure})
+  callbacks.current={onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure}
   const canSend=useRef<monaco.editor.IContextKey<boolean>>(undefined)
   useEffect(()=>{canSend.current?.set(!!onSendSelection)},[onSendSelection])
   const initial=useRef(value)
@@ -76,9 +78,20 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
     let disposed=false
     const text=initial.current
     const language=languageOf(path,text.slice(0,Math.max(0,text.indexOf('\n'))))
-    void Promise.all([prepareLanguage(language),fontsReady()]).then(([id])=>{
+    let unmountedModel:monaco.editor.ITextModel|undefined
+    const grammar=prepareLanguage(language).catch(()=>{
+      if(!disposed)callbacks.current.onGrammarFailure?.(async()=>{
+        const id=await prepareLanguage(language)
+        if(disposed)return
+        const model=editor.current?.getModel()
+        if(model)monaco.editor.setModelLanguage(model,id)
+      })
+      return 'plaintext'
+    })
+    void Promise.all([grammar,fontsReady()]).then(([id])=>{
       if(disposed || !host.current) return
       const model=monaco.editor.createModel(emitted.current,id)
+      unmountedModel=model
       const instance=monaco.editor.create(host.current,{
         readOnly,wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor')+' · '+path,theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
         fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
@@ -90,6 +103,8 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
         ...(short.current ? {minimap:{enabled:false},stickyScroll:{enabled:false},lineNumbers:'off',glyphMargin:false,folding:false,
           lineDecorationsWidth:12,renderLineHighlight:'none',overviewRulerLanes:0,padding:{top:8,bottom:8}} as const : {}),
       })
+      unmountedModel=undefined
+      editor.current=instance
       if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       if(callbacks.current.onCursor){
@@ -106,7 +121,6 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
         })
         instance.onDidDispose(()=>{action.dispose();canSend.current=undefined})
       }
-      editor.current=instance
       instance.updateOptions(options.current)
       if(path==="settings.json"||path==="keybindings.json"){
         const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>{
@@ -147,7 +161,7 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
           },
           snippet:selected && ranges.length===1 ? ()=>sourceSnippet(model.getValueInRange(ranges[0]),ranges[0].startLineNumber) : undefined,
           indent:options.insertSpaces ? t('indentationSpaces', options.indentSize) : t('tabSize', options.tabSize),
-          eol:model.getEOL()==='\r\n' ? 'CRLF' : 'LF',language:id})
+          eol:model.getEOL()==='\r\n' ? 'CRLF' : 'LF',language:model.getLanguageId()})
       }
       instance.onDidChangeModelContent(()=>{
         const next=model.getValue()
@@ -157,8 +171,14 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       })
       instance.onDidChangeCursorSelection(report)
       model.onDidChangeOptions(report)
+      model.onDidChangeLanguage(report)
       report()
       if(focusPending.current){focusPending.current=false;instance.focus()}
+    }).catch(error=>{
+      unmountedModel?.dispose()
+      if(disposed)return
+      if(callbacks.current.onStartupFailure)callbacks.current.onStartupFailure()
+      else throw error
     })
     return ()=>{
       disposed=true

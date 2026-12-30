@@ -1,4 +1,4 @@
-import { ApplicationError, command, hasTabAxis, layoutFor, tabKey, withTabLayout,
+import { command, hasTabAxis, layoutFor, tabKey, withTabLayout,
   type Status, type TabGroupId, type TabLayout, type TabStrip, type WorkspaceTab } from '@mirai/contracts'
 import { baseName, parentPath, type Entry } from '../explorer/tree'
 
@@ -62,20 +62,7 @@ async function available(tab:WorkspaceTab) {
   return true
 }
 
-export async function reopenLast(state:TabStrip,history:ClosedTab[],save:(strip:TabStrip)=>Promise<TabStrip>) {
-  while(history.length){
-    const entry=history[history.length-1]
-    const key=tabKey(entry.tab)
-    try{
-      if(!state.tabs.some(tab=>tabKey(tab)===key) && await available(entry.tab))
-        return await save(restore(state,entry))
-    }catch(error){
-      // Keep the entry on transient failures and revision retries.
-      const unavailable=error instanceof ApplicationError &&
-        ['sessionUnavailable','checkoutUnavailableInThisActivity','terminalUnavailableForThisTarget'].includes(error.issue.code)
-      if(!unavailable && !/\b(?:ENOENT|ENOTDIR)\b/.test(String(error)))throw error
-    }
-    history.pop()
-  }
-  return state
+/** One gesture targets one entry, even after a revision conflict or a lost reply. */
+export async function prepareReopen(state:TabStrip,entry:ClosedTab) {
+  return await available(entry.tab) ? restore(state,entry) : undefined
 }

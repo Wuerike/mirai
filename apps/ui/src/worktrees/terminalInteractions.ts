@@ -1,7 +1,7 @@
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import type { Terminal } from '@xterm/xterm'
 
-export function terminalInteractions(terminal: Terminal, onError: (error: unknown) => void) {
+export function terminalInteractions(terminal: Terminal, onCopy: (text:string) => void) {
   const element = terminal.element!
   const events = new AbortController()
   const options = { capture: true, signal: events.signal }
@@ -27,7 +27,7 @@ export function terminalInteractions(terminal: Terminal, onError: (error: unknow
 
   function copySelection() {
     const text = terminal.getSelection()
-    if (text) void navigator.clipboard.writeText(text).catch(onError)
+    if (text) onCopy(text)
   }
   const selection = terminal.onSelectionChange(copySelection)
   terminal.attachCustomKeyEventHandler(event => {

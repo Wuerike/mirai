@@ -1,5 +1,6 @@
 import {isProviderName,type ProviderName} from '@mirai/contracts'
 import type { Data, Event } from '@mirai/contracts'
+import {turnResult} from './timelineRecovery'
 import { runSentence, type ToolItem } from './labels'
 
 export type ToolCalls = 'collapsed' | 'expanded' | 'hidden'
@@ -30,7 +31,7 @@ export type Row =
   | { kind: 'receipt'; key: string; event: Event }
   | { kind: 'group'; key: string; rows: Row[]; sentence: string; live: boolean; open: boolean }
   | { kind: 'fold'; key: string; turnId: string; durationMs: number; sentence: string; status: TurnStatus; open: boolean }
-  | { kind: 'turnEnd'; key: string; turnId: string; status: Exclude<TurnStatus, 'completed'>; text?: string; resetsAt?: number }
+  | { kind: 'turnEnd'; key: string; turnId: string; status: Exclude<TurnStatus, 'completed'>; cause?:string; resetsAt?: number }
   | { kind: 'working'; key: string; turnId: string; startedAt: number }
 
 interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string }
@@ -95,7 +96,9 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     }
     if (event.kind === 'turn.completed' && turnId) {
       const turn = turns.get(turnId)
+      if(turn?.completed)continue
       if (turn) turn.completed = p
+      else turns.set(turnId,{startedAt:Number(p.at),completed:p})
       if (open === turnId) open = undefined
       if (p.status !== 'completed') entries.push({ key: `end:${turnId}`, turn: turnId })
     }
@@ -164,7 +167,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       const handoff=typeof id==='string' ? handoffs.get(id) ?? {state:'unknown' as const} : undefined
       const delivery = deliveries.get(entry.event.operationId)
       const event = delivery?.state === 'uncertain'
-        ? { ...entry.event, payload: { ...entry.event.payload, failed: delivery.error, issue: delivery.issue } }
+        ? { ...entry.event, payload: { ...entry.event.payload, failed: true, issue: delivery.issue??{code:'sessionMessageUncertain'} } }
         : entry.event
       return [{ row: { kind:'user', key:entry.key, event, handoff }, turn }]
     }
@@ -179,8 +182,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       return toolCalls === 'hidden' && row.kind !== 'text' ? [] : [{ row, turn }]
     }
     const c = turns.get(turn!)?.completed
-    return c ? [{ row: { kind: 'turnEnd', key: entry.key, turnId: turn!, status: c.status as 'failed' | 'interrupted',
-      ...(typeof c.text === 'string' ? { text: c.text } : {}), ...(typeof c.resetsAt === 'number' ? { resetsAt: c.resetsAt } : {}) }, turn }] : []
+    return c ? [{ row: { kind: 'turnEnd', key: entry.key, turnId: turn!, ...turnResult(c) }, turn }] : []
   })
 
   // A settled turn folds its work behind "Trabalhou por"; its answers, the person's messages and cards stay.

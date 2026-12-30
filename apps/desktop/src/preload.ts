@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamUpdate } from '@mirai/contracts'
+import { isMessage, type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamUpdate } from '@mirai/contracts'
 import { updateApi } from './updates/ipc'
 
 const api = {
@@ -7,10 +7,12 @@ const api = {
     (background:string, foreground:string, accent:string) => ipcRenderer.invoke('mirai:titleBarColors',background,foreground,accent),
   firstUse:(legacy=false)=>ipcRenderer.invoke("preferences:firstUse",legacy),
   finishFirstUse:(status:"skipped"|"completed")=>ipcRenderer.invoke("preferences:finishFirstUse",status),
+  exportPreferences:(doc:string,text:string,id:string)=>ipcRenderer.invoke('preferences:export',doc,text,id),
+  exportStatus:(id:string)=>ipcRenderer.invoke('preferences:exportStatus',id),
   writeDefaultFiles:(settings:string,keys:string)=>ipcRenderer.invoke('preferences:defaults',settings,keys),
   openPreferences:(settings:string,keys:string,initialize=true)=>ipcRenderer.invoke("preferences:open",settings,keys,initialize),
   savePreferenceFile:(doc:string,base:string,next:string)=>ipcRenderer.invoke("preferences:save",doc,base,next),
-  savePreferencePair:(base:Record<string,string>,next:Record<string,string>)=>ipcRenderer.invoke('preferences:pair',base,next),
+  savePreferencePair:(base:Record<string,string>,next:Record<string,string>,strict?:boolean)=>ipcRenderer.invoke('preferences:pair',base,next,strict),
   watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},
   updates: updateApi(ipcRenderer),
   initialLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-locale='))?.slice('--mirai-locale='.length)),
@@ -32,13 +34,17 @@ const api = {
     const listener = (_event: unknown, update: StreamUpdate) => receive(update)
     ipcRenderer.on(channel, listener)
     let active = true
-    void ipcRenderer.invoke('mirai:subscribe', id, environmentId, after).catch(error => {
-      if (active) receive({ environmentId, connected: false, error: String(error), events: [] })
+    void ipcRenderer.invoke('mirai:subscribe', id, environmentId, after).then(issue=>{
+      if(active&&isMessage(issue))receive({environmentId,connected:false,issue,events:[]})
+    },()=>{
+      if(active)receive({environmentId,connected:false,issue:{code:'invalidSubscription',args:[]},events:[]})
     })
     return () => {
       active = false
       ipcRenderer.removeListener(channel, listener)
-      void ipcRenderer.invoke('mirai:unsubscribe', id).catch(() => {})
+      // Unsubscribe is idempotent. A lost confirmation can safely be retried once.
+      void ipcRenderer.invoke('mirai:unsubscribe', id)
+        .catch(()=>ipcRenderer.invoke('mirai:unsubscribe', id)).catch(()=>{})
     }
   },
 }

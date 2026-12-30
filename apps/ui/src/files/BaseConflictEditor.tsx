@@ -1,103 +1,109 @@
-import {BaseProposals} from '../chat/BaseProposals'
-import {useCallback,useEffect,useRef,useState} from 'react'
-import {command,type BaseOperation,type ConflictFile,type Target} from '@mirai/contracts'
-import {Button,ConfirmDialog,Select} from '../ui'
-import {useAction} from '../ui/useAction'
+import type {EditorHandle} from './editorTypes'
+import {BaseProposals,type AdviceSessions} from '../chat/BaseProposals'
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
+import type {BaseOperation,Target} from '@mirai/contracts'
+import {Button,Dialog,DialogFooter,Select,Textarea} from '../ui'
 import {t} from '../settings/text'
-import CodeEditor from './CodeEditor'
+import {DocumentEditor} from './DocumentEditor'
 import {chooseChunk,chunks,nextChunk} from './conflictModel'
+import {conflictController} from './conflictRecovery'
+import {StashRecovery} from './StashRecovery'
+import {ConflictIssue} from './ConflictIssue'
+import {notifyBase} from './useOperation'
+import {pendingInFolder} from './editorDrafts'
 
-type Snapshot={files:string[];data:ConflictFile|null;op:BaseOperation}
-export function notifyBase(target:Target){
- window.dispatchEvent(new CustomEvent('mirai-base',{detail:target.worktreeId}))
-}
-export function useOperation(target:Target,enabled=true){
- const [op,set]=useState<BaseOperation|null>()
- const {environmentId,workspaceId,worktreeId,projectId}=target
- useEffect(()=>{
-  if(!enabled)return
-  let sequence=0
-  function read(event?:Event){
-   if(event&&(event as CustomEvent).detail!==worktreeId)return
-   const id=++sequence
-   void window.mirai!.command(command('base.pending',{environmentId,workspaceId,worktreeId,projectId})).then(r=>{
-    if(sequence===id)set(r.op as BaseOperation|null)
-   }).catch(()=>{if(sequence===id)set(null)})
-  }
-  read()
-  window.addEventListener('mirai-base',read)
-  return ()=>{sequence++;window.removeEventListener('mirai-base',read)}
- },[enabled,environmentId,workspaceId,worktreeId,projectId])
- return op
+const sessions=new Map<string,ReturnType<typeof conflictController>>()
+function session(target:Target,operation:BaseOperation){
+ const key=JSON.stringify([target.environmentId,target.workspaceId,target.projectId,target.worktreeId,operation.id,operation.stage,
+  ['merge','restoreConflict'].includes(operation.stage)?undefined:operation.version])
+ let controller=sessions.get(key)
+ if(!controller){
+  controller=conflictController(target,operation,request=>window.mirai!.command(request),()=>{
+   if(controller?.idle()&&sessions.get(key)===controller)sessions.delete(key)
+   notifyBase(target)
+  })
+  sessions.set(key,controller)
+ }
+ return controller
 }
 
-export function BaseConflictEditor({target,operation}:{target:Target;operation:BaseOperation}){
- const [view,setView]=useState<Snapshot>()
+export function BaseConflictEditor({target,operation,checking,stale}:{target:Target;operation:BaseOperation;checking?:boolean;stale?:boolean}){
+ const [sessionsByRevision]=useState<AdviceSessions>(()=>new Map())
+ const editor=useRef<EditorHandle>(null)
+ const [controller]=useState(()=>session(target,operation))
+ const state=useSyncExternalStore(controller.subscribe,controller.get)
+ const {view,text,previous,issue}=state
  const [index,select]=useState(0)
- const [confirm,setConfirm]=useState<'finish'|'abort'>()
- const {busy,error,run}=useAction()
- const drafts=useRef(new Map<string,string>())
- const [text,set]=useState('')
- const id=operation.id
+ const [confirm,setConfirm]=useState<'finish'|'abort'|'preserve'>()
+ const decision=useRef<BaseOperation>(operation)
+ const heading=useRef<HTMLHeadingElement>(null)
+ const top=useRef<HTMLElement>(null)
  const op=view?.op??operation
  const data=view?.data
  const restoring=op.stage==='restoreConflict'
  const blocks=chunks(text)
  const position=Math.max(0,Math.min(index,blocks.length-1))
  const block=blocks[position]
- const {environmentId,workspaceId,worktreeId,projectId}=target
- const read=useCallback(async(file?:string)=>{
-  const result=await window.mirai!.command(command('base.read',{environmentId,workspaceId,worktreeId,projectId},{id,file})) as Snapshot
-  setView(result)
+ const busy=!!state.busy||!!issue||!!state.done||!!checking||!!stale
+ const edit=controller.edit
+ useEffect(()=>{
+  if(!controller.get().issue)void controller.read(controller.get().view?.data?.file)
+  return ()=>queueMicrotask(()=>{for(const [key,item] of sessions)if(item.idle())sessions.delete(key)})
+ },[controller])
+ useLayoutEffect(()=>{
+  if(!issue)return
+  if(confirm)heading.current?.focus()
+  else top.current?.scrollIntoView({block:'nearest'})
+ },[issue,confirm])
+ async function recover(review=false){
+  const origin=document.activeElement
+  if(review)await controller.review()
+  else await controller.recover()
+  if(!controller.get().issue||controller.get().issue?.operation==='base.read')setConfirm(undefined)
+  requestAnimationFrame(()=>{
+   if(document.activeElement===document.body&&origin&&!origin.isConnected)top.current?.focus()
+  })
+ }
+ const feedback=issue&&<ConflictIssue issue={issue} busy={state.busy} running={state.running}
+  recover={()=>void recover()} review={state.review?()=>void recover(true):undefined}/>
+ const read=(file?:string)=>{select(0);void controller.read(file)}
+ const submit=(action:'base.resolve'|'base.abort'|'base.finish'|'base.resume'|'base.preserve',choice?:string)=>{
   select(0)
-  set(result.data?(drafts.current.get(result.data.revision)??result.data.result??''):'')
- },[environmentId,workspaceId,worktreeId,projectId,id])
- useEffect(()=>{if(['merge','restoreConflict'].includes(operation.stage))void run(()=>read())},[operation.stage,read,run])
- function edit(value:string){
-  if(data)drafts.current.set(data.revision,value)
-  set(value)
+  void controller.submit(action,choice,pendingInFolder(target,''),action==='base.preserve'?decision.current:operation)
  }
- function resolve(choice:string){
-  if(!data)return
-  void run(async()=>{
-   await window.mirai!.command(command('base.resolve',target,{id,file:data.file,revision:data.revision,choice,result:text}))
-   drafts.current.delete(data.revision)
-   await read()
-  })
- }
- function advance(action:string){
-  void run(async()=>{
-   await window.mirai!.command(command('base.'+action,target,{id}))
-   setConfirm(undefined)
-   notifyBase(target)
-  })
- }
+ const resolve=(choice:string)=>submit('base.resolve',choice)
+ const close=()=>{if(!state.busy){controller.dismiss();setConfirm(undefined)}}
  const mine=t(restoring?'baseIntegrated':'baseMine')
  const incoming=restoring?t('baseStored'):op.label
  const finish=t(restoring?'baseRestoreDone':'baseFinish')
+ const title=confirm==='abort'?t('baseAbort'):confirm==='preserve'?t('basePreserve'):finish
+ const outdated=confirm==='preserve'&&(operation.version!==decision.current.version||!operation.stashAvailable)
  return <section className="base-editor" data-density="compact" aria-label={t('baseResolve')}>
-  <header><strong>{restoring?t('baseRestore'):t('baseResolve')}</strong> · {op.branch}
-   {op.stage==='merge'&&<Button disabled={busy} onClick={()=>setConfirm('abort')}>{t('baseAbort')}</Button>}
+  <header ref={top} tabIndex={-1}><strong data-recovery-protect="">{restoring?t('baseRestore'):t('baseResolve')}</strong> · {op.branch}
+   {op.stage==='merge'&&<Button data-abort="" disabled={busy||!view} onClick={()=>setConfirm('abort')}>{t('baseAbort')}</Button>}
   </header>
-  {error&&<p role="alert">{error}</p>}
-  {!view&&busy&&<p role="status">{t('loading')}</p>}
-  {op.stage==='recovery'?<>
-   <p role="alert">{t('baseRecovery')}</p>
-   <code>{op.stash}</code>
-   {op.collisions?.map(file=><p key={file}>{file}</p>)}
-   <Button disabled={busy} onClick={()=>advance('preserve')}>{t('basePreserve')}</Button>
-  </>:!view&&!busy&&<Button onClick={()=>advance('resume')}>{t('baseResume')}</Button>}
+  {!confirm&&feedback}
+  {previous&&<div className="conflict-draft">
+   <p role="status">{t('conflictPrevious',previous.file)}</p>
+   <Textarea aria-label={t('conflictPreviousLabel')} readOnly value={previous.text} rows={3}/>
+  </div>}
+  {!view&&state.busy&&<p role="status">{t('loading')}</p>}
+  {op.stage==='recovery'?
+   <StashRecovery op={op} refresh={()=>notifyBase(target)} busy={!!state.busy||!!checking||!!issue||!!state.done}
+    stale={stale} preserve={()=>{decision.current=operation;setConfirm('preserve')}}/>:
+   !view&&!['merge','restoreConflict'].includes(op.stage)&&<Button data-resume="" disabled={busy} onClick={()=>submit('base.resume')}>{t('baseResume')}</Button>}
   {view&&<>
    <div className="base-row">
-    <span>{t('baseRemaining',view.files.length)}</span>
-    {data&&<Select aria-label={t('baseResolve')} value={data.file} disabled={busy} onChange={e=>void run(()=>read(e.target.value))}>
+    <span data-recovery-protect="">{t('baseRemaining',view.files.length)}</span>
+    {data&&<Select aria-label={t('baseResolve')} value={data.file} disabled={busy} onChange={e=>read(e.target.value)}>
      {view.files.map(file=><option key={file}>{file}</option>)}
     </Select>}
-    <Button disabled={busy} onClick={()=>void run(()=>read(data?.file))}>{t('refreshDiff')}</Button>
-    <Button variant="primary" disabled={busy||!!view.files.length} onClick={()=>setConfirm('finish')}>{finish}</Button>
+    <Button disabled={busy} onClick={()=>read(data?.file)}>{t('refreshDiff')}</Button>
+    <Button data-finish="" variant="primary" disabled={busy||!!view.files.length} onClick={()=>setConfirm('finish')}>{finish}</Button>
    </div>
    {data&&<>
-    {!data.binary&&<BaseProposals key={data.revision} target={target} id={id} data={data} text={text} edit={edit}/>}
+    {!data.binary&&<div inert={busy}><BaseProposals key={data.revision} target={target} op={op} data={data} controller={controller}
+      sessions={sessionsByRevision} manual={()=>editor.current?.focus()}/></div>}
     {data.ancestor!==null&&!data.binary&&<details><summary>{t('baseAncestor')}</summary><pre>{block?.ancestor??data.ancestor}</pre></details>}
     {block&&<div className="base-row">
      <Button onClick={()=>select(nextChunk(position,-1,blocks.length))}>{t('basePrev')}</Button>
@@ -116,15 +122,24 @@ export function BaseConflictEditor({target,operation}:{target:Target;operation:B
     </div>
     {!data.binary&&<>
      <div className="base-row"><strong>{t('baseResult')}</strong>
-      <Button disabled={busy||!!blocks.length} variant="primary" onClick={()=>resolve('text')}>{t('baseMark')}</Button>
+      <Button data-resolve="" disabled={busy||!!blocks.length} variant="primary" onClick={()=>resolve('text')}>{t('baseMark')}</Button>
      </div>
-     <div className="base-code"><CodeEditor key={data.revision} path={data.file} value={text} onChange={edit} readOnly={busy}/></div>
+     <div className="base-code"><DocumentEditor handle={editor} key={data.revision} path={data.file} value={text} onChange={edit} readOnly={busy}/></div>
     </>}
    </>}
   </>}
-  {confirm&&<ConfirmDialog title={confirm==='abort'?t('baseAbort'):finish} tone={confirm==='abort'?'danger':'primary'}
-    busy={busy} error={error} confirm={confirm==='abort'?t('baseAbort'):finish} onClose={()=>setConfirm(undefined)} onConfirm={()=>advance(confirm)}>
-    {confirm==='abort'?t('baseAbortWarning'):restoring?t('baseRestorePrompt'):t('baseFinishPrompt')}
-  </ConfirmDialog>}
+  {confirm&&<Dialog label={title} onClose={close}>
+   <h2 ref={heading} tabIndex={-1}>{title}</h2>
+   <p>{confirm==='abort'?t('baseAbortWarning'):confirm==='preserve'?t('stashConfirm'):restoring?t('baseRestorePrompt'):t('baseFinishPrompt')}</p>
+   {(outdated||stale)&&<p role="status">{t('stashCheckAgain')}</p>}
+   {feedback}
+   <DialogFooter>
+    <Button disabled={state.busy} onClick={close}>{t('cancel')}</Button>
+    <Button variant={confirm==='abort'?'danger':'primary'} disabled={busy||outdated} loading={state.busy}
+     onClick={()=>submit(confirm==='abort'?'base.abort':confirm==='preserve'?'base.preserve':'base.finish')}>
+     {title}
+    </Button>
+   </DialogFooter>
+  </Dialog>}
  </section>
 }

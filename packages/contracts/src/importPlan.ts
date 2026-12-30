@@ -1,5 +1,5 @@
 import {defaults,invalidSetting,isOfficialTheme,type Settings} from './catalog'
-import {type Rule,validRule,normalizeKey,resolveKeys} from './bindings'
+import {type Rule,validRule,validShortcut,normalizeKey,resolveKeys} from './bindings'
 import {conditionKeys,type Context} from './when'
 import {readConfig,editConfig} from './jsonc'
 
@@ -7,6 +7,7 @@ export type Item={name:string,value:unknown,current:unknown,status:'conflict'|'u
 const publicContexts=['editorTextFocus','editorFocus','editorReadonly','editorLangId','terminalFocus','inputFocus','filesExplorerFocus','markdownFocus','mirai.markdownFocus','mirai.menuVisible','mirai.dialogVisible']
 export function supportedRule(r:unknown,commands:string[],contexts:readonly string[]=publicContexts):r is Rule{
  if(!validRule(r)||!commands.includes(r.command.replace(/^-/,'')))return false
+ if(!(r.command.startsWith('-')&&r.key==='')&&!validShortcut(r.key))return false
  const keys=conditionKeys(r.when)
  return !!keys&&keys.every(key=>contexts.includes(key))
 }
@@ -36,14 +37,16 @@ export function planImport(doc:'settings'|'keys',base:string,input:string,comman
  const current=readConfig(base,keys) as Settings
  const incoming=readConfig(input,keys)
  const currentRules=keys?Object.values(current).filter(validRule):[]
+ const commandSet=new Set(commands)
  const known=[...new Set([...publicContexts,...standard.flatMap(rule=>conditionKeys(rule.when)??[])])]
  return Object.entries(incoming).map(([key,value])=>{
   const rule=keys&&validRule(value)?value:undefined
   const name=rule?rule.command+' · '+rule.key:key
   const supported=keys?supportedRule(value,commands,known):
    key==='workbench.colorTheme'?isOfficialTheme(value):Object.hasOwn(defaults,key)&&!invalidSetting({[key]:value})
-  let old:unknown=keys?undefined:current[key]
-  if(rule&&supported){
+  const same=(item:unknown)=>JSON.stringify(item)===JSON.stringify(value)
+  let old:unknown=keys?currentRules.find(same):Object.hasOwn(current,key)?current[key]:undefined
+  if(rule&&supported&&old===undefined){
    const target=rule.command.replace(/^-/,'')
    const relevantRules=[...standard,...currentRules].filter(candidate=>relevant(candidate.key,rule.key)||rule.command.startsWith('-')&&candidate.command===target)
    // Compare the actual winning command and arguments in each applicable context.
@@ -53,8 +56,12 @@ export function planImport(doc:'settings'|'keys',base:string,input:string,comman
     // If a complex condition set exceeds the preview budget, require an explicit choice.
     if(++evaluated>4096){old=relevantRules.find(candidate=>candidate.command!==rule.command);break}
     for(const combo of combinations){
-     const before=resolveKeys(standard,currentRules,combo,context,new Set(commands))
-     const after=resolveKeys(standard,[...currentRules,rule],combo,context,new Set(commands))
+     const before=resolveKeys(standard,currentRules,combo,context,commandSet)
+     const after=resolveKeys(standard,[...currentRules,rule],combo,context,commandSet)
+     if(before.pending&&!after.pending){
+      old=before.candidates.find(candidate=>candidate.active)?.rule
+      break
+     }
      if(before.rule&&(before.rule.command!==after.rule?.command||JSON.stringify(before.rule.args)!==JSON.stringify(after.rule?.args)||before.pending!==after.pending)){
       old=before.rule;break
      }
@@ -62,8 +69,11 @@ export function planImport(doc:'settings'|'keys',base:string,input:string,comman
     if(old!==undefined)break
    }
   }
-  const conflict=old!==undefined&&JSON.stringify(old)!==JSON.stringify(value)
-  return {name,value,current:old,status:!supported?'unsupported':conflict?'conflict':'ready',selected:supported&&!conflict}
+  const conflict=old!==undefined&&!same(old)
+  const selected=supported&&old===undefined
+  // Later shortcuts also compete with the proposed defaults from this file.
+  if(rule&&selected)currentRules.push(rule)
+  return {name,value,current:old,status:!supported?'unsupported':conflict?'conflict':'ready',selected}
  })
 }
 export function applyPlan(doc:'settings'|'keys',base:string,items:Item[]){

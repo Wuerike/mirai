@@ -17,12 +17,18 @@ const fresh = (): SavedView => ({ tab: 'files', expanded: {}, collapsed: [] })
 export const draftsKey = ''
 
 /** The view saved for an activity; anything unreadable falls back to only the activity folder open on Arquivos. */
-export function readView(storage: Pick<Storage, 'getItem'>, activityId: string): SavedView {
+export function readView(storage: Pick<Storage, 'getItem'>, activityId: string,onError?:(error:unknown)=>void): SavedView {
   let saved: Partial<SavedView>
-  try { saved = JSON.parse(storage.getItem(viewKey(activityId)) ?? 'null') ?? {} } catch { saved = {} }
+  try { saved = JSON.parse(storage.getItem(viewKey(activityId)) ?? 'null') ?? {} }
+  catch(error) { onError?.(error);return fresh() }
   const view = fresh()
   if (saved.tab && ['files', 'changes', 'checks'].includes(saved.tab)) view.tab = saved.tab
-  if (saved.expanded && typeof saved.expanded === 'object') view.expanded = saved.expanded
+  if (saved.expanded && typeof saved.expanded === 'object'&&!Array.isArray(saved.expanded)){
+    const entries=Object.entries(saved.expanded)
+    const valid=entries.filter(([,paths])=>Array.isArray(paths)&&paths.every(path=>typeof path==='string'))
+    if(valid.length!==entries.length)onError?.(new Error())
+    view.expanded=Object.fromEntries(valid)
+  }
   if (Array.isArray(saved.collapsed)) view.collapsed = saved.collapsed.filter(k => typeof k === 'string')
   if (Array.isArray(saved.openedProjects)) view.openedProjects = saved.openedProjects.filter(k => typeof k === 'string')
   return view

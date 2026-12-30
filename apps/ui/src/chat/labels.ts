@@ -5,7 +5,7 @@ import type { Icon } from '../Icon'
 
 export type IconName = Parameters<typeof Icon>[0]['name']
 export type ToolState = 'denied' | 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
-export interface ToolItem { itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
+export interface ToolItem { issue?:unknown; itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
   truncated?: boolean; exitCode?: number; patch?: unknown; before?: string; parentId?: string; at: number }
 
 type Category = 'read' | 'search' | 'run' | 'edit' | 'open' | 'web' | 'delegate' | 'other'
@@ -158,18 +158,20 @@ const interrupted = {
  * 1 comando", the others as "1 comando interrompido"; while live, every clause in the gerund.
  */
 export function runSentence(items: readonly { kind: string }[], live: boolean) {
-  const counts = new Map<string, { kind: Category; state: 'done' | 'failed' | 'interrupted'; count: number }>()
+  const counts = new Map<string, { kind: Category; state: 'done' | 'failed' | 'interrupted' | 'denied' | 'unfinished' | 'running'; count: number }>()
   for (const item of items.filter(isTool)) {
-    const kind = category(item), state = item.state==='denied' ? 'interrupted' : live || item.state === 'completed' ? 'done' : item.state === 'failed' ? 'failed' : 'interrupted'
+    const kind = category(item), state = item.state==='completed'?'done':item.state==='running'&&!live?'unfinished':item.state
     const entry = counts.get(state + kind) ?? { kind, state, count: 0 }
     entry.count++
     counts.set(state + kind, entry)
   }
-  const order = { done: 0, failed: 1, interrupted: 2 }
+  const order = { done: 0, running: 1, failed: 2, interrupted: 3, denied: 4, unfinished: 5 }
   const clauses = [...counts.values()].sort((a, b) => order[a.state] - order[b.state]).map(({ kind, state, count }, i) => {
     const w = words[kind], noun = count === 1 ? w.one : w.many
+    if(state==='denied')return t(count===1?'toolDeniedOne':'toolDeniedMany',count)
+    if(state==='unfinished')return t(count===1?'toolUnfinishedOne':'toolUnfinishedMany',count)
     if (state === 'interrupted') return t(interrupted[kind][count === 1 ? 0 : 1], count)
-    const verb = state === 'failed' ? t('toolActionFailed', w.verb) : live ? w.doing : w.did
+    const verb = state === 'failed' ? t('toolActionFailed', w.verb) : state==='running' ? w.doing : w.did
     return `${i ? verb.toLowerCase() : verb} ${count} ${noun}`
   })
   return formats().list.format(clauses)

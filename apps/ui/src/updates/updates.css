@@ -9,6 +9,11 @@
 .update-details header p, .update-file { color: var(--muted); }
 .update-details p { display: flex; align-items: center; gap: 8px; }
 .update-details strong, .update-details p[role=status]:not(.attention-text) .icon { color: var(--accent); }
+.update-details p.attention-text {
+  padding: var(--space-3) var(--space-4); border-radius: var(--r-md);
+  color: var(--text); background: var(--warn-soft);
+}
+.update-details p.attention-text .icon { color: var(--warn); }
 .update-details progress { width: 100%; height: 6px; appearance: none; }
 .update-details progress::-webkit-progress-bar { border-radius: var(--r-pill); overflow: hidden; background: var(--line-strong); }
 .update-details progress::-webkit-progress-value { background: var(--accent); }
@@ -22,7 +27,7 @@
 .update-details [data-update-action=notes] .icon { width: 14px; }
 
 .update-notice {
-  margin-left: auto; max-width: 50%; flex: none; min-height: 28px; padding: 3px 14px;
+  margin-left: auto; width: 12rem; max-width: 50%; flex: none; min-height: 28px; padding: 3px 14px;
   border: 0; border-left: 1px solid var(--line); border-radius: 0;
   background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs);
   font-weight: 600; font-variant-numeric: tabular-nums;
@@ -30,6 +35,8 @@
 .update-notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .update-notice .icon { width: 14px; height: 14px; }
 .update-notice:hover, .update-notice[aria-expanded=true] { background: var(--selected); }
+.update-notice[data-warning] { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line); }
+.update-notice[data-warning]:is(:hover,[aria-expanded=true]) { background: color-mix(in srgb, var(--warn) 18%, var(--rail)); }
 .update-panel {
   position: absolute; inset: auto 10px calc(100% + 10px) auto; z-index: 6; margin: 0;
   width: min(385px, calc(100vw - 20px)); max-height: calc(100dvh - 54px); padding: 18px;
@@ -52,3 +59,9 @@
   .update-settings .update-details header { padding-bottom: 8px; margin: 0; }
   .update-settings [data-update-action=notes] { margin: 0; }
 }
+
+#update-panel { height: min(30rem, 100dvh - 54px); overflow: hidden; }
+#update-panel .update-details { height: 100%; display: flex; flex-direction: column; }
+#update-panel .update-details > header, #update-panel .update-details > .actions { flex: none; }
+#update-panel .update-details > .actions { margin-top: auto; }
+.update-body { display: grid; gap: 10px; min-height: 0; overflow: auto; overscroll-behavior: contain; }

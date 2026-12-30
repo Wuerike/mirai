@@ -1,10 +1,11 @@
-import { appError } from "@mirai/contracts"
+import { appError, parseCommand, validArchiveDays } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import type { Chats } from '../sessions/chats'
-import { endWorkspaceTerminals } from '../environment/terminal'
+import { endWorkspaceTerminals, hasWorkspaceProcess } from '../environment/terminal'
 import { adoptLegacyFolder } from './removeActivityDisk'
+import {deletionProgress,recordDeletionFailure} from './deletionStatus'
 import { archivePreview } from './archivePreview'
 
 export function initArchive(store:Store) {
@@ -19,9 +20,14 @@ export function archived(store:Store,workspace:string){return !!archiveState(sto
 export function markArchived(store:Store,req:Command) {
   const id=req.target.workspaceId ?? ''
   const existing=archiveState(store,id)
-  if(existing)return existing
+  if(req.payload.generation!==undefined&&req.payload.generation!==existing?.generation)throw appError('archiveStateChanged')
+  if(existing){
+    if(deletionProgress(store,id,existing.generation).deleting)throw appError('deletionInProgress')
+    if(req.payload.token!==undefined)throw appError('archiveStateChanged')
+    return existing
+  }
   const days=req.payload.days ?? 15, time=Date.now()
-  if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw appError('enterAPositiveWholeNumberOfDays')
+  if(!validArchiveDays(days,time))throw appError('enterAPositiveWholeNumberOfDays')
   const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})
   if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw appError('reviewTheCurrentPendingItemsAndConfirmArchiving')
   adoptLegacyFolder(store,id)
@@ -32,6 +38,27 @@ export function markArchived(store:Store,req:Command) {
 }
 
 const stopping=new WeakMap<Store,Map<string,Promise<void>>>()
+export function archiveStatus(store:Store,request:Command){
+  const id=request.target.workspaceId??''
+  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw appError('activityUnavailable')
+  const state=archiveState(store,id)
+  const {deleting,deletionFailed}=deletionProgress(store,id,state?.generation)
+  const status={...state,deleting,...deletionFailed&&{deletionFailed},archived:!!state,stopping:!!stopping.get(store)?.has(id),processes:!!state&&hasWorkspaceProcess(store,id)}
+  const {action,operationId,payload}=request.payload
+  if(action===undefined&&operationId===undefined&&payload===undefined)return status
+  if(!['workspace.archive','workspace.restore','memory.generate','memory.approve','memory.dismiss'].includes(String(action)))
+    throw appError('invalidOperation')
+  const original=parseCommand({...request,action,operationId,payload})
+  const applied=!!store.receipt(original)
+  if(!applied)return {...status,applied,superseded:false}
+  if(original.action.startsWith('memory.')&&original.payload.generation!==undefined)
+    return {...status,applied,superseded:state?.generation!==original.payload.generation}
+  // A second archive after a restore has a new generation, even if both states read "archived".
+  const last=store.sql.prepare(`SELECT operation_id FROM events WHERE json_extract(target,'$.workspaceId')=?
+    AND kind IN ('workspace.archived','workspace.restored') ORDER BY sequence DESC LIMIT 1`).get(id)
+  return {...status,applied,superseded:last?.operation_id!==operationId}
+}
+
 export async function finishArchive(chats:Chats,id:string) {
   const store=chats.store
   if(!archived(store,id))return
@@ -58,6 +85,7 @@ export function restoreWorkspace(store:Store,req:Command) {
        store.sql.prepare('SELECT 1 FROM workspace_deletions WHERE workspace=?').get(id))throw appError('deletionInProgress')
     store.sql.prepare('DELETE FROM archived_workspaces WHERE workspace_id=?').run(id)
     store.append(req,'workspace.restored',{})
+    recordDeletionFailure(store,id)
     return {archived:false}
   })
 }

@@ -82,6 +82,6 @@ export async function readClaudeUsage(open=openClaudeUsage,hold?:HoldUsage):Prom
       if(cap!==undefined&&used!==undefined)balances.push({label:'Extra',value:Math.max(0,cap-used)/100,unit:typeof extra.currency==='string'?extra.currency:'USD'})
     }
     return reading(account,windows,balances)
-  } catch { return account?failed(account):null }
+  } catch { return failed(account??null) }
   finally { clearTimeout(timer);session.close() }
 }

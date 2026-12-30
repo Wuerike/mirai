@@ -4,22 +4,22 @@ import type { Target, WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import {useLayoutEffect,useRef} from 'react'
 import {cancelGuidedMenu,guidedMenuKey,registerGuidedMenu,useBindings} from '../settings/keyboard'
-import { useCreateSession } from '../sessions/SessionActions'
-import { createTerminal } from '../worktrees/Terminals'
-import { useAction } from '../ui/useAction'
+import { useTabCreation } from './useTabCreation'
+import { CreationIssue } from './CreationIssue'
 
 type Props = {activity:Target; resourceTarget:Target; tabs:WorkspaceTab[]; open:(tab:WorkspaceTab)=>void}
 
 export function NewTabMenu({activity,resourceTarget,tabs,open}:Props) {
-  const {busy,error,setError,run}=useAction()
+  const creation=useTabCreation(activity,resourceTarget,tab=>{close();open(tab)})
+  const {create,busy,issue,refresh}=creation
+  const checking=issue?.outcome==='unknown'
   const menu=useRef<HTMLDivElement|null>(null),origin=useRef<HTMLElement|null>(null),chosen=useRef(false)
   useBindings()
   function close(){menu.current?.hidePopover()}
   function choose(id:string){
-    if(busy)return
-    chosen.current=true
-    if(id==='app.newFile')newFile(close)
-    else void create(id==='app.newSession'?'session':'terminal',close)
+    if(busy||checking&&id!=='app.newFile')return
+    if(id==='app.newFile'){chosen.current=true;newFile(close)}
+    else start(id==='app.newSession'?'session':'terminal')
   }
   useLayoutEffect(()=>{
     if(!menu.current)return
@@ -39,19 +39,16 @@ export function NewTabMenu({activity,resourceTarget,tabs,open}:Props) {
     close()
     open({kind:'untitled',target:{environmentId,workspaceId,...projectId&&{projectId},...worktreeId&&{worktreeId}},id:crypto.randomUUID(),number})
   }
-  const createSession=useCreateSession(activity)
-
-  async function create(kind:'session'|'terminal',close:()=>void) {
-    if(busy) return
-    const tab=await run(async():Promise<WorkspaceTab>=>{
-      if(kind==='session') return {kind,target:await createSession()}
-      return createTerminal(resourceTarget)
-    })
-    if(tab){close();open(tab)}
+  function start(kind:'session'|'terminal'){
+    chosen.current=true
+    const trigger=menu.current?.previousElementSibling
+    close()
+    if(trigger instanceof HTMLElement)trigger.focus({preventScroll:true})
+    void create(kind)
   }
 
-  return <MenuButton label={t('createInNewTab')} buttonLabel={t('newTab')} title={t('newTab')} className="icon-button" role="menu"
-    menuClassName="new-tab-menu" button={<Icon name="add"/>} popupRef={element=>{menu.current=element}} onOpen={()=>setError('')}
+  return <><MenuButton label={t('createInNewTab')} buttonLabel={t('newTab')} title={t('newTab')} className="icon-button" role="menu"
+    menuClassName="new-tab-menu" button={<Icon name="add"/>} popupRef={element=>{menu.current=element}} onOpen={refresh}
     onClose={()=>{
       cancelGuidedMenu()
       const previous=origin.current
@@ -60,10 +57,10 @@ export function NewTabMenu({activity,resourceTarget,tabs,open}:Props) {
       chosen.current=false
     }}>
     {close=><>
-      <MenuItem disabled={busy} data-shortcut={key("app.newSession")} onClick={()=>{chosen.current=true;void create('session',close)}}><Icon name="chat"/>{t('newSession')}</MenuItem>
-      <MenuItem disabled={busy} data-shortcut={key("app.newTerminal")} onClick={()=>{chosen.current=true;void create('terminal',close)}}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
+      <MenuItem disabled={busy||checking} data-shortcut={key("app.newSession")} onClick={()=>start('session')}><Icon name="chat"/>{t('newSession')}</MenuItem>
+      <MenuItem disabled={busy||checking} data-shortcut={key("app.newTerminal")} onClick={()=>start('terminal')}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
       <MenuItem disabled={busy} data-shortcut={key("app.newFile")} onClick={()=>{chosen.current=true;newFile(close)}}><Icon name="file"/>{t('newFile')}</MenuItem>
-      {error && <p className="menu-note" role="alert">{error}</p>}
     </>}
   </MenuButton>
+  {!creation.reportedByActivity&&<CreationIssue creation={creation}/>}</>
 }

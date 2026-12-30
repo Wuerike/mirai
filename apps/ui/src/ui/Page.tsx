@@ -1,4 +1,6 @@
-import type { ReactNode, Ref } from 'react'
+import { Icon } from '../Icon'
+import { NoticeSource } from './Recovery'
+import { useContext, type ReactNode, type Ref } from 'react'
 
 /** A management page: its title (the page's h1), an optional lede and actions, then the content. */
 export function Page({ref,title,titleExtra,lede,actions,label,className,children}:{
@@ -6,7 +8,7 @@ export function Page({ref,title,titleExtra,lede,actions,label,className,children
 }) {
   return <section ref={ref} className={className ? `page ${className}` : 'page'} aria-label={label ?? (typeof title==='string' ? title : undefined)}>
     <header className="page-header">
-      <div className="page-title"><h1>{title}</h1>{titleExtra}</div>
+      <div className="page-title"><h1 data-recovery-protect="">{title}</h1>{titleExtra}</div>
       {lede && <p className="page-lede">{lede}</p>}
       {actions && <div className="actions">{actions}</div>}
     </header>
@@ -28,8 +30,12 @@ export function EmptyState({title,level=1,children,actions}:{title:string;level?
 export function Notice({tone='info',title,role,label,className,children,actions}:{
   tone?:'info'|'warn'|'error';title?:string;role?:'status'|'alert';label?:string;className?:string;children?:ReactNode;actions?:ReactNode
 }) {
-  return <section className={`notice ${tone}${className ? ` ${className}` : ''}`} role={role} aria-label={label ?? title}>
-    {title && <h2 className="notice-title">{title}</h2>}
+  const source=useContext(NoticeSource)
+  const heading=title??source
+  return <section className={`notice ${tone}${className ? ` ${className}` : ''}`} role={role} aria-label={label ?? heading}>
+    {tone!=='info'&&<span className="notice-symbol"><Icon name={tone==='error'?'errorOctagon':'alert'}/></span>}
+    {heading && <h2 className="notice-title" data-inherited={!title||undefined}>{heading}</h2>}
+    {heading&&!title&&<span aria-hidden="true" className="notice-separator"> · </span>}
     {children}
     {actions && <div className="actions">{actions}</div>}
   </section>

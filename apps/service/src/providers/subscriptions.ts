@@ -5,7 +5,7 @@ import {launchCodex} from './codex'
 import {readCodexUsage} from './codexUsage'
 import {openCopilotUsage,readCopilotUsage} from './copilotUsage'
 import {readOpenCodeUsage} from './opencodeUsage'
-import {reading,type HoldUsage,type UsageReading} from './usage'
+import {failed,type HoldUsage,type UsageReading} from './usage'
 import type {AgentEnvironment} from './inventory'
 import {resolveAgentProgram} from './program'
 
@@ -35,18 +35,21 @@ export class Subscriptions {
     // Verify the configured account before suppressing a call for Retry-After.
     const hold=(account:string)=>last?.raw.account===account && (last.raw.retryAt??0)>Date.now()?last.raw:undefined
     let raw:UsageReading|null
-    try{raw=await this.sources[provider](hold,environment)}
-    catch{raw=last?.view?reading(null):null}
+    // A stalled provider cannot keep subsequent refreshes attached forever.
+    // Only the winning read may publish a snapshot or alter the account cache.
+    let timeout:ReturnType<typeof setTimeout>|undefined
+    try{
+      raw=await Promise.race([this.sources[provider](hold,environment),new Promise<UsageReading>(resolve=>{
+        timeout=setTimeout(()=>resolve(failed(null)),15000)
+      })])
+    }catch{raw=failed(null)}
+    finally{clearTimeout(timeout)}
     if(!raw){
       this.entries.delete(key)
       return null
     }
     if(last && raw===last.raw)return last.view
     const same=!!raw.account && raw.account===last?.raw.account
-    if(raw.unconfirmed && !(same && last?.view)){
-      this.entries.set(key,{raw,view:null})
-      return null
-    }
     let view:SubscriptionUsage
     if(raw.status==='failed' && same && last?.view?.summary){
       view={...last.view,status:'stale'}

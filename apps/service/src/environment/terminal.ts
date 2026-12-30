@@ -1,7 +1,7 @@
-import { appError } from "@mirai/contracts"
+import { appError, validTerminalReview } from "@mirai/contracts"
 import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
 import type { Command,Data,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -13,10 +13,37 @@ import { archived } from '../lifecycle/archive'
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
+  accepted:Map<string,string>
+  submitted?:{id:string;fingerprint:string}
   readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
+
+// Keep only bounded, process-local acknowledgements. Keystrokes and edits must not enter the operations table.
+const inputKey=randomBytes(32)
+function writeInput(session:Session,{operationId,action,payload}:Command){
+  const review=action==='terminal.submitReview'
+  const execute=action==='terminal.create'
+  if(typeof payload.input!=='string')throw appError('invalidTerminalInput')
+  const fingerprint=createHmac('sha256',inputKey).update(action).update(payload.input).digest('hex')
+  const previous=session.submitted?.id===operationId?session.submitted.fingerprint:session.accepted.get(operationId)
+  if(previous){
+    if(previous!==fingerprint)throw appError('operationKeyAlreadyUsedForADifferentRequest')
+    return
+  }
+  if(review&&session.review===undefined)throw appError('revisionUnavailable')
+  if(review&&!validTerminalReview(payload.input))throw appError('invalidTerminalInput')
+  session.pty.write(review||execute?payload.input.replace(/\r?\n/g,'\r')+'\r':payload.input)
+  if(review){
+    session.review=undefined
+    // A reviewed command has a single receipt for this terminal, independent of later keystrokes.
+    session.submitted={id:operationId,fingerprint}
+    return
+  }
+  session.accepted.set(operationId,fingerprint)
+  if(session.accepted.size>512)session.accepted.delete(session.accepted.keys().next().value!)
+}
 
 function dimension(value:unknown) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw appError('invalidDimension')
@@ -33,7 +60,7 @@ function startTerminal(registry: Map<string,Session>, target: Target, path: stri
   const tools=nativeTools()
   const pty=spawn(tools.shell,[],{useConptyDll:process.platform==='win32',
     cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
-  const created:Session={id,pty,readers:new Map(),end:0,history:'',path,target,name}
+  const created:Session={id,pty,accepted:new Map(),readers:new Map(),end:0,history:'',path,target,name}
   registry.set(id,created)
   pty.onData(data=>{
     created.history=(created.history+data).slice(-maxHistory)
@@ -136,8 +163,10 @@ function location(store:Store,target:Target) {
   if(target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   if(target.projectId || target.worktreeId) return readyCheckout(store,target).path
   if(target.sessionId) {
-    const row=store.sql.prepare('SELECT workspace,cwd FROM chat_sessions WHERE id=?').get(target.sessionId)
+    const row=store.sql.prepare('SELECT workspace,cwd,conversation,ended_at FROM chat_sessions WHERE id=?').get(target.sessionId)
     if(!row || row.workspace!==target.workspaceId) throw appError('sessionUnavailable')
+    if(target.conversationId&&row.conversation!==target.conversationId)throw appError('invalidConversationTarget')
+    if(target.conversationId&&row.ended_at!==null)throw appError('sessionEnded')
     return String(row.cwd)
   }
   const row=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')
@@ -162,27 +191,51 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     // The original API reattaches a checkout terminal. New callers create a distinct one.
     if(action==='terminal.open') {
       const existing=openTerminals(store,target).find(s=>s.path===path)
-      if(existing)return existing
+      if(existing)return store.once(req,()=>existing)
     }
-    return store.once(req,()=>{
-      const content=payload.command
-      if(content!==undefined && (typeof content!=='string' || !['review','execute'].includes(String(payload.intent))))
-        throw appError('invalidTerminalAction')
-      const last=store.sql.prepare(`SELECT json_extract(payload,'$.number') AS number FROM events WHERE kind='terminal.created'
-        AND json_extract(target,'$.workspaceId') IS ? AND (? IS NOT NULL OR json_extract(target,'$.sessionId') IS ?)
-        ORDER BY sequence DESC LIMIT 1`).get(target.workspaceId ?? null,target.workspaceId ?? null,target.sessionId ?? null)
-      let number=Number(last?.number ?? 0)+1
-      const names=new Set(openTerminals(store,target).map(term=>term.name))
-      while(names.has(String(number))) number++
-      const id=randomUUID()
-      store.append(req,'terminal.created',{id,number})
-      const created=startTerminal(pool,target,path,String(number),id)
-      if(typeof content==='string'){
-        if(payload.intent==='review')created.review=content
-        else created.pty.write(content.replace(/\r?\n/g,'\r')+'\r')
+    const pending:{session?:Session}={}
+    let result:Data
+    try{
+      result=store.once(req,()=>{
+        const content=payload.command
+        if(payload.intent==='review'&&!validTerminalReview(content))throw appError('invalidTerminalAction')
+        if(content!==undefined && (typeof content!=='string' || payload.intent!=='review'&&payload.intent!=='execute'))
+          throw appError('invalidTerminalAction')
+        const last=store.sql.prepare(`SELECT json_extract(payload,'$.number') AS number FROM events WHERE kind='terminal.created'
+          AND json_extract(target,'$.workspaceId') IS ? AND (? IS NOT NULL OR json_extract(target,'$.sessionId') IS ?)
+          ORDER BY sequence DESC LIMIT 1`).get(target.workspaceId ?? null,target.workspaceId ?? null,target.sessionId ?? null)
+        let number=Number(last?.number ?? 0)+1
+        const names=new Set(openTerminals(store,target).map(term=>term.name))
+        while(names.has(String(number))) number++
+        const id=randomUUID()
+        store.append(req,'terminal.created',{id,number})
+        const created=startTerminal(pool,target,path,String(number),id)
+        pending.session=created
+        if(typeof content==='string'&&payload.intent==='review')created.review=content
+        return info(created)
+      })
+    }catch(error){
+      // The SQL transaction can roll back after spawn. Do not leave an unrecorded process.
+      const created=pending.session
+      if(created){
+        try{created.pty.kill();created.closing=true}
+        catch{throw appError('theTerminalIsStillRunning')}
       }
-      return info(created)
-    })
+      throw error
+    }
+    // Only the first execution can deliver input, and only after its receipt commits.
+    if(pending.session&&typeof payload.command==='string'&&payload.intent==='execute')
+      writeInput(pending.session,{...req,payload:{input:payload.command}})
+    return result
+  }
+  if(action==='terminal.status'){
+    if(typeof payload.id!=='string'||!uuid.test(payload.id))throw appError('invalidTerminal')
+    const current=pool.get(payload.id)
+    if(current&&!canAccess(current,target))throw appError('terminalUnavailableForThisTarget')
+    const status=!current||current.exitCode!==undefined?'ended':current.closing?'closing':'running'
+    if(payload.operationId===undefined)return {status}
+    if(typeof payload.operationId!=='string'||!payload.operationId)throw appError('invalidOperation')
+    return {status,reviewPending:current?.review!==undefined,...(current?.submitted?.id===payload.operationId||current?.accepted.has(payload.operationId))&&{accepted:true}}
   }
   const session=pool.get(String(payload.id))
   if(!session || !canAccess(session,target))
@@ -221,25 +274,23 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     if(action==='terminal.rename') {
       const name=typeof payload.name==='string' ? payload.name.trim() : ''
       if(!name || /[\r\n]/.test(name)) throw appError('invalidTerminalName')
-      return store.once(req,()=>{
+      let changed=false
+      const result=store.once(req,()=>{
+        if(payload.previousName!==undefined&&payload.previousName!==session.name)throw appError('invalidTerminalName')
         store.append(req,'terminal.renamed',{id:session.id,name})
-        session.name=name
-        return info(session)
+        changed=true
+        return {...info(session),name}
       })
+      // A failed commit or a replayed receipt must leave the live terminal alone.
+      if(changed)session.name=name
+      return result
     }
     if(action==='terminal.submitReview'){
-      return store.once(req,()=>{
-        if(session.review===undefined || typeof payload.input!=='string')throw appError('revisionUnavailable')
-        session.pty.write(payload.input.replace(/\r?\n/g,'\r')+'\r')
-        session.review=undefined
-        return {}
-      })
+      writeInput(session,req)
+      return {accepted:true}
     }
+    if(action==='terminal.write')writeInput(session,req)
     if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
-    if(action==='terminal.write'){
-      if(typeof payload.input!=='string')throw appError('invalidTerminalInput')
-      session.pty.write(payload.input)
-    }
   }
   return {}
 }

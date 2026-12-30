@@ -1,6 +1,7 @@
 import { appError } from "@mirai/contracts"
 import { command, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
+import {deletionProgress,recordDeletionFailure} from './deletionStatus'
 import { archiveState } from './archive'
 import { adoptLegacyFolder, initDeletion, removeActivityDisk } from './removeActivityDisk'
 
@@ -12,6 +13,7 @@ export function deleteWorkspace(store:Store,req:Command) {
     CREATE TABLE IF NOT EXISTS retired_operations(id TEXT PRIMARY KEY)`)
   if(store.sql.prepare('SELECT 1 FROM deleted_workspaces WHERE workspace=? AND generation=?').get(id,generation))return {deleted:true}
   if(archiveState(store,id)?.generation!==generation)throw appError('archiveStateChanged')
+  if(req.action==='workspace.delete'&&deletionProgress(store,id,generation).deleting)throw appError('deletionInProgress')
   adoptLegacyFolder(store,id)
   removeActivityDisk(store,id,generation)
   store.transaction(()=>{
@@ -37,5 +39,6 @@ export function deleteWorkspace(store:Store,req:Command) {
     sql.prepare('INSERT INTO deleted_workspaces VALUES(?,?)').run(id,generation)
     store.append(command('workspace.deleted',{environmentId:store.environmentId,workspaceId:id}),'workspace.deleted',{})
   })
+  recordDeletionFailure(store,id)
   return {deleted:true}
 }

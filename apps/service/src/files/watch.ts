@@ -132,7 +132,9 @@ export async function watchFiles(store: Store, {target, payload}: Command, now =
   for (const [dir, seq] of current.changed) if (seq<=cursor || !wanted.has(dir)) current.changed.delete(dir)
   const result:FileWatch = {changed,cursor:current.sequence,generation:current.generation,watching:current.folders.size,...reset?{reset}:{}}
   if (files!==undefined) {
+    // Without a native handle, compare versions on each poll until watch registration recovers.
     const notified = new Set([...changed,...added])
+    for (const dir of wanted) if (!current.folders.has(dir)) notified.add(dir)
     const [directories,fileVersions] = await Promise.all([
       Promise.all(dirs.filter(dir=>reconcile || notified.has(dir)).map(dir=>diskVersion(area,dir,true))),
       Promise.all(files.filter(path=>reconcile || notified.has(parent(path))).map(path=>diskVersion(area,path,false))),

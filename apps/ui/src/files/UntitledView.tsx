@@ -1,23 +1,26 @@
 import { Button } from '../ui'
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { tabKey, type UntitledTab } from '@mirai/contracts'
 import { t } from '../settings/text'
 import { eventKey, shortcut } from '../settings/keyboard'
 import { flushTabs } from '../tabs/useTabStrips'
-import { errorText } from '../ui/useAction'
+import {classify} from '../tabs/tabRecovery'
+import {FileIssue} from './FileIssue'
+import {DocumentEditor} from './DocumentEditor'
 import { FileDraftEditor } from './editorDrafts'
 import type { Cursor, EditorHandle } from './editorTypes'
 import type { OpenFile } from './FileView'
 import { languageLabel } from './languages'
 import { rememberView, viewsOf } from './views'
-import { SaveUntitledDialog } from './SaveUntitledDialog'
+import { SaveUntitledDialog,pendingSaveAs,subscribeSaveAs } from './SaveUntitledDialog'
 
-const CodeEditor=lazy(()=>import('./CodeEditor'))
 
 export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;editorRef:Ref<EditorHandle>;
   saveRef?:Ref<()=>void>;onSaved:(file:OpenFile)=>void}) {
   const [editor]=useState(()=>new FileDraftEditor(file))
-  const {draft,error}=useSyncExternalStore(editor.subscribe,editor.snapshot)
+  const {draft,error,operation}=useSyncExternalStore(editor.subscribe,editor.snapshot)
+  const [checking,setChecking]=useState(false)
+  const checkingRef=useRef(false)
   const [naming,setNaming]=useState(false)
   const [cursor,setCursor]=useState<Cursor>()
   const code=useRef<EditorHandle|null>(null)
@@ -27,7 +30,21 @@ export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;
     void flushTabs().then(()=>{if(active)void editor.refresh()})
     return ()=>{active=false;editor.cancelReads()}
   },[editor])
-  useImperativeHandle(saveRef,()=>()=>{if(draft)setNaming(true)},[draft])
+  const pending=useSyncExternalStore(subscribeSaveAs,()=>pendingSaveAs(file))
+  const canSave=!!pending||!!draft&&!error&&!checking
+  useImperativeHandle(saveRef,()=>()=>{if(canSave)setNaming(true)},[canSave])
+  async function recover(){
+    if(checkingRef.current)return
+    checkingRef.current=true
+    setChecking(true)
+    try{
+      await flushTabs()
+      await editor.retry()
+      requestAnimationFrame(()=>{
+        if(!editor.snapshot().error&&document.activeElement===document.body)code.current?.focus()
+      })
+    }finally{checkingRef.current=false;setChecking(false)}
+  }
   function saved(next:OpenFile){
     const key=tabKey(next)
     if(viewsOf(next.path).includes('code')){
@@ -40,32 +57,32 @@ export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;
   // The capture handles save before Monaco processes the editor's own shortcuts.
   // biome-ignore lint/a11y/noStaticElementInteractions: the editor and tab strip share the save command.
   return <section className="file-view" onKeyDownCapture={event=>{
-    if(draft && event.target instanceof Element && !event.target.closest('dialog') &&
+    if((draft||pending) && event.target instanceof Element && !event.target.closest('dialog') &&
       eventKey(event.nativeEvent)===shortcut('file.save','Mod+S')){
-      event.preventDefault();event.stopPropagation();setNaming(true)
+      event.preventDefault();event.stopPropagation();if(canSave)setNaming(true)
     }
   }}>
     <div className="file-bar" data-density="compact">
       <nav className="file-crumbs" aria-label={t('filePath')}><span>{name}</span></nav>
-      <Button size="xs" disabled={!draft||naming} onClick={()=>setNaming(true)}>{t('save')}</Button>
+      <Button size="xs" disabled={!canSave||naming} onClick={()=>setNaming(true)}>{t(pending?.diverged?'saveAsReview':pending?'saveAsCheck':'save')}</Button>
     </div>
     <div className="file-body">
-      {draft&&<Suspense><CodeEditor tab={tabKey(file)} path={name} value={draft.content} onChange={text=>void editor.edit(text)} onCursor={setCursor} handle={value=>{
+      {(draft||pending)&&<DocumentEditor untitled readOnly={!!pending} tab={tabKey(file)} path={name} value={pending?.content??draft?.content??''} onChange={text=>{if(!pendingSaveAs(file))void editor.edit(text)}} onCursor={setCursor} handle={value=>{
         code.current=value
         if(typeof editorRef==='function')editorRef(value)
         else if(editorRef)editorRef.current=value
-      }}/></Suspense>}
-      {!!error&&<p className="file-error" role="alert">{errorText(error)}
-        {!draft&&<Button onClick={()=>void editor.refresh()}>{t('tryAgain')}</Button>}
-      </p>}
+      }}/>}
+      {pending&&<p role="status">{t(pending.diverged?'saveAsReviewHeld':'saveAsHeld')}</p>}
+      {!!error&&!pending&&<FileIssue operation={operation??'draft.read'} cause={classify(error)} hasText={!!draft} untitled
+        state={operation==='draft.put'?'unknown':'failed'} busy={checking} recover={()=>void recover()}/>}
     </div>
-    <footer className="file-status">
+    <footer className="file-status" data-recovery-protect>
       <span role="status">{draft?.dirty?t('unsaved'):''}</span>
       {cursor&&<>
         <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${t('selectionCount',cursor.selected)})` : ''}</span>
         <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
       </>}
     </footer>
-    {naming&&<SaveUntitledDialog file={file} onClose={()=>setNaming(false)} onSaved={saved}/>}
+    {naming&&<SaveUntitledDialog file={file} expected={draft} onClose={()=>setNaming(false)} onSaved={saved}/>}
   </section>
 }

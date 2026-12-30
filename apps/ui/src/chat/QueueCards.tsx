@@ -1,96 +1,138 @@
-import { Textarea, Button, IconButton } from '../ui'
-import { t } from '../settings/text'
-import { useCallback, useId, useState, type KeyboardEvent } from 'react'
-import { command, type SkillMention } from '@mirai/contracts'
-import { Icon } from '../Icon'
-import type { QueueItem, Session } from '../navigation'
-import { errorText } from '../ui/useAction'
-import { decodeSkillMentions, encodeSkills, moveSkillMentions } from './skillDraft'
+import {Textarea,Button,IconButton} from '../ui'
+import {t} from '../settings/text'
+import {useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type KeyboardEvent} from 'react'
+import {Icon} from '../Icon'
+import type {QueueItem,Session} from '../navigation'
+import {decodeSkillMentions} from './skillDraft'
+import {composerFieldId,composerKey} from './composerTarget'
+import {queueController,editConflict} from './queueRecovery'
+import {QueueIssue} from './QueueIssue'
+import {modeController} from './modeRecovery'
+import {timelineCause} from './timelineRecovery'
 
-interface Editing { id: string; text: string; mentions: readonly SkillMention[]; error: string; busy: boolean }
-
-/**
- * Messages waiting for the next turn, above the composer: a "<N> na fila" header that folds the list, one line per
- * message, three lines visible and the rest scrolled. Editing opens the whole text in place, in the room of the three lines.
- */
-function ImageCount({count}:{count:number}) {
-  const label=count===1 ? t('oneImage') : t('imageCount',count)
+function ImageCount({count}:{count:number}){
+  const label=count===1?t('oneImage'):t('imageCount',count)
   return <span className="queue-images" title={label}><Icon name="image"/><span aria-hidden="true">{count}</span><span className="sr-only">{label}</span></span>
 }
 
-export function QueueCards({ session, connected, canExecute }: { session: Session; connected: boolean; canExecute:boolean }) {
-  const [error, setError] = useState('')
-  const [open, setOpen] = useState(true)
-  const [editing, setEditing] = useState<Editing>()
-  const listId = useId()
-  // The editor opens on a click on Editar or the text: the caret goes to its end and the list scrolls to show the whole editor.
-  const focus = useCallback((el: HTMLTextAreaElement | null) => {
-    el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); el?.closest('li')?.scrollIntoView({ block: 'nearest' })
-  }, [])
-  const { items, paused } = session.queue
-  // A message that left the queue while it was being edited keeps its editor and the edited text.
-  const gone = editing && !items.some(i => i.id === editing.id)
-  if (!items.length && !gone) return null
-  async function run(action: string, payload = {}) {
-    setError('')
-    try { await window.mirai!.command(command(action, session.target, payload)) }
-    catch (err) { setError(errorText(err)) }
-  }
-  async function save() {
-    if (!editing || editing.busy) return
-    const { id, text, mentions } = editing
-    setEditing({ ...editing, busy: true, error: '' })
-    try {
-      await window.mirai!.command(command('chat.queue.edit', session.target, { id, text:encodeSkills(text,mentions) }))
-      setEditing(current => current?.id === id ? undefined : current)
-    } catch (err) {
-      setEditing(current => current?.id === id ? { ...current, busy: false, error: errorText(err) } : current)
+type Props={session:Session;connected:boolean;canExecute:boolean}
+
+export function QueueCards(props:Props){
+  return <Queue key={composerKey(props.session.target)} {...props}/>
+}
+
+function Queue({session,connected,canExecute}:Props){
+  const [controller]=useState(()=>queueController(session.target,request=>window.mirai!.command(request)))
+  const state=useSyncExternalStore(controller.subscribe,controller.snapshot)
+  const [mode]=useState(()=>modeController(session.target,request=>window.mirai!.command(request)))
+  const access=useSyncExternalStore(mode.subscribe,mode.snapshot)
+  const canDeliver=canExecute&&connected&&!access.busy&&!access.request&&!access.reconnect
+  const [open,setOpen]=useState(true)
+  const listId=useId()
+  const editor=useRef<HTMLTextAreaElement>(null)
+  const recovery=useRef<HTMLButtonElement>(null)
+  const owner=useRef<HTMLElement>(null)
+  const focus=useRef<'edit'|'review'|'action'|'cancel'|undefined>(undefined)
+  const {items,paused,cause}=session.queue
+  const {editing,busy,pending}=state
+  const item=editing&&items.find(i=>i.id===editing.id)
+  const conflict=editing&&!busy&&!pending?editConflict(editing,item):undefined
+  const issue=state.issue?.outcome==='unknown'?state.issue:conflict??state.issue
+  const gone=!!(editing&&(!item||item.sender)||state.gone)
+  const locked=!!(busy||pending)
+  const blocked=!!(locked||editing||issue)
+  useLayoutEffect(()=>{
+    if(!focus.current||busy)return
+    const next=focus.current
+    focus.current=undefined
+    if(document.activeElement!==document.body&&document.activeElement!==recovery.current&&!owner.current?.contains(document.activeElement))return
+    if(editing&&editor.current&&(next==='edit'||next==='review'&&issue?.outcome!=='unknown')){
+      const el=editor.current
+      el.focus()
+      if(next==='edit')el.setSelectionRange(el.value.length,el.value.length)
+      if(gone)el.select()
+      el.closest('li')?.scrollIntoView({block:'nearest'})
+      return
     }
+    const alert=recovery.current
+    const destination=alert??owner.current?.querySelector<HTMLButtonElement>('.queue-toggle')??document.getElementById(composerFieldId(session.key))
+    destination?.focus({preventScroll:true})
+    alert?.scrollIntoView({block:'nearest'})
+  })
+  if(!items.length&&!editing&&!busy&&!issue)return null
+  function cancel(){
+    if(locked)return
+    focus.current='cancel'
+    controller.cancel()
   }
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Escape') { event.preventDefault(); setEditing(undefined) }
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-    event.preventDefault()
-    void save()
+  function save(){
+    if(!connected||locked||issue)return
+    focus.current='action'
+    void controller.save(item)
   }
-  const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
-    <Textarea aria-label={t('editQueuedMessage')} ref={focus} value={editing.text}
-      onChange={e => setEditing({ ...editing, text: e.target.value, mentions:moveSkillMentions(editing.text,e.target.value,editing.mentions),error: '' })} onKeyDown={keyDown}/>
-    {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || t('thisMessageWasAlreadySent')}</p>}
+  function keyDown(event:KeyboardEvent<HTMLTextAreaElement>){
+    if(event.nativeEvent.isComposing||event.keyCode===229)return
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancel()}
+    if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!event.repeat)save()}
+  }
+  function review(){
+    if(gone&&!pending&&editing){editor.current?.focus();editor.current?.select();return}
+    focus.current='review'
+    void controller.review(item)
+  }
+  const notice=issue&&<QueueIssue actionRef={recovery} issue={issue} recover={review} busy={busy} gone={gone}/>
+  const form=editing&&<li key={editing.id} data-queue-id={editing.id} className="queue-row editing">
+    <Textarea aria-label={t('editQueuedMessage')} ref={editor} value={editing.text} readOnly={locked}
+      aria-invalid={issue?.cause==='theMessageCannotBeEmpty'} onChange={e=>controller.input(e.target.value)} onKeyDown={keyDown}/>
+    {issue?.outcome==='changed'&&item&&!gone&&<p className="queue-current">{t('queueCurrentText',decodeSkillMentions(item.text).text)}</p>}
+    {notice}
     <span className="queue-edit-actions" data-density="header">
-      <Button variant="ghost" onClick={() => setEditing(undefined)}>{t('cancel')}</Button>
-      <Button variant="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</Button>
+      <Button variant="ghost" disabled={locked} onClick={cancel}>{t('cancel')}</Button>
+      <Button variant="primary" disabled={!connected||locked||!!issue} onClick={save}>{t('save')}</Button>
     </span>
   </li>
-  const startEdit = (item: QueueItem) => setEditing({ id: item.id, ...decodeSkillMentions(item.text), error: '', busy: false })
-  const row = (item: QueueItem) => {
+  function start(item:QueueItem){
+    focus.current='edit'
+    controller.start(item)
+  }
+  function row(item:QueueItem){
     const text=decodeSkillMentions(item.text).text
-    return editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
-    {item.sender
-      ? <span className="queue-text" title={text}><strong>{t('sessionMessageFrom', item.sender.title)}</strong>{' '}
-        {text.replace(/\s+/g, ' ').trim()}</span>
-      : <button type="button" className="queue-text" title={text} onClick={() => startEdit(item)}>
-        {text.replace(/\s+/g, ' ').trim() || t('image')}</button>}
-    {!!item.attachments.length && <ImageCount count={item.attachments.length}/>}
-    <span className="queue-actions">
-      {!item.sender && <>
-        <IconButton icon="edit" label={t('edit')} title={t('edit')} onClick={() => startEdit(item)}/>
-        <IconButton icon="send" label={t('sendNow')} title={t('sendNow')} disabled={!canExecute} onClick={() => void run('chat.queue.sendNow', { id: item.id })}/>
-      </>}
-      <IconButton icon="x" label={t('remove')} title={t('remove')} disabled={!connected} onClick={() => void run('chat.queue.remove', { id: item.id })}/>
-    </span>
+    if(editing?.id===item.id)return form
+    return <li key={item.id} data-queue-id={item.id} className="queue-row">
+      {item.sender
+        ?<span className="queue-text" title={text}><strong>{t('sessionMessageFrom',item.sender.title)}</strong>{' '}{text.replace(/\s+/g,' ').trim()}</span>
+        :<button type="button" className="queue-text" title={text} disabled={blocked} onClick={()=>start(item)}>
+          {text.replace(/\s+/g,' ').trim()||t('image')}</button>}
+      {!!item.attachments.length&&<ImageCount count={item.attachments.length}/>}
+      <span className="queue-actions">
+        {!item.sender&&<>
+          <IconButton icon="edit" label={t('edit')} title={t('edit')} disabled={blocked} onClick={()=>start(item)}/>
+          <IconButton icon="send" label={t('sendNow')} title={t('sendNow')} disabled={blocked||!canDeliver}
+            onClick={()=>{focus.current='action';void controller.act('chat.queue.sendNow',item)}}/>
+        </>}
+        <IconButton icon="x" label={t('remove')} title={t('remove')} disabled={blocked||!connected}
+          onClick={()=>{focus.current='action';void controller.act('chat.queue.remove',item)}}/>
+      </span>
     </li>
   }
-  return <section className="queue" data-density="compact" aria-label={t('queue')}>
+  return <section ref={owner} className="queue" data-density="compact" aria-label={t('queue')}>
     <header className="queue-head">
-      <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+      <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={()=>setOpen(!open)}>
         {items.length} {t('inQueue')}<Icon name="chevron"/></button>
-      {paused && <span className="queue-paused">{t('queuePaused')} <Button variant="ghost" disabled={!canExecute} onClick={() => void run('chat.queue.resume')}>{t('resume')}</Button></span>}
+      {paused&&<span className="queue-paused">{t('queuePaused')} <Button variant="ghost" disabled={blocked||!canDeliver}
+        onClick={()=>{focus.current='action';void controller.resume(items)}}>{t('resume')}</Button></span>}
     </header>
-    {open && <ul className="queue-list" id={listId}>
+    {open&&<ul className="queue-list" id={listId}>
       {items.map(row)}
-      {gone && editor(editing)}
+      {editing&&!item&&form}
     </ul>}
-    {error && <p className="composer-error" role="alert">{error}</p>}
+    {!editing&&notice}
+    {!editing&&!issue&&!busy&&paused&&cause&&<QueueIssue issue={{intent:'queue',operation:'chat.queue.resume',
+      cause:timelineCause({code:cause}),outcome:'unchanged',attempts:[{operation:'chat.queue.resume',result:'failed'}]}} recover={()=>{
+      setOpen(true)
+      const destination=owner.current?.querySelector<HTMLButtonElement>('button.queue-text:enabled, .queue-paused button:enabled')
+      destination?.focus()
+    }}/>}
+    {busy&&!issue&&<span role="status" className="sr-only">{t('loading')}</span>}
   </section>
 }

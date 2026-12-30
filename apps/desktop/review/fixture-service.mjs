@@ -1,10 +1,12 @@
 import {usageFixtures} from './usage-fixtures.mjs'
 import {controlledAgents,Copilot,OpenCode} from '../../service/test/fixtures/agents.ts'
+import {legacyConversation} from '../../service/test/fixtures/legacy-conversation.ts'
 import {appendFileSync,existsSync,readFileSync} from 'node:fs'
+import {lstat,mkdir,realpath,rename} from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { join,resolve } from 'node:path'
+import { basename,dirname,join,resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { appError, command } from '@mirai/contracts'
+import { appError, command, tabKey } from '@mirai/contracts'
 import {AntigravityAcpx} from '../../service/src/providers/antigravity.ts'
 import {Codex} from '../../service/src/providers/codex.ts'
 import { Claude } from '../../service/src/providers/claude.ts'
@@ -13,7 +15,7 @@ import { inspectAgent } from '../../service/src/providers/inventory.ts'
 import {ProviderRejected} from '../../service/src/providers/provider.ts'
 import { Store } from '../../service/src/storage/database.ts'
 import { serve } from '../../service/src/server.ts'
-import { dispatch } from '../../service/src/commands.ts'
+import { chatsFor,dispatch } from '../../service/src/commands.ts'
 import { platform } from '../../service/src/environment/native.ts'
 
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
@@ -22,7 +24,7 @@ const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const catalogClock=join(dir,'catalog-clock')
 if(existsSync(catalogClock))Date.now=()=>Number(readFileSync(catalogClock,'utf8'))
 process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
-const picker=mode==='picker'
+const picker=['picker','picker-history','picker-timeline','picker-rich','picker-tools','picker-subagents','picker-composer','trash-fixture'].includes(mode)
 const nativeCommands=mode==='native-commands'
 const scripted=nativeCommands||picker||mode==='scripted'||mode==='naming'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
@@ -35,6 +37,26 @@ if(mode==='reveal-files')platform.reveal=async path=>{
 }
 if(mode==='reveal-error')platform.reveal=async()=>{
   throw appError('couldNotOpenTheFileManager','ensaio')
+}
+if(mode==='trash-fixture'){
+  const profile=await realpath(dir)
+  const bin=join(profile,'simulated-trash')
+  await mkdir(bin,{recursive:true})
+  if(await realpath(bin)!==bin)throw Error('Invalid fixture bin')
+  platform.trash=async paths=>{
+    const phase=readFileSync(join(profile,'trash-mode'),'utf8')
+    if(phase==='refuse')throw appError('systemTrashIsUnavailableGio')
+    const [path]=paths
+    if(paths.length!==1||dirname(dirname(path))!==join(profile,'activities')||
+      await realpath(path)!==path||!(await lstat(path)).isFile())throw Error('Unexpected fixture path')
+    if(phase==='partial'&&basename(path)==='beta.txt')throw appError('couldNotMoveToTrash','SECRET /private-folder/')
+    const expected=phase==='partial'?'alpha.txt':phase==='finish'?'beta.txt':undefined
+    if(basename(path)!==expected)throw Error('Unexpected trash request')
+    const to=join(bin,expected)
+    if(existsSync(to)||await realpath(bin)!==bin)throw Error('Invalid fixture destination')
+    await rename(path,to)
+    return {count:1}
+  }
 }
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
@@ -192,7 +214,17 @@ Claude.prototype.commands = async () => []
 Claude.prototype.history = async () => []
 const original=Claude.prototype.send
 const trace=row=>appendFileSync(join(dir,'agent-transport.jsonl'),JSON.stringify(row)+'\n')
+if(mode==='picker-composer')Claude.prototype.interrupt=async function(){
+  const current=this.composerTurn
+  if(!current)throw appError('invalidTurn')
+  this.composerTurn=undefined
+  this.packWaiting=false
+  trace({action:'interrupt',turnId:current.turnId})
+  this.emit({...current,kind:'completed',durationMs:Date.now()-current.at,at:Date.now(),status:'interrupted'})
+}
 if(nativeCommands)Claude.prototype.mcpServers=async()=>[{name:'fixture-docs',state:'connected',tools:[],resources:[],templates:[],editable:false}]
+let notesEnabled=true
+const resourceUri='notes://fixture/overview'
 if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
   trace({action,agent:'codex',thread:this.commandThread,refresh:payload.refresh})
   const hold=join(dir,'hold-codex-composer-'+action)
@@ -202,6 +234,44 @@ if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
     return {skills:existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[]}
   }
   if(action==='status.read')return {threadId:this.commandThread,version:'0.178.0',account:'chatgpt'}
+  if(action==='mcp.reload')return {reloaded:true}
+  if(existsSync(join(dir,'mcp-tools'))&&action.startsWith('mcp.')){
+    const schema={type:'object',required:['id'],properties:{id:{type:'integer'}}}
+    if(action==='mcp.list')return {servers:[
+      {name:'fixture-reports',state:'connected',editable:false,resources:[],templates:[],tools:[
+        {name:'lookup',readOnly:true,schema},{name:'publish',readOnly:false},
+      ]},
+      {name:'fixture-archive',state:'connected',editable:false,resources:[],templates:[],tools:[]},
+    ]}
+    if(action==='mcp.tool'&&payload.name==='fixture-reports'&&payload.tool==='lookup'&&Number.isSafeInteger(payload.arguments?.id))
+      return {contents:[{text:'Milestone '+payload.arguments.id}]}
+    throw appError('invalidOperation')
+  }
+  if(existsSync(join(dir,'mcp-access'))&&action.startsWith('mcp.')){
+    const version=notesEnabled?'fixture-enabled':'fixture-disabled'
+    if(action==='mcp.list')return {servers:[
+      {name:'fixture-notes',state:notesEnabled?'connected':'disabled',enabled:notesEnabled,version,
+        editable:true,resources:notesEnabled?[{name:'Overview',uri:resourceUri}]:[],templates:[],tools:[]},
+      {name:'fixture-login',state:'authenticationRequired',editable:false,resources:[],templates:[],tools:[]},
+    ]}
+    if(action==='mcp.login'&&payload.name==='fixture-login'){
+      const marker=join(dir,'mcp-login-result')
+      if(existsSync(marker)){
+        const login=readFileSync(marker,'utf8')
+        setTimeout(()=>this.emit({kind:'codexComposerChanged',threadId:this.commandThread,panel:'mcp',
+          login,serverName:payload.name}),600).unref()
+      }
+      return {url:'https://example.invalid/login?state=SECRET'}
+    }
+    if(action==='mcp.resource'&&payload.name==='fixture-notes'&&notesEnabled&&payload.uri===resourceUri)
+      return {contents:[{uri:resourceUri,text:'Milestone 407'}]}
+    if(action==='mcp.toggle'&&payload.name==='fixture-notes'&&payload.expectedEnabled===notesEnabled&&
+        payload.expectedVersion===version&&typeof payload.enabled==='boolean'){
+      notesEnabled=payload.enabled
+      return {enabled:notesEnabled,reloaded:true}
+    }
+    throw appError('invalidOperation')
+  }
   if(action==='mcp.login')return {url:'https://example.invalid/login'}
   if(action==='mcp.list')return {servers:[
     {name:'fixture-docs',state:'failed'},{name:'fixture-search',state:'authenticationRequired'},{name:'fixture-clock',state:'notStarted'},
@@ -280,6 +350,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
   }
   Agent.prototype.models=async function(){
+    const english=process.env.MIRAI_FIXTURE_LOCALE?.startsWith('en')
     await waitForCatalog('models')
     if(picker&&existsSync(join(dir,'falhar-catalogo-'+agent)))throw Error('Catálogo de '+agent+' offline')
     if(picker&&agent==='claude'){
@@ -289,14 +360,14 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       if(this.catalogProfile!=='original')return [{value:'novo-perfil',displayName:'Modelo Novo Perfil',description:''}]
     }
     if(picker&&agent==='claude')return [
-      {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
-      {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
+      {value:'opus',displayName:'Opus 4.6',description:english?'Complex tasks and in-depth analysis':'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
+      {value:'sonnet',displayName:'Sonnet 4.6',description:english?'Balanced speed and quality':'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Claude',description:''},
       ...existsSync(join(dir,'catalog-default-alias-claude'))?[{value:'default',displayName:'Claude padrão',description:'',efforts:['medium','high'],defaultEffort:'medium'}]:[],
     ].filter(model=>model.value!=='opus'||!existsSync(join(dir,'catalog-removed-opus')))
     if(picker&&agent==='codex')return [
-      {value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},
-      {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
+      {value:'gpt',displayName:'GPT-5.4',description:english?'Coding and multi-file changes':'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},
+      {value:'mini',displayName:'GPT-5.4 mini',description:english?'Smaller model':'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Codex',description:''},
     ]
     const generic={value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent,efforts:[]}
@@ -358,6 +429,29 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   Agent.prototype.send=async function(threadId,content){
     const turnId=randomUUID(),at=Date.now()
     trace({action:this.summary?'summary':'send',agent,thread:threadId,turnId,text:content.text,model:this.pickerModel,effort:this.pickerEffort})
+    if(mode==='picker-composer'&&agent==='claude'&&!this.summary){
+      this.packWaiting=true
+      this.composerTurn={threadId,turnId,at}
+      this.emit({...this.composerTurn,kind:'started'})
+      return turnId
+    }
+    const questionFile=join(dir,'question-fixture')
+    if(mode==='picker'&&agent==='claude'&&!this.summary&&(existsSync(join(dir,'approval-fixture'))||existsSync(questionFile))){
+      const ask=existsSync(questionFile)
+        ? {kind:'question',tool:'AskUserQuestion',input:{},questions:JSON.parse(readFileSync(questionFile,'utf8'))}
+        : {kind:'approval',tool:'Write',input:{path:'notes.md'},grantable:true}
+      const controller=new AbortController()
+      const timer=setInterval(()=>{
+        if(existsSync(join(dir,'expire-'+ask.kind)))controller.abort()
+      },25).unref()
+      this.emit({kind:'started',threadId,turnId,at})
+      void this.permissions.ask(turnId,{...ask,signal:controller.signal}).then(answer=>{
+        clearInterval(timer)
+        trace({action:ask.kind,turnId,decision:answer.decision,selections:answer.selections})
+        this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:Date.now()-at,status:'completed'})
+      })
+      return turnId
+    }
     if(picker&&content.text.startsWith('Mirai handoff ')){
       if(existsSync(join(dir,'picker-context')))throw new ProviderRejected('Contexto rejeitado pelo destino','context')
       if(existsSync(join(dir,'picker-pause-delivery'))){
@@ -365,7 +459,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       }
     }
     if(!this.summary&&agent==='claude'&&scriptedNaming(this,threadId,turnId,content.text))return turnId
-    if(!this.summary&&agent==='claude'&&!content.text.startsWith('Mirai handoff ')&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))
+    if(!this.summary&&agent==='claude'&&!content.text.startsWith('Mirai handoff ')&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!content.text.startsWith('Goal: ')&&content.text!=='WAIT FOR TURN'&&!['retornar','nova referência autorizada'].includes(content.text))
       return original.call(this,threadId,content)
     if(picker&&this.summary&&existsSync(join(dir,'picker-quota'))){
       this.emit({kind:'completed',threadId,turnId,at,durationMs:1,status:'failed',rejection:'quota',text:'Quota relatada pela origem'})
@@ -377,7 +471,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     }
     this.emit({kind:'started',threadId,turnId,at})
     const end=()=>this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:1,status:'completed'})
-    if(content.text==='AGUARDAR TURNO'){
+    if(content.text==='AGUARDAR TURNO'||content.text==='WAIT FOR TURN'){
       const release=setInterval(()=>{if(existsSync(join(dir,'terminar-turno'))){clearInterval(release);end()}},25)
       return turnId
     }
@@ -397,11 +491,13 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(this.summary && existsSync(join(dir,'segurar-resumo'))){
       while(!existsSync(join(dir,'liberar-resumo')))await delay(20)
     }
+    if(this.summary&&existsSync(join(dir,'interrupt-memory')))throw appError('memoryInterrupted')
     // Use only the records the service actually includes in the summary request.
     const context=this.summary?JSON.parse(content.text):null
     const text=context?.blocks?JSON.stringify({message:'Comparação das versões',proposals:context.blocks.map((block,index)=>({
       index,mine:block.mine,incoming:block.incoming,reason:'Preservar ambos os trechos',result:block.mine+block.incoming
-    }))}):this.summary?context.map(record=>record.text).join('\n'):
+    }))}):this.summary?context.map(record=>record.text??record.texto).join('\n'):
+      content.text.startsWith('Goal: ')?'Results: 17 differences found.\nNext step: review the three duplicate lines.':
       content.text.startsWith('Objetivo: ')?'Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.':
       content.text==='AUTOR literal'?'Atividade arquivada':content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
     this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})
@@ -424,7 +520,77 @@ const restored=process.env.MIRAI_FIXTURE_RESTART==='1'?store.events(0).find(even
 const activity = restored??await dispatch(store, command('workspace.create', env, {
   title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'full-access',
 }))
-if(env.environmentId!=='secondary' && !process.env.MIRAI_FIXTURE_HOME)await dispatch(store, command('navigation.select', activity.target))
+if(!restored && env.environmentId!=='secondary' && !process.env.MIRAI_FIXTURE_HOME)await dispatch(store, command('navigation.select', activity.target))
+if(!restored&&mode==='picker-history'){
+  const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  legacyConversation(store,session,'/clear','Milestone 407')
+}
+if(!restored&&mode==='picker-subagents'){
+  const target=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  const request=command('provider.event',{...target,turnId:randomUUID()})
+  const at=Date.now()
+  store.append(request,'turn.started',{at:at-9000})
+  for(const [index,state] of ['failed','stopped','unfinished','completed'].entries()){
+    const toolUseId=randomUUID(),taskId=randomUUID(),description=['API','Tests','UI','Docs'][index]
+    const task={taskId,toolUseId,description,background:true,startedAt:at-8000}
+    store.append(request,'chat.task',{...task,state:'running',at:at-8000})
+    store.append(request,'chat.item',{kind:'tool',itemId:toolUseId,name:'Agent',input:{description},
+      state:state==='stopped'?'interrupted':state,at})
+    store.append(request,'chat.item',{kind:'text',itemId:randomUUID(),parentId:toolUseId,text:'Report '+(407+index),streaming:false,at})
+    store.append(request,'chat.task',{...task,state,endedAt:at-index*100,at,
+      summary:state==='completed'?'Docs 410':state==='failed'?'SECRET /private-folder/':undefined})
+  }
+  store.append(request,'chat.task',{taskId:randomUUID(),description:'Audit',state:'unfinished',background:true,
+    startedAt:at-6000,endedAt:at-900,at})
+  store.append(request,'turn.completed',{status:'completed',at,durationMs:9000})
+  const initial=await dispatch(store,command('tabs.read',activity.target))
+  const orphan={kind:'subagent',name:'Legacy',target,toolUseId:randomUUID()}
+  await dispatch(store,command('tabs.save',activity.target,{revision:initial.revision,
+    tabs:[...initial.tabs,orphan],selected:tabKey(orphan)}))
+}
+if(!restored&&mode==='picker-tools'){
+  const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  const request=command('provider.event',{...session,turnId:randomUUID()})
+  const chats=chatsFor(store),owner=chats.session(session),at=Date.now()
+  store.append(request,'turn.started',{at:at-1000})
+  const tool=(data,full)=>chats.recordItem(owner,request,{kind:'tool',itemId:randomUUID(),at,...data},full)
+  const preview='report.txt · EACCES'
+  const full=preview+'\n'+'0123456789\n'.repeat(380)+'END-407'
+  tool({name:'Read',state:'failed',input:{file_path:'report.txt'},output:preview,outputBytes:Buffer.byteLength(full),truncated:true,exitCode:1},full)
+  tool({name:'Read',state:'interrupted',input:{file_path:'notes.txt'}})
+  tool({name:'Read',state:'unfinished',input:{file_path:'tasks.txt'}})
+  tool({name:'Edit',state:'denied',input:{file_path:'config.ts'}})
+  tool({name:'Edit',state:'completed',input:{file_path:'totals.ts',old_string:'const total = 4',new_string:'const total = 7'}})
+  store.append(request,'turn.completed',{status:'completed',at,durationMs:1000})
+}
+if(!restored&&mode==='picker-rich'){
+  const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  const request=command('provider.event',{...session,turnId:randomUUID()})
+  const at=Date.now()
+  const text=['```mermaid','flowchart LR','A --> B','```','','```mermaid','flowchart LR','A --> [','```','',
+    '[Report](./report.txt)','','```sh',"printf 'Mirai-61\\n'",'```'].join('\n')
+  store.append(request,'turn.started',{at:at-1000})
+  store.append(request,'chat.item',{kind:'text',itemId:randomUUID(),text,streaming:false,at})
+  store.append(request,'turn.completed',{status:'completed',at,durationMs:1000})
+}
+if(!restored&&mode==='picker-timeline'){
+  const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  const at=Date.now()
+  const text='SECRET /private-folder/ token=fixture'
+  const outcomes=[
+    {status:'interrupted'},
+    {status:'failed',resetsAt:at+3600000,text},
+    {status:'failed',text},
+    {status:'failed',text,issue:{code:'agentDisconnected',args:['SECRET']}},
+  ]
+  for(const outcome of outcomes){
+    const request=command('provider.event',{...session,turnId:randomUUID()})
+    store.append(request,'turn.started',{at:at-1000})
+    if(outcome.issue)store.append(request,'chat.item',{kind:'tool',itemId:randomUUID(),name:'Read',state:'failed',input:{file_path:'report.txt'},at})
+    if(outcome.issue)store.append(request,'chat.item',{kind:'text',itemId:randomUUID(),text:'[Report](./report.txt)',streaming:false,at})
+    store.append(request,'turn.completed',{...outcome,at,durationMs:1000})
+  }
+}
 if(mode==='setup-history'){
   const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})
@@ -462,6 +628,11 @@ const close=await serve(env.environmentId,dir,agents,
       return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}-${id==='claude'?catalogProfile():'original'}`}:{}}
     },
     async resolveLogin(id,cwd){
+      // Allow another fixture connection to observe an active login before the CLI exits.
+      while(existsSync(join(dir,'hold-login-'+id)))await delay(25)
+      const interactive=join(dir,'interactive-login-'+id)
+      if(existsSync(interactive))return {...fixtureProgram({cwd},id,'desktop-login'),
+        prefix:[resolve('apps/desktop/review/login-cli.cjs'),agentStatus(id),join(dir,'login-trace'),readFileSync(interactive,'utf8')]}
       return fixtureProgram({cwd},id,'desktop-login',join(dir,'agent-login.log'),agentStatus(id))
     },
   })

@@ -1,7 +1,6 @@
-import {appError,formatMessage,type Message} from '@mirai/contracts'
+import {appError,type Message} from '@mirai/contracts'
 import {useState} from 'react'
 import {ConnectionError} from '../chat/ConnectionError'
-import {locale} from '../settings/locale'
 import {t} from '../settings/text'
 
 export default {title:'Composições/Reconexão',parameters:{layout:'fullscreen'}}
@@ -10,9 +9,9 @@ function Example({issue}:{issue:Message}){
   const [done,setDone]=useState(false)
   return <div className="conversation-body" style={{height:'calc(100dvh - 2 * var(--space-6))',justifyContent:'end'}}>
     <div className="conversation-alert">
-      {done?<p role="status">{t('startTheConversation')}</p>:<ConnectionError
-        session={{provider:'codex',target:{environmentId:'demo',workspaceId:'demo'},failureCode:issue.code}}
-        failure={formatMessage(issue,locale())} error="" busy={false} connected canExecute
+      {done?<p data-ready role="status">{t('startTheConversation')}</p>:<ConnectionError
+        session={{provider:'codex',target:{environmentId:'demo',workspaceId:'demo',sessionId:'first',conversationId:'chat'},failureCode:issue.code}}
+        busy={false} connected canExecute
         reconnect={()=>setDone(true)} open={()=>setDone(true)}/>}
     </div>
   </div>
@@ -23,7 +22,9 @@ function example(issue:Message){
     beforeEach(){
       const previous=window.mirai
       window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>
-        request.action==='session.create'?{target:request.target}:{operationId:'demo',status:'complete',cursor:0,output:''}}
+        request.action==='session.create'?{target:{...request.target,sessionId:'other',conversationId:'new'}}:
+        request.action==='providers.loginRead'?{inputReady:false,status:'complete',cursor:0,output:''}:
+        request.action==='providers.loginClose'?{closed:true}:{operationId:'demo'}}
       return ()=>{window.mirai=previous}
     },
     render:()=> <Example issue={issue}/>,

@@ -1,6 +1,6 @@
 import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -24,16 +24,41 @@ export function activityFolder(root: string, title: string, reserve = false, cla
   }
 }
 
+type Probe={file:string;token:string;dev:number;ino:number}
+const pending=new Map<string,Probe>()
+
+function cleanProbe(directory:string,probe:Probe,retry=false){
+  try{
+    const current=lstatSync(probe.file,{throwIfNoEntry:false})
+    if(current){
+      if(!current.isFile()||current.dev!==probe.dev||current.ino!==probe.ino||
+        retry&&(current.size!==probe.token.length||readFileSync(probe.file,'utf8')!==probe.token)){
+        throw appError('contentsDifferFromTheWrittenData')
+      }
+      unlinkSync(probe.file)
+    }
+    pending.delete(directory)
+  }catch(error){
+    // Do not create another probe until this one is gone. A later check
+    // must match both identity and contents before removing anything.
+    pending.set(directory,probe)
+    throw Object.assign(appError('removeProbeFailed',directory,String(error)),{cause:error})
+  }
+}
+
 export function verifyDirectoryWrite(directory:string) {
+  const previous=pending.get(directory)
+  if(previous)cleanProbe(directory,previous,true)
   const file=join(directory,'.mirai-write-'+randomUUID())
   const token=randomUUID()
-  let created=false
+  let probe:Probe|undefined
   let failure:Error|undefined
   let stage:'createProbeFailed'|'writeProbeFailed'|'rereadProbeFailed'='createProbeFailed'
   try {
     const fd=openSync(file,'wx',0o600)
-    created=true
     try {
+      const {dev,ino}=fstatSync(fd)
+      probe={file,token,dev,ino}
       stage='writeProbeFailed'
       writeFileSync(fd,token)
     } finally { closeSync(fd) }
@@ -42,12 +67,9 @@ export function verifyDirectoryWrite(directory:string) {
   } catch(error) {
     failure=Object.assign(appError(stage,directory,String(error)),{cause:error})
   } finally {
-    if(created) {
-      try { unlinkSync(file) }
-      catch(error) {
-        const removal=appError('removeProbeFailed',directory,String(error))
-        failure=failure ? Object.assign(Error(failure.message+'. '+removal.message),{cause:error}) : removal
-      }
+    if(probe){
+      try{cleanProbe(directory,probe)}
+      catch(error){failure=error as Error}
     }
   }
   if(failure) throw failure

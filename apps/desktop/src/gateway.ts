@@ -135,6 +135,7 @@ export class Gateway {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let connected: boolean | undefined
+    let lastFailure: Message["code"] | undefined
     const poll = async () => {
       let wait = 350
       if(this.preparing){
@@ -145,16 +146,22 @@ export class Gateway {
         const { events: raw } = await this.request(command('events.read', { environmentId }, { after: cursor }))
         if (!Array.isArray(raw)) throw appError('invalidEventPage')
         const events = raw.map(parseEvent)
+        let nextCursor = cursor
         for (const event of events) {
-          if (event.target.environmentId !== environmentId || event.sequence <= cursor) throw appError('invalidEventSequenceOrEnvironment')
-          cursor = event.sequence
+          if (event.target.environmentId !== environmentId || event.sequence <= nextCursor) throw appError('invalidEventSequenceOrEnvironment')
+          nextCursor = event.sequence
         }
         if (active && (events.length || !connected)) send({ environmentId, connected: true, events })
+        cursor = nextCursor
         connected = true
         if (events.length === 256) wait = 0
       } catch (error) {
-        if (active && !this.preparing && connected !== false) send({ environmentId, connected: false, events: [], ...errorFields(error) })
-        connected = false
+        const fields = errorFields(error)
+        if (active && !this.preparing && (connected !== false || lastFailure !== fields.issue?.code)) {
+          send({ environmentId, connected: false, events: [], ...fields })
+          connected = false
+          lastFailure = fields.issue?.code
+        }
         wait = 1200
       }
       if (active) timer = setTimeout(poll, wait)

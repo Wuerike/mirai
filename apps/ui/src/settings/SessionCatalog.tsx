@@ -1,3 +1,4 @@
+import {agentField} from './sessionRetry'
 import {providerNames,type ProviderName} from '@mirai/contracts'
 import {useContext,useEffect,useState,type ReactNode} from 'react'
 import {Icon} from '../Icon'
@@ -55,8 +56,8 @@ export function SessionCatalog({provider,agents,choose,allowReset=false,onValidi
   const [pending,setPending]=useState<{id:ProviderName;previous:ProviderName;frozen?:boolean}>()
   // A preview behind the guide is display-only, even if detection succeeds in the guide.
   const preview=pending?.previous===provider&&(!pending.frozen||frozen)?pending.id:undefined
-  const {autosaves}=useProfile()
-  const busy=autosaves.sessions?.phase==='saving'
+  const {autosaves,pending:failures}=useProfile()
+  const busy=autosaves.sessions?.phase==='saving'||!!failures[agentField]&&allowReset
   const options=agentOptions(agents.inventory)
   const selected=preview??provider
   const client=agents.inventory?.clients.find(item=>item.id===selected)
@@ -91,7 +92,7 @@ export function SessionCatalog({provider,agents,choose,allowReset=false,onValidi
     {showModels?<DefaultModelFields key={provider} provider={provider} agents={agents} version={client?.version}
       allowReset={allowReset} onValidity={onValidity} onModelLabel={onModelLabel}/>:
       <div className="session-agent-detail">
-        <AgentSetupList key={selected} target={agents.target} state={agents} focused={selected}/>
+        <AgentSetupList key={selected} target={agents.target} state={allowReset&&agents.issue?{...agents,error:''}:agents} focused={selected}/>
       </div>}
   </AgentPicker>
 }

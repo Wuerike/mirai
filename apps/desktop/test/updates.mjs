@@ -1667,7 +1667,7 @@ test('RECOVER-04 falha de lançamento ou 60 s sem resposta oferecem externamente
     assert.equal(prompts.length,1)
     assert.equal(prompts[0][0],'/usr/bin/zenity')
     assert.match(prompts[0][1].join(' '),/Mirai-0\.10\.0-linux-x64\.deb/)
-    assert.ok(prompts[0][1].includes('--ok-label=Abrir instalador oficial'))
+    assert.ok(prompts[0][1].includes('--ok-label=Abrir página da versão'))
     assert.equal(attempts.pending().result,reason)
   }
 })
@@ -1679,7 +1679,7 @@ test('RECOVER-05 a recuperação abre no navegador a página oficial da versão'
       async (file,args) => { calls.push({ file,args }); return 0 })
     assert.equal(calls.length,2)
     assert.ok(calls[0].args.join(' ').includes(target.file))
-    assert.ok(calls[0].args.join(' ').includes('Open official installer'))
+    assert.ok(calls[0].args.join(' ').includes('Open release page'))
     assert.equal(calls[1].args.at(-1),'https://github.com/Wuerike/mirai/releases/tag/v0.10.0')
     assert.doesNotMatch(JSON.stringify(calls),/example.invalid/)
   }
@@ -2222,7 +2222,7 @@ test('a ponte de atualização verifica a janela e o frame em todas as operaçõ
   const trusted = {...event}
   for (const changed of [{sender:{}},{senderFrame:null},{senderFrame:{...event.senderFrame}}]) {
     Object.assign(event,trusted,changed)
-    for (const [name,...args] of [['snapshot'],['act','check'],['subscribe',crypto.randomUUID()],['unsubscribe',crypto.randomUUID()]]) {
+    for (const [name,...args] of [['snapshot'],['status',crypto.randomUUID()],['act','check'],['subscribe',crypto.randomUUID()],['unsubscribe',crypto.randomUUID()]]) {
       await assert.rejects(ipc.invoke('mirai:updates:'+name,...args),/Untrusted/)
     }
   }
@@ -2255,6 +2255,7 @@ test('o assinante recebe o estado inicial e revisões crescentes até o descarte
   assert.deepEqual(states.map(state => state.checkState),['checking','available'])
   assert.deepEqual(states[1],await api.snapshot())
   assert.ok(states[0].revision < states[1].revision)
+  assert.equal(states[1].checkRevision,states[0].revision)
   for (const old of states.slice().reverse()) ipc.emit(ipc.eventNames()[0],{},old)
   assert.equal(states.length,2)
   assert.equal(listeners.size,1)
@@ -2594,4 +2595,180 @@ test('AppImage abre a release sem oferecer o pacote deb ou executar o instalador
   await app.act('notes',state.offer.offerId)
   assert.deepEqual(app.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])
   for(const action of ['download','install','retry'])await assert.rejects(app.act(action,state.offer.offerId))
+})
+
+test('a assinatura retoma a página inteira após falhas de sequência e de formato', async t => {
+  const event = { sequence:7, operationId:'operation', target:{ environmentId:'local' }, kind:'tabs.created', payload:{} }
+  const page = { events:[event, event] }
+  const { gateway, requests } = await gatewayFixture(t, { 'events.read':page })
+  const updates = []
+  t.after(gateway.subscribe('local', 6, update => {
+    updates.push(update)
+    page.events = updates.length === 1 ? null : [event, { ...event, sequence:8 }]
+  }))
+  await t.waitFor(() => assert.equal(updates.at(-1)?.connected, true), { timeout:6000 })
+  assert.deepEqual(requests.map(req => req.payload.after), [6,6,6])
+  assert.deepEqual(updates.map(update => update.issue?.code), ['invalidEventSequenceOrEnvironment','invalidEventPage',undefined])
+  assert.deepEqual(updates[2].events.map(item => item.sequence), [7,8])
+})
+
+test('saída verifica a confirmação perdida antes de repetir qualquer escrita',async()=>{
+  const {page,writeDraft}=await editorRuntime(7)
+  const file={kind:'file',target:{environmentId:'local',workspaceId:'one'},path:'private.txt'}
+  const version={revision:2,base:'base'}
+  const requests=[]
+  let available=false
+  page.mirai={command:async req=>{
+    requests.push(req)
+    if(!available)throw Object.assign(Error('SECRET'),{code:'ENOSPC'})
+    return {confirmed:req.payload.verifyOperation===requests[0].operationId,revision:3,base:'new',content:'local',dirty:true}
+  }}
+  await assert.rejects(writeDraft(file,'local',version))
+  assert.deepEqual(await page.miraiPrepareClose(),{operation:'draft.read',cause:'ENOSPC'})
+  available=true
+  assert.equal(await page.miraiPrepareClose(),null)
+  assert.deepEqual(requests.map(req=>req.action),['draft.put','draft.read','draft.read'])
+  assert.deepEqual(version,{revision:3,base:'new'})
+})
+
+test('saída mantém edição local em conflito e só tenta gravar sobre a revisão esperada',async()=>{
+  const {page,writeDraft}=await editorRuntime(8)
+  const file={kind:'file',target:{environmentId:'local',workspaceId:'one'},path:'private.txt'}
+  const version={revision:2,base:'base'}
+  let writes=0,revision=3
+  page.mirai={command:async req=>{
+    if(req.action==='draft.read')return {confirmed:false,revision,base:'base'}
+    if(++writes<3)throw Object.assign(Error('SECRET'),{code:'EACCES'})
+    assert.equal(req.payload.content,'local')
+    return {revision:3,base:'new',dirty:true}
+  }}
+  await assert.rejects(writeDraft(file,'local',version))
+  assert.deepEqual(await page.miraiPrepareClose(),{operation:'draft.read',cause:'theDraftRevisionChanged'})
+  assert.equal(writes,1)
+  revision=2
+  assert.deepEqual(await page.miraiPrepareClose(),{operation:'draft.put',cause:'EACCES'})
+  assert.equal(await page.miraiPrepareClose(),null)
+  assert.equal(writes,3)
+  assert.equal(version.revision,3)
+})
+
+test('ao sair, a releitura de abas confirma uma gravação incerta sem repeti-la',async()=>{
+  const {page,useTabStrips}=await editorRuntime(9)
+  const target={environmentId:'local',workspaceId:'one'}
+  const file={kind:'file',target,path:'a.txt'}
+  let saved={revision:0,tabs:[],selected:null}
+  let writes=0,offline=false
+  page.mirai={command:async req=>{
+    if(offline)throw Error('offline')
+    if(req.action==='tabs.read')return saved
+    assert.equal(req.action,'tabs.save')
+    saved={...req.payload,revision:1}
+    writes++
+    offline=true
+    throw Error('lost')
+  }}
+  await useTabStrips().update(target,{open:file})
+  assert.deepEqual(await page.miraiPrepareClose(),{operation:'tabs.save',cause:'unknown'})
+  offline=false
+  assert.equal(await page.miraiPrepareClose(),null)
+  assert.equal(writes,1)
+})
+
+test('Consulta de atualizações recusa resposta sem versão e limita consultas sem prazo válido', async () => {
+  const clock = fakeClock()
+  const options = github()
+  for (const status of [403,429]) {
+    const blocked = await check({ ...options, clock, transport:async()=>new Response(null,{status,
+      headers:{'Retry-After':'9000000000000','X-RateLimit-Remaining':'0'}}) })
+    assert.equal(blocked.failure,'rate-limit')
+    assert.equal(blocked.cache.retryAt,clock.now()+60_000)
+    assert.equal((await check({...options,clock,previous:blocked.cache})).failure,'rate-limit')
+    assert.deepEqual(options.requests,[])
+  }
+  for (const data of [null,{},[],{tag_name:'v1.0.0'}]) {
+    assert.equal((await check({...options,clock,transport:async()=>Response.json(data)})).failure,'response')
+  }
+})
+
+test('Consulta de atualizações sinaliza assinatura recusada sem expor o motivo e permite reconectar', async t => {
+  const {api,event,ipc,listeners} = updateWindow(await controlled(t))
+  const frame = event.senderFrame
+  event.senderFrame = null
+  const failures = []
+  const failed = (...args)=>failures.push(args)
+  const stop = api.subscribe(assert.fail,failed)
+  api.subscribe(assert.fail,failed)()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(failures,[[]])
+  assert.equal(ipc.eventNames().length,0)
+  event.senderFrame = frame
+  stop()
+  const states = []
+  const off = api.subscribe(state=>states.push(state),failed)
+  assert.deepEqual(states.at(-1),await api.snapshot())
+  off()
+  assert.equal(listeners.size,0)
+})
+
+test('A falha do navegador informa o endereço oficial sem repetir a abertura',async()=>{
+  for(const target of packages)for(const locale of ['pt-BR','en']){
+    const calls=[]
+    await recoveryDialog({...target,version:'0.10.0'},locale,async(file,args)=>{
+      calls.push({file,args})
+      if(calls.length===2){
+        if(locale==='en')throw Error('SECRET')
+        return 1
+      }
+      return 0
+    })
+    assert.equal(calls.length,3)
+    assert.equal(calls[0].file,calls[2].file)
+    const message=calls[2].args.join(' ')
+    assert.ok(message.includes(target.file))
+    assert.ok(message.includes('https://github.com/Wuerike/mirai/releases/tag/v0.10.0'))
+    assert.doesNotMatch(message,/SECRET/)
+  }
+})
+
+test('Ações de atualização têm confirmação por janela e não são repetidas após perder a resposta',async t=>{
+  const app=await controlled(t)
+  const {api}=updateWindow(app)
+  const id=crypto.randomUUID()
+  await api.act('check')
+  const {offerId}=(await api.snapshot()).offer
+  const first=api.act('notes',offerId,id)
+  assert.equal((await api.status(id)).status,'pending')
+  await Promise.all([first,api.act('notes',offerId,id)])
+  assert.deepEqual(await api.status(id),{status:'applied',state:await api.snapshot()})
+  await api.act('notes',offerId,id)
+  assert.equal(app.notes.length,1)
+  assert.equal((await updateWindow(app).api.status(id)).status,'unknown')
+  await assert.rejects(api.act('download',offerId,id))
+  await assert.rejects(api.status('invalid'))
+  const refused=crypto.randomUUID()
+  await assert.rejects(api.act('install',offerId,refused))
+  assert.equal((await api.status(refused)).status,'rejected')
+})
+
+test('A consulta de atualização separa janelas e não repete ações com recibo expirado',async ()=>{
+  const actions=[]
+  const handlers=new Map()
+  registerUpdateIpc({handle:(channel,fn)=>handlers.set(channel,fn)},event=>event.owner,{
+    snapshot:()=>({revision:actions.length}),
+    act:async action=>{actions.push(action)}
+  })
+  const first={owner:new Map()},second={owner:new Map()}
+  const act=handlers.get('mirai:updates:act'),status=handlers.get('mirai:updates:status')
+  const id=crypto.randomUUID(),offer='a'.repeat(64)
+  await act(first,'notes',offer,id)
+  assert.throws(()=>act(first,'download',offer,id),/Conflicting/)
+  await act(second,'defer',offer,id)
+  for(let i=0;i<128;i++)await act(first,'notes',offer,crypto.randomUUID())
+  for(let i=0;i<10;i++){
+    assert.equal(status(first,id).status,'unknown')
+    assert.equal(status(second,id).status,'applied')
+    assert.equal(status({owner:new Map()},id).status,'unknown')
+  }
+  assert.equal(actions.length,130)
+  assert.equal(actions.filter(action=>action==='defer').length,1)
 })

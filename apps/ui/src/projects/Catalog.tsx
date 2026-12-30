@@ -1,14 +1,23 @@
-import { Input, IconButton, Button, Page, ConfirmDialog } from '../ui'
+import { Input, IconButton, Button, Page } from '../ui'
 import { t } from '../settings/text'
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
-import {invoke} from './request'
+import { useCallback, useEffect, useId, useMemo, useSyncExternalStore, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
+import {createProjectCatalog} from './projectCatalog'
 import {CloneForm} from './CloneForm'
+import {ProjectDetailIssue} from './ProjectDetailIssue'
+import {useProjectDetails} from './useProjectDetails'
+import {ProjectPulls} from './ProjectPulls'
+import {githubRepository} from '@mirai/contracts'
+import {ProjectSyncIssue} from './ProjectSyncIssue'
+import {detailFailure} from './projectDetails'
+import {ProjectReference} from './ProjectReference'
+import type {ActionReport} from '../tabs/tabRecovery'
 import {BranchPicker} from './BranchPicker'
 import {projectMatches} from './projectMatches'
 import {Icon} from '../Icon'
 import type {Activity} from '../workspaces/WorkspaceForm'
 import {ago,iso,plural} from '../ui/format'
-import {errorText} from '../ui/useAction'
+import {ProjectRemoval} from './ProjectRemoval'
+import type {Review} from './removalRecovery'
 export {invoke} from './request'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string; workspaces: string[] }
@@ -16,20 +25,19 @@ export interface Selection { projectId: string; reference: string }
 export interface CatalogData { projects: Project[] }
 
 export function useCatalog(environmentId?: string) {
-  const [catalog, setCatalog] = useState<CatalogData>({projects:[]})
-  const [loaded, setLoaded] = useState(false)
-  const [error, setError] = useState('')
-  const refresh = useCallback(async () => {
-    if(!environmentId)return []
-    const projects=(await invoke(environmentId,'catalog.list')).projects as Project[]
-    setCatalog({projects});setLoaded(true)
-    return projects
-  },[environmentId])
-  useEffect(() => { void refresh().catch(err => setError(errorText(err))) },[refresh])
-  return {catalog,loaded,error,setError,refresh}
+  const store=useMemo(()=>createProjectCatalog(environmentId),[environmentId])
+  const {projects,issue,busy,registered}=useSyncExternalStore(store.subscribe,store.get,store.get)
+  useEffect(()=>{
+    void store.refresh()
+    return store.dispose
+  },[store])
+  const stage=registered?'registered' as const:projects?'stale' as const:'initial' as const
+  return {catalog:{projects:projects??[]},loaded:!!projects,refresh:store.refresh,reviewRemoval:store.reviewRemoval,detach:store.detach,
+    failure:issue?{issue,stage,busy,retry:store.retry}:undefined}
 }
 
-export function ProjectPicker({catalog, selection, change}: {
+export function ProjectPicker({catalog, selection, change, rejections, disabled}: {
+  rejections?:Map<string,ActionReport>; disabled?:boolean
   catalog:CatalogData; selection:Selection[]; change:Dispatch<SetStateAction<Selection[]>>
 }) {
   const [query,setQuery]=useState('')
@@ -48,8 +56,8 @@ export function ProjectPicker({catalog, selection, change}: {
     document.addEventListener('pointerdown',dismiss,true)
     return ()=>document.removeEventListener('pointerdown',dismiss,true)
   },[close])
-  const selectReference=useCallback((projectId:string,update:(current:string)=>string)=>{
-    change(current=>current.map(entry=>entry.projectId===projectId ? {...entry,reference:update(entry.reference)} : entry))
+  const selectReference=useCallback((projectId:string,reference:string)=>{
+    change(current=>current.map(entry=>entry.projectId===projectId&&entry.reference!==reference ? {...entry,reference} : entry))
   },[change])
   function add(project:Project){
     change(current=>current.some(entry=>entry.projectId===project.id) ? current : [...current,{projectId:project.id,reference:''}])
@@ -75,12 +83,15 @@ export function ProjectPicker({catalog, selection, change}: {
       document.getElementById(id+'-'+index)?.scrollIntoView({block:'nearest'})
     }
   }
-  return <fieldset className="project-picker"><legend>{t('projects')}</legend>
+  return <fieldset className="project-picker" disabled={disabled}><legend>{t('projects')}</legend>
     {selection.map(({projectId,reference})=>{
       const project=catalog.projects.find(item=>item.id===projectId)
-      return project && <div key={projectId} className="picked-project">
+      return !project?<div key={projectId} className="picked-project">
+        <p role="alert">{t('selectedProjectGone')}</p>
+        <Button size="sm" onClick={()=>change(current=>current.filter(entry=>entry.projectId!==projectId))}>{t('remove')}</Button>
+      </div>:<div key={projectId} className="picked-project">
         <span>{project.name}</span>
-        <ProjectReference project={project} reference={reference} change={selectReference}/>
+        <ProjectReference key={JSON.stringify([project.environmentId,project.path])} project={project} reference={reference} change={selectReference} rejection={rejections?.get(projectId)}/>
         <IconButton icon="close" label={t('removeProjectPrefix')+project.name} onClick={()=>change(current=>current.filter(entry=>entry.projectId!==projectId))}/>
       </div>
     })}
@@ -104,32 +115,8 @@ export function ProjectPicker({catalog, selection, change}: {
   </fieldset>
 }
 
-function ProjectReference({project,reference,change}:{
-  project:Project; reference:string; change:(projectId:string,update:(current:string)=>string)=>void
-}) {
-  const {id,name,path,environmentId,reference:preferred}=project
-  const [branches,setBranches]=useState<string[]>()
-  const [error,setError]=useState('')
-  useEffect(()=>{
-    let active=true
-    void invoke(environmentId,'project.branches',{path}).then(result=>{
-      if(!active)return
-      const available=result.branches as string[]
-      change(id,current=>available.includes(current) ? current : available.includes(preferred) ? preferred : '')
-      setBranches(available);setError('')
-    }).catch(err=>{
-      if(!active)return
-      change(id,()=>'');setError(errorText(err))
-    })
-    return ()=>{active=false}
-  },[environmentId,path,preferred,id,change])
-  if(error)return <p role="alert">{error}</p>
-  if(!branches)return <p className="field-hint" role="status">{t('loading')}</p>
-  return <BranchPicker name={name} branches={branches} reference={reference} change={value=>change(id,()=>value)}/>
-}
-
-export function ProjectList({projects,selected,adding,select,add}:{
-  projects:Project[]; selected?:string; adding:boolean; select:(id:string)=>void; add:()=>void
+export function ProjectList({projects,selected,adding,select,add,loaded=true}:{
+  projects:Project[]; loaded?:boolean; selected?:string; adding:boolean; select:(id:string)=>void; add:()=>void
 }) {
   const [query,setQuery]=useState('')
   const term=query.trim().toLowerCase()
@@ -139,7 +126,7 @@ export function ProjectList({projects,selected,adding,select,add}:{
       <IconButton data-nav-add size="xs" label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add} icon="add"/></div>
     {projects.length>0 && <Input type="search" data-nav-search aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
       value={query} onChange={e=>setQuery(e.target.value)}/>}
-    {!projects.length && <p className="nav-empty">{t('noProjectsYet')}</p>}
+    {loaded && !projects.length && <p className="nav-empty">{t('noProjectsYet')}</p>}
     {shown.map(p=><button type="button" key={p.id} className="nav-entry" aria-current={!adding && p.id===selected ? 'page' : undefined} onClick={()=>select(p.id)}>
       <span className="nav-entry-name">{p.name}</span>
       <small>{p.reference}</small>
@@ -155,37 +142,27 @@ export function ProjectAdd({environmentId,registered,onSaved}:{environmentId:str
   </Page>
 }
 
-interface Details {
-  branches:string[]; current:string; remote?:{host:string;url:string}; upstream:string; ahead?:number; behind?:number
-  changes:number; fetchedAt?:number; tag:string
-}
-interface Pull { number:number; title:string; author:string; branch:string; url:string; draft:boolean; updatedAt:number }
-
-export function ProjectDetail({project,environmentId,refresh,activities,openActivity}:{
-  project:Project; environmentId:string; refresh:()=>Promise<unknown>; activities:Activity[]; openActivity:(activity:Activity)=>void
+export function ProjectDetail({project,reviewRemoval,refresh,activities,openActivity}:{
+  project:Project; reviewRemoval:Review; refresh:()=>Promise<unknown>; activities:Activity[]; openActivity:(activity:Activity)=>void
 }) {
-  const [info,setInfo]=useState<Details>()
-  const [busy,setBusy]=useState<'save'|'fetch'|'pull'|'editor'|'remove'>()
-  const [error,setError]=useState('')
-  const [removing,setRemoving]=useState(false)
-  const [pulls,setPulls]=useState<{list?:Pull[];error?:string}>({})
-  const load=useCallback((action:string)=>invoke(environmentId,action,{path:project.path,reference:project.reference})
-    .then(data=>setInfo(data as unknown as Details)),[environmentId,project.path,project.reference])
-  useEffect(()=>{ void load('project.details').catch(err=>setError(errorText(err))) },[load])
-  const github=info?.remote?.host==='github.com'
-  useEffect(()=>{
-    if(!github)return
-    void invoke(environmentId,'project.pulls',{path:project.path}).then(data=>setPulls({list:data.pulls as Pull[]}))
-      .catch(err=>setPulls({error:errorText(err)}))
-  },[github,environmentId,project.path])
-  async function run(kind:NonNullable<typeof busy>,action:()=>Promise<unknown>,reload=true){
-    setBusy(kind);setError('')
-    try { await action(); if(reload)await refresh(); return true } catch(err) { setError(errorText(err)); return false } finally { setBusy(undefined) }
-  }
+  const detail=useProjectDetails(project,refresh)
+  const {info,pending,failure,loading}=detail
+  const busy=pending.busy
+  const [invalidOrigin,invalidate]=useState<string>()
+  const github=info?.remote?.host==='github.com'&&githubRepository(info.remote.url)
+  const uses=project.workspaces.length
   const used=activities.filter(a=>project.workspaces.includes(a.id))
-  const known=info?.branches ?? []
-  const branches=known.includes(project.reference) ? known : [project.reference,...known]
-  const remote=info?.remote
+  const branches=info?.branches??[]
+  const available=branches.includes(project.reference)
+  const missing=(field:string)=>!info||!!info.unavailable?.includes(field)
+  const unavailable=t(loading&&!info?'loading':'unavailable')
+  const locked=!!busy||loading||!info
+  const syncLocked=locked||missing('remote')||missing('upstream')||!!info?.busy||!!pending.sync
+  const editorIssue=pending.editor
+  const saveIssue=pending.save?.issue
+  const remote=info?.remote?.url===invalidOrigin||info?.remote?.host==='github.com'&&!github?undefined:info?.remote
+  const syncUnavailable=missing('upstream')||!!pending.sync&&(
+    pending.sync.issue.outcome==='unknown'||pending.sync.operation==='project.fetch'||!info?.ahead&&!info?.behind)
   const sync=!info ? '…' : !info.upstream ? t('noRemoteBranch') : !info.ahead && !info.behind ? t('upToDate') :
     [info.behind ? info.behind+t('commitsBehindSuffix') : '',info.ahead ? info.ahead+t('commitsAheadSuffix') : ''].filter(Boolean).join(', ')
   return <Page title={project.name} className="project-detail"
@@ -193,62 +170,58 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
       title={t('latestTagOnBranch')+project.reference}>{info.tag}</a> : <span className="project-tag" title={t('latestTagOnBranch')+project.reference}>{info.tag}</span>)}
     actions={<>
       {remote ? <a className="button-link" href={remote.url} target="_blank" rel="noreferrer"><Icon name="external"/>{github ? 'GitHub' : remote.host}</a> :
-        <Button disabled title={t('missingOriginRemote')}><Icon name="external"/>GitHub</Button>}
-      <Button disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
+        <Button disabled title={missing('remote')?unavailable:t('missingOriginRemote')}><Icon name="external"/>GitHub</Button>}
+      <Button disabled={locked||editorIssue?.outcome==='unknown'} onClick={()=>void detail.editor()}>
         <Icon name="code"/>{busy==='editor' ? t('openingProject') : 'VS Code'}</Button>
-      <Button disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
+      <Button disabled={syncLocked} onClick={()=>void detail.sync('project.fetch')}>
         <Icon name="refresh"/>{busy==='fetch' ? t('searching') : 'Git fetch'}</Button>
-      <Button disabled={!!busy || !info?.upstream} title={info && !info.upstream ? t('currentBranchHasNoRemote') : t('pullCommitsFromPrefix')+(info?.upstream ?? 'origin')+t('fastForwardOnlySuffix')} onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? t('pulling') : 'Git pull'}</Button>
+      <Button disabled={syncLocked||!info?.upstream||missing('changes')} title={missing('upstream')?unavailable:info && !info.upstream ? t('currentBranchHasNoRemote') : t('pullCommitsFromPrefix')+(info?.upstream ?? 'origin')+t('fastForwardOnlySuffix')} onClick={()=>void detail.sync('project.pull')}><Icon name="pull"/>{busy==='pull' ? t('pulling') : 'Git pull'}</Button>
     </>}>
+    {failure&&<ProjectDetailIssue issue={failure} retry={detail.retry} busy={loading||!!busy}/>}
+    {pending.sync&&<ProjectSyncIssue issue={pending.sync.issue} busy={loading||!!busy}
+      retry={()=>{if(pending.sync)void detail.sync(pending.sync.operation)}}
+      dismiss={pending.sync.reviewed?()=>detail.dismiss('sync'):undefined}/>}
+    {info?.busy&&!pending.sync&&<div className="project-sync-busy">
+      <p role="status">{t('projectSyncRunning')}</p>
+      <Button size="sm" loading={loading} onClick={detail.retry}>{t('projectSyncVerify')}</Button>
+    </div>}
+    {editorIssue&&<ProjectDetailIssue issue={editorIssue} retry={()=>void detail.editor()}
+      dismiss={()=>detail.dismiss('editor')} busy={!!busy||(editorIssue.outcome!=='unknown'&&locked)}/>}
     <dl className="project-facts">
-      <div><dt>{t('currentBranch')}</dt><dd>{info ? info.current || t('detachedHead') : '…'}</dd></div>
-      <div><dt>{info?.upstream ? t('syncWithRemote')+info.upstream : t('sync')}</dt><dd>{sync}</dd></div>
-      <div><dt>{t('localChanges')}</dt><dd>{!info ? '…' : info.changes ? plural(info.changes,t('fileNoun'),t('filesNoun')) : t('none')}</dd></div>
-      <div><dt>{t('lastFetch')}</dt><dd>{!info ? '…' : info.fetchedAt ? <time dateTime={iso(info.fetchedAt)}>{ago(info.fetchedAt)}</time> : t('never')}</dd></div>
+      <div><dt>{t('currentBranch')}</dt><dd>{info ? info.current || t('detachedHead') : unavailable}</dd></div>
+      <div><dt>{info?.upstream ? t('syncWithRemote')+info.upstream : t('sync')}</dt><dd data-unavailable={syncUnavailable}>{syncUnavailable?unavailable:sync}</dd></div>
+      <div><dt>{t('localChanges')}</dt><dd data-unavailable={missing('changes')}>{!info||missing('changes') ? unavailable : info.changes ? plural(info.changes,t('fileNoun'),t('filesNoun')) : t('none')}</dd></div>
+      <div><dt>{t('lastFetch')}</dt><dd data-unavailable={missing('fetchedAt')}>{!info||missing('fetchedAt') ? unavailable : info.fetchedAt ? <time dateTime={iso(info.fetchedAt)}>{ago(info.fetchedAt)}</time> : t('never')}</dd></div>
     </dl>
-    {error && <p role="alert">{error}</p>}
     <div className="project-columns">
       <div className="project-main">
         <section><h2>{t('defaultBranch')}</h2>
           <p>{t('defaultBranchHint')}</p>
-          <BranchPicker name={project.name} label={t('defaultBranchForProject')+project.name} reference={project.reference} branches={branches} disabled={!!busy}
-            change={reference=>void run('save',()=>invoke(environmentId,'project.save',{path:project.path,reference}))}/>
+          {info&&<BranchPicker name={project.name} label={t('defaultBranchForProject')+project.name} reference={available?project.reference:''}
+            branches={branches} disabled={locked||saveIssue?.outcome==='unknown'} change={reference=>void detail.save(reference)}/>}
+          {info&&!available&&!saveIssue&&<ProjectDetailIssue issue={detailFailure('project.details','projectBranchUnavailable',undefined,'changed')}
+            retry={detail.retry} busy={locked}/>}
+          {saveIssue&&<ProjectDetailIssue issue={saveIssue} busy={!!busy||loading} dismiss={()=>detail.dismiss('save')}
+            retry={()=>void detail.save('',pending.save)}/>}
         </section>
-        {github && <section><div className="section-heading"><h2>{t('recentPullRequests')}</h2>
-            <a href={remote!.url+'/pulls'} target="_blank" rel="noreferrer">{t('viewOnGithub')}</a></div>
-          {pulls.error && <p role="alert">{pulls.error}</p>}
-          {!pulls.list && !pulls.error && <p role="status">{t('loading')}</p>}
-          {pulls.list && !pulls.list.length && <p>{t('noOpenPullRequests')}</p>}
-          {pulls.list && pulls.list.length>0 && <ol className="project-pulls">
-            {pulls.list.map(p=><li key={p.number}><a href={p.url} target="_blank" rel="noreferrer">
-              <code>#{p.number}</code>
-              <span>{p.title}{p.draft && <small className="draft">{t('draft')}</small>}</span>
-              <small>{p.branch}{t('pullRequestAuthorPrefix')} {p.author}{t('pullRequestUpdatedPrefix')} <time dateTime={iso(p.updatedAt)}>{ago(p.updatedAt)}</time></small>
-            </a></li>)}
-          </ol>}
-        </section>}
+        {github&&info?.remote&&<ProjectPulls key={JSON.stringify([project.environmentId,project.id,project.path,info.remote.url])}
+          project={project} origin={info.remote.url} invalidate={invalidate} reload={detail.retryRemote}/>}
       </div>
       <aside className="project-side">
-        <section><h2>{used.length ? t('projectUsedInPrefix')+plural(used.length,t('activityNoun'),t('activitiesNoun')) : t('activities')}</h2>
+        <section><h2>{uses ? t('projectUsedInPrefix')+plural(uses,t('activityNoun'),t('activitiesNoun')) : t('activities')}</h2>
           {used.length ? <div className="project-activities">
             {used.map(a=><Button key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>{t('archived')}</small>}</Button>)}
-          </div> : <p>{t('noActivitiesUseThisProject')}</p>}
+          </div> : !uses&&<p>{t('noActivitiesUseThisProject')}</p>}
+          {uses>used.length&&<p>{t('removalHiddenActivities')}</p>}
         </section>
-        {github && <section><h2>{t('onGithub')}</h2>
+        {github&&remote&&<section><h2>{t('onGithub')}</h2>
           <nav className="project-links" aria-label={t('projectLinksPrefix')+project.name+t('onGitHubSuffix')}>
             {[['issues','Issues'],['actions','Actions'],['branches','Branches'],['releases','Releases']].map(([path,label])=>
               <a key={path} href={remote!.url+'/'+path} target="_blank" rel="noreferrer">{label}<Icon name="external"/></a>)}
           </nav>
         </section>}
-        <section className="project-remove"><h2>{t('removeProject')}</h2>
-          <p>{used.length ? t('removeProjectFromActivitiesHint') : t('unregisterProjectHint')}</p>
-          <Button variant="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>{t('removeProject')}</Button>
-        </section>
+        <ProjectRemoval project={project} review={reviewRemoval} blocked={!!busy}/>
       </aside>
     </div>
-    {removing && <ConfirmDialog title={t('confirmRemoveNamedProject', project.name)} confirm={t('removeProject')} tone="danger" busy={busy==='remove'}
-      onClose={()=>setRemoving(false)} onConfirm={()=>void run('remove',()=>invoke(environmentId,'project.remove',{projectId:project.id})).then(()=>setRemoving(false))}>
-      <p>{t('projectFolderPrefix')} <code>{project.path}</code> {t('projectFolderRetainedSuffix')}</p>
-    </ConfirmDialog>}
   </Page>
 }

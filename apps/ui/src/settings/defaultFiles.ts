@@ -20,7 +20,14 @@ async function generate(){
 }
 
 let pending:ReturnType<typeof generate>|undefined
-export function defaultFiles(){
-  pending??=generate().catch(error=>{pending=undefined;throw error})
-  return pending
+let cached:Awaited<ReturnType<typeof generate>>|undefined
+export async function defaultFiles(refresh=false){
+  if(pending)return pending
+  if(cached&&!refresh)return cached
+  cached=undefined
+  pending=generate()
+  try{
+    cached=await pending
+    return cached
+  }finally{pending=undefined}
 }

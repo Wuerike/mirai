@@ -7,6 +7,9 @@ e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) c
 
 ## Como escolher
 
+Consulte os [padrões a evitar](ui-anti-patterns.md) ao escolher textos,
+ícones e indicadores de estado. Confira as exceções no contrato da família.
+
 1. Procure uma composição existente. Para preferências persistidas, consulte
    [PreferenceRow e SettingsRow](../../apps/ui/src/settings/SettingsRow.tsx) e o
    [catálogo de preferências](../../packages/contracts/src/catalog.ts). Para

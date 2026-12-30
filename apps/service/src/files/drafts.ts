@@ -45,8 +45,9 @@ export async function fileDraft(store:Store, req:Command) {
     if(untitled && !tab)throw appError('invalidFile')
     let missing:string|undefined
     const disk=untitled ? {content:'',path} : await activityFiles(store,{...req,action:'files.read'}).catch((error:NodeJS.ErrnoException)=>{
-      if(error.code!=='ENOENT'||req.action==='draft.save')throw error
-      missing=error.message
+      if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')throw error
+      if(req.action==='draft.save')throw appError('fileReadMissing')
+      missing='ENOENT'
       return {content:'',path}
     })
     const saved=String(disk.content), hash=missing?'missing':digest(saved)
@@ -54,8 +55,11 @@ export async function fileDraft(store:Store, req:Command) {
     const revision=Number(row?.revision ?? 0)
     if(req.action==='draft.read') {
       const dirty=row?.content!=null
-      if(missing&&!dirty)throw Error(missing)
-      return {revision,base:dirty ? row.base : hash,content:row?.content ?? saved,saved,dirty,path:disk.path,
+      const verifying=typeof req.payload.verifyOperation==='string'
+      const confirmed=verifying&&!!row&&row.operation===req.payload.verifyOperation
+      // A discarded draft has a receipt even when the underlying file was removed.
+      if(missing&&!dirty&&!confirmed)throw appError('fileReadMissing')
+      return {...verifying&&{confirmed},revision,base:dirty ? row.base : hash,content:row?.content ?? saved,saved,dirty,path:disk.path,
         diskBase:hash,...missing&&{missing},conflict:dirty && (!!missing || row.base!==hash && row.content!==saved)}
     }
     if(row?.operation===req.operationId) return {revision,base:row.base,dirty:row.content!=null}
@@ -70,12 +74,24 @@ export async function fileDraft(store:Store, req:Command) {
         ...destination.projectId&&{projectId:destination.projectId},...destination.worktreeId&&{worktreeId:destination.worktreeId}}
       const file:Extract<WorkspaceTab,{kind:'file'}>={kind:'file',target,path:req.payload.filePath}
       if(readTabs(store,workspaceId).tabs.some(item=>tabKey(item)===tabKey(file)))throw appError('invalidTabSelection')
-      await activityFiles(store,{...req,action:'files.create',target,payload:{path:file.path,content:row?.content??''}})
-      return store.once(req,()=>{
-        replaceUntitledTab(store,workspaceId,tabKey(tab),file)
-        store.sql.prepare('DELETE FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').run(...key)
-        return {file}
-      })
+      try{
+        await activityFiles(store,{...req,action:'files.create',target,payload:{
+          path:file.path,content:row?.content??'',directoryIdentity:req.payload.directoryIdentity,
+        }})
+      }catch(error){
+        const code=(error as NodeJS.ErrnoException)?.code
+        if(code==='EEXIST')throw appError('anItemWithThatNameAlreadyExists')
+        if(code==='ENOENT'||code==='ENOTDIR')throw appError('treeFolderMissing')
+        throw error
+      }
+      // The exclusive create succeeded. If retargeting rolls back, keep both copies.
+      try{
+        return store.once(req,()=>{
+          replaceUntitledTab(store,workspaceId,tabKey(tab),file)
+          store.sql.prepare('DELETE FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').run(...key)
+          return {file}
+        })
+      }catch{throw appError('draftDestinationCreated')}
     }
     if(req.action==='draft.save') {
       if(untitled)throw appError('invalidFile')
@@ -93,5 +109,15 @@ export async function fileDraft(store:Store, req:Command) {
     return {revision:revision+1,base,dirty:content!==null,...missing&&{missing}}
   })
   queue.set(id,job)
-  try{return await job}finally{if(queue.get(id)===job)queue.delete(id)}
+  try{return await job}
+  catch(error){
+    // Preserve only the category across IPC, never the operating system path.
+    if(error instanceof Error && 'code' in error){
+      if(req.action==='draft.save'&&(error.code==='ENOENT'||error.code==='ENOTDIR'))throw appError('fileReadMissing')
+      const sqlite=error.code==='ERR_SQLITE_ERROR' && 'errcode' in error ? error.errcode : undefined
+      if(error.code==='EACCES' || error.code==='EPERM' || error.code==='EROFS' || sqlite===8)throw appError('draftStorageDenied')
+      if(error.code==='ENOSPC' || error.code==='EDQUOT' || sqlite===13)throw appError('draftStorageFull')
+    }
+    throw error
+  }finally{if(queue.get(id)===job)queue.delete(id)}
 }

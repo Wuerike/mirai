@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {askRestricted,parseAdvice,allowedProvider} from '../src/sessions/baseGuidance'
 import type {ProviderFactory,ChatProvider} from '../src/providers/provider'
-function fixture(reply="response"){
+function fixture(reply="response",during?:()=>void){
  const denied:string[]=[]
  let received='',restricted=false
  const factory:ProviderFactory=(_cwd,emit,permissions)=>({
@@ -12,6 +12,7 @@ function fixture(reply="response"){
   },
   async send(threadId,content){
    received=content.text
+   during?.()
    for(const tool of ['write','terminal','base.finish','base.abort'])emit({kind:'tool',tool,args:{},threadId,callId:tool,requestId:tool})
    emit({kind:'item',threadId,item:{kind:'text',itemId:'1',text:reply}} as Parameters<typeof emit>[0])
    emit({kind:'completed',threadId,status:'completed'} as Parameters<typeof emit>[0])
@@ -76,11 +77,60 @@ test('BASE T8 sessão no serviço preserva o conflito até a revisão do usuári
  assert.deepEqual([proposals[0].mine,proposals[0].incoming,proposals[0].reason,proposals[0].result],['user','remote','keep both','combined\n'])
  const next=approve(payload.text,proposals)
  assert.equal(next.text,'combined\n')
- await assert.rejects(call('base.guide',{...payload,provider:'claude'}),/offline/)
+ await assert.rejects(call('base.guide',{...payload,provider:'claude'}),{issue:{code:'baseGuideFailed',args:[]}})
  await assert.rejects(call('base.guide',{...payload,text:next.text+'manual edit'}))
  assert.equal(JSON.parse(agent.received()).blocks.length,0)
  assert.deepEqual(snapshot(),before)
  const finished=await call('base.resolve',{...payload,choice:'text',result:next.text+'manual edit'})
  assert.deepEqual(finished.files,[])
  assert.equal(r.read(),'combined\nmanual edit')
+})
+
+test('Assistência · resposta obsoleta não modifica texto, índice nem histórico',async t=>{
+ const r=repo(t)
+ r.git('switch','-c','feature')
+ r.write('mine');r.git('commit','-am','mine')
+ r.git('switch','develop')
+ r.write('other');r.git('commit','-am','remote')
+ r.git('switch','feature')
+ r.git('remote','add','origin',r.dir)
+ let calls=0
+ const agent=fixture('{"message":"review","proposals":[]}',()=>{calls++;r.write('edição externa')})
+ const {call}=await boundProject(t,r,{codex:agent.factory})
+ const {op}=await call('base.start',{preview:await call('base.preview')}) as {op:BaseOperation}
+ const {data}=await call('base.read',{id:op.id}) as {data:ConflictFile}
+ const before=[r.git('ls-files','-s'),r.git('rev-parse','HEAD')]
+ const request={id:op.id,file:'a',revision:data.revision,text:data.result!,provider:'codex'}
+ await assert.rejects(call('base.guide',request),{issue:{code:'baseStale',args:[]}})
+ await assert.rejects(call('base.guide',request),{issue:{code:'baseStale',args:[]}})
+ assert.equal(calls,1)
+ assert.equal(r.read(),'edição externa')
+ assert.deepEqual([r.git('ls-files','-s'),r.git('rev-parse','HEAD')],before)
+})
+
+test('Assistência · resposta inválida, índice repetido e marcadores não chegam à aprovação',()=>{
+ const valid={index:0,mine:'a',incoming:'b',reason:'why',result:'ok'}
+ const raw=(...proposals:unknown[])=>JSON.stringify({message:'review',proposals})
+ for(const content of ['SECRET response',raw(valid,valid),raw({...valid,reason:' '}),raw({...valid,index:1}),
+   raw({...valid,result:'a\0b'}),raw({...valid,result:'<<<<<<< local\nedit\n=======\nremote\n>>>>>>> theirs'})])
+  assert.throws(()=>parseAdvice(content,1),{issue:{code:'invalidOperation',args:[]}})
+ assert.equal(parseAdvice(raw({...valid,result:''}),1).proposals[0].result,'')
+})
+
+test('Assistência · abertura tardia depois do prazo não envia a pergunta',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ let opened!:(id:string)=>void,sends=0,closes=0
+ const factory:ProviderFactory=()=>({
+  open:()=>new Promise<string>(resolve=>{opened=resolve}),
+  send:async()=>{sends++;return 'turn'},
+  close:()=>{closes++},
+ } as unknown as ChatProvider)
+ const answer=askRestricted(factory,'.',{question:'local'})
+ const failure=assert.rejects(answer,{issue:{code:'summaryTimedOut',args:[]}})
+ t.mock.timers.tick(90001)
+ await failure
+ opened('late')
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(closes,1)
+ assert.equal(sends,0)
 })

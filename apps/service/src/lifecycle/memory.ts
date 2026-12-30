@@ -1,4 +1,4 @@
-import { appError, decodeSkillMentions, errorFields } from "@mirai/contracts"
+import { appError, decodeSkillMentions, errorFields, isMessage } from "@mirai/contracts"
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,9 +13,28 @@ export function initMemory(store:Store) {
     generation TEXT NOT NULL, draft TEXT, approved TEXT, error TEXT, error_issue TEXT)`)
 }
 
+function safeFailure(message:string,issue:unknown){
+  if(isMessage(issue)&&['memoryLoginRequired','memoryInterrupted','memoryEmpty','theProviderTimedOutDuringGeneration','theTerminalIsStillRunning'].includes(issue.code))
+    return appError(issue.code)
+  if(/login|sign in|not logged|autentica|entre no|unauthorized|\b401\b/i.test(message))return appError('memoryLoginRequired')
+  return appError('memoryEmpty')
+}
+
 export function memoryState(store:Store, workspace:string) {
-  const row=store.sql.prepare('SELECT state,draft,approved,error,error_issue FROM activity_memory WHERE workspace=?').get(workspace)
-  return row ? {state:row.state,draft:row.draft,approved:row.approved,error:row.error,issue:row.error_issue ? JSON.parse(String(row.error_issue)) : undefined} : {state:'none',draft:null,approved:null,error:null}
+  const row=store.sql.prepare('SELECT state,generation,draft,approved,error,error_issue FROM activity_memory WHERE workspace=?').get(workspace)
+  let previous:unknown
+  if(row?.error_issue)try{previous=JSON.parse(String(row.error_issue))}catch{/* Keep the draft accessible even if a legacy diagnostic is unreadable. */}
+  const issue=row?.state==='failed'?safeFailure(String(row.error),previous).issue:undefined
+  return {state:row?.state??'none',memoryId:row?.generation??null,draft:row?.draft??null,approved:row?.approved??null,
+    error:null,loginRequired:issue?.code==='memoryLoginRequired',issue}
+}
+
+function currentMemory(store:Store,req:Command){
+  const memory=memoryState(store,req.target.workspaceId??'')
+  const {expectedState,expectedMemoryId}=req.payload
+  if((expectedState!==undefined||expectedMemoryId!==undefined)&&(memory.state!==expectedState||memory.memoryId!==expectedMemoryId))
+    throw appError('revisionUnavailable')
+  return memory
 }
 
 export function recoverMemory(store:Store) {
@@ -59,21 +78,31 @@ export async function generateMemory(chats:Chats, req:Command) {
   if (req.payload.authorized!==true) throw appError('authorizeReadingAllConversationsInTheActivity')
   let start=false
   store.once(req,()=>{
-    if (!['none','failed'].includes(String(memoryState(store,workspace).state))) throw appError('aMemoryDecisionAlreadyExistsForThisActivity')
+    if (!['none','failed'].includes(String(currentMemory(store,req).state))) throw appError('aMemoryDecisionAlreadyExistsForThisActivity')
     markArchived(store,req)
-    store.sql.prepare("INSERT OR REPLACE INTO activity_memory(workspace,state,generation,draft,approved,error) VALUES(?,'generating',?,NULL,NULL,NULL)").run(workspace,req.operationId)
+    store.sql.prepare(`INSERT INTO activity_memory(workspace,state,generation) VALUES(?,'generating',?)
+      ON CONFLICT(workspace) DO UPDATE SET state='generating',generation=excluded.generation,error=NULL,error_issue=NULL`)
+      .run(workspace,req.operationId)
     store.append(req,'memory.updated',{state:'generating'})
     start=true
     return {}
   })
   if (start) {
-    await finishArchive(chats,workspace)
     let draft:string|null=null, error:string|null=null, issue:string|null=null
-    try {draft=await summarize(store,workspace)}
-    catch (cause) {error=String(cause);const mark=errorFields(cause).issue; if(mark)issue=JSON.stringify(mark)}
+    try {
+      await finishArchive(chats,workspace)
+      draft=await summarize(store,workspace)
+      if(!draft.trim())throw appError('memoryEmpty')
+    }catch (cause) {
+      const fields=errorFields(cause)
+      const failure=safeFailure(fields.error,fields.issue)
+      error=failure.message
+      issue=JSON.stringify(failure.issue)
+      draft=null
+    }
     store.transaction(()=>{
       const state=error ? 'failed' : 'review'
-      const updated=store.sql.prepare("UPDATE activity_memory SET state=?,draft=?,error=?,error_issue=? WHERE workspace=? AND generation=? AND state='generating'")
+      const updated=store.sql.prepare("UPDATE activity_memory SET state=?,draft=COALESCE(?,draft),error=?,error_issue=? WHERE workspace=? AND generation=? AND state='generating'")
         .run(state,draft,error,issue,workspace,req.operationId)
       if (updated.changes) store.append(req,'memory.updated',{state})
     })
@@ -85,7 +114,7 @@ export function decideMemory(store:Store, req:Command) {
   const workspace=req.target.workspaceId ?? ''
   return store.once(req,()=>{
     const approve=req.action==='memory.approve'
-    const before=memoryState(store,workspace).state
+    const before=currentMemory(store,req).state
     if (approve ? before!=='review' : ['approved','dismissed'].includes(String(before))) throw appError('revisionUnavailable')
     const text=approve ? req.payload.text : null
     if (approve && (typeof text!=='string' || !text.trim())) throw appError('invalidReviewedText')

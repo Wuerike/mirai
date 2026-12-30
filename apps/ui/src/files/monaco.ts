@@ -52,7 +52,7 @@ function readableSyntax(color:string,backgrounds:number[]) {
 }
 
 function highlighter() {
-  void import('../settings/monacoBindings').then(m=>m.installMonacoBindings())
+  // The window installs and recovers the shared Monaco bindings during startup.
   ready??=createHighlighterCore({themes:[import('@shikijs/themes/dark-plus'),import('@shikijs/themes/light-plus')],langs:[],engine:createJavaScriptRegexEngine({forgiving:true})}).then(core=>{
     const refresh=()=>{
     const {preset}=appearance()
@@ -94,7 +94,7 @@ function highlighter() {
     }
     refresh();onAppearance(refresh)
     return core
-  })
+  }).catch(error=>{ready=undefined;throw error})
   return ready
 }
 

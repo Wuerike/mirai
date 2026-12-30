@@ -12,7 +12,7 @@ export type ProviderEvent = { threadId: string; turnId?: string; rejection?: Pro
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
   | { kind: 'disconnected'; text: string; issue?: Message }
   | { kind: 'compacted' }
-  | { kind: 'codexComposerChanged'; panel: 'skills' | 'mcp'; login?: 'complete' | 'failed' }
+  | { kind: 'codexComposerChanged'; panel: 'skills' | 'mcp'; login?: 'complete' | 'failed'; serverName?:string; environmentId?:string }
   | { kind: 'commandsChanged' })
 export interface Content {
   text: string

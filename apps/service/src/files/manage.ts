@@ -1,11 +1,12 @@
 import { appError, errorFields } from "@mirai/contracts"
+import {ensureNoDrafts,transferFailure} from './transferVersions'
 import { constants } from 'node:fs'
-import { copyFile, cp, lstat, mkdir, realpath, rename } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { copyName, fileNameIssue, isInside, type Command, type Target } from '@mirai/contracts'
 import { platform } from '../environment/native'
 import type { Store } from '../storage/database'
-import { areaOf, resolveInside } from './files'
+import { areaOf, entryIdentity, resolveInside } from './files'
 
 /** Refuses a change to the files of an archived activity. */
 export function assertWritable(store: Store, target: Target) {
@@ -67,8 +68,11 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     const there = await lstat(to.full).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return undefined; throw err })
     if (there) {
       const here = await lstat(from.full)
-      if (there.ino !== here.ino || there.dev !== here.dev) throw taken
+      if (there.ino !== here.ino || there.dev !== here.dev || (await readdir(dirname(from.full))).includes(name)) throw taken
     }
+    if(payload.expectedIdentity!==undefined && payload.expectedIdentity!==await entryIdentity(from.full))
+      throw appError('treeItemChanged')
+    ensureNoDrafts(store,target,[path,next])
     await rename(from.full, to.full)
     return {path: next}
   }
@@ -91,8 +95,19 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
       if (await exists(target.full) || moves.some(m => m.path === destination)) throw taken
       moves.push({from: source.full, to: target.full, path: destination})
     }
-    for (const move of moves) await rename(move.from, move.to)
-    return {paths: moves.map(m => m.path)}
+    ensureNoDrafts(store,target,[...items,...moves.map(move=>move.path)])
+    const done:string[]=[]
+    for (const move of moves) {
+      try{
+        if(await exists(move.to))throw taken
+        await rename(move.from,move.to)
+        done.push(move.path)
+      }catch(error){
+        if(!done.length||!payload.treeTransfer)throw error
+        return {paths:done,...errorFields(transferFailure(error))}
+      }
+    }
+    return {paths:done}
   }
 
   if (action === 'files.duplicate') {
@@ -146,10 +161,21 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     }
     const done: string[] = []
     for (const copy of copies) {
-      try { await cp(copy.from, copy.to, {recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true}) }
+      try {
+        // Publish a directory only after its last child has copied successfully.
+        if((await lstat(copy.from)).isDirectory()){
+          const staging=await mkdtemp(join(folder.full,'.mirai-copy-'))
+          try{
+            const item=join(staging,'item')
+            await cp(copy.from,item,{recursive:true,errorOnExist:true,force:false,verbatimSymlinks:true})
+            if(await exists(copy.to))throw taken
+            await rename(item,copy.to)
+          }finally{await rm(staging,{recursive:true,force:true}).catch(()=>{})}
+        }else await copyFile(copy.from,copy.to,constants.COPYFILE_EXCL)
+      }
       catch (err) {
         if (!done.length) throw err
-        return {paths: done, ...errorFields(appError('pasteFailed',nameOf(copy.path),(err as Error).message))}
+        return {paths:done,...errorFields(transferFailure(err))}
       }
       done.push(copy.path)
     }
@@ -161,6 +187,7 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     const full: string[] = []
     for (const item of items) full.push((await resolveInside(area, item)).full)
     // The trash takes one item at a time: when one fails, the ones before it are already there and the rest stay.
+    if(payload.treeTransfer)ensureNoDrafts(store,target,items)
     const moved = await platform.trash(full)
     const trashed = items.slice(0, moved.count)
     return moved.error ? {trashed, failed: items[moved.count], error: moved.error,issue:moved.issue} : {trashed}

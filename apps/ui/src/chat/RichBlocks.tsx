@@ -1,8 +1,11 @@
+import {BlockIssue} from './BlockIssue'
+import {blockFailure} from './blockRecovery'
+import {MarkdownIssue} from '../files/MarkdownIssue'
 import { Button } from '../ui'
 import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { useAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
-import { useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Options } from 'react-markdown'
 
 type PluggableList = NonNullable<Options['remarkPlugins']>
@@ -88,7 +91,10 @@ export function Mermaid({ code, fallback, onEdit, documentBlock, chatBlock }: {
     graph.style.height=box.height+'px'
     graph.style.transform='translateZ(0) scale(calc(100cqi / '+box.width+'px))'
   },[svg,tab])
-  if (svg===null) return <>{!documentBlock && fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
+  if(svg===null&&documentBlock&&onEdit)return <MarkdownIssue operation="markdown.diagram" cause="unknown"
+    recover={()=>setResult(undefined)} source={onEdit}/>
+  if(svg===null)return <>{!documentBlock&&fallback}<BlockIssue issue={blockFailure('markdown.diagram','unknown')}
+    recover={()=>setResult(undefined)}/></>
   const Diagram=onEdit?'button':'div'
   return <div className="mermaid-block">
     <Button size="xs" variant="ghost" onMouseDown={onEdit?event=>event.preventDefault():undefined} onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</Button>
@@ -108,6 +114,17 @@ export function Mermaid({ code, fallback, onEdit, documentBlock, chatBlock }: {
 // and receives the HTML by postMessage. Still `sandbox="allow-scripts"` without `allow-same-origin`.
 export function HtmlPreview({ code, tab }: { code: string; tab?:string }) {
   const frame=useRef<HTMLIFrameElement>(null)
+  const [failed,fail]=useState(false)
+  useLayoutEffect(()=>{
+    if(tab||failed)return
+    const timer=setTimeout(()=>fail(true),8000)
+    function loaded(event:MessageEvent){
+      if(event.source===frame.current?.contentWindow&&event.origin==='null'&&event.data?.previewLoaded===true)
+        clearTimeout(timer)
+    }
+    window.addEventListener('message',loaded)
+    return ()=>{clearTimeout(timer);window.removeEventListener('message',loaded)}
+  },[tab,failed])
   useEffect(()=>{
     if(!tab)return
     const remember=(event:MessageEvent)=>{
@@ -119,6 +136,10 @@ export function HtmlPreview({ code, tab }: { code: string; tab?:string }) {
     window.addEventListener('message',remember)
     return ()=>window.removeEventListener('message',remember)
   },[tab])
+  if(!tab&&failed)return <>
+    <pre><code>{code}</code></pre>
+    <BlockIssue issue={blockFailure('markdown.html','ETIMEDOUT')} recover={()=>fail(false)}/>
+  </>
   return <iframe ref={frame} className="html-preview" title={t('htmlPreview')} sandbox="allow-scripts" src="sandbox.html"
     onLoad={event=>event.currentTarget.contentWindow?.postMessage(tab ? {code,scroll:true,position:readTabView(tab,'html')} : code, '*')}/>
 }
@@ -129,12 +150,14 @@ let loading: Promise<void> | undefined
 
 export function useMath(needed: boolean) {
   const [, setReady] = useState(!!math)
+  const [failed,fail]=useState(false)
   useEffect(() => {
-    if (!needed || math) return
+    if (!needed || math || failed) return
     let live = true
     loading ??= import('./math').then(m => { math = { remark: [m.remarkMath], rehype: [m.rehypeKatex] } })
-    void loading.then(() => { if (live) setReady(true) }, () => { loading = undefined })
+    void loading.then(() => { if (live) setReady(true) }, () => { loading = undefined; if(live)fail(true) })
     return () => { live = false }
-  }, [needed])
-  return needed ? math : undefined
+  }, [needed,failed])
+  return {math:needed?math:undefined,notice:needed&&!math&&failed?
+    <BlockIssue issue={blockFailure('markdown.math','unavailable')} recover={()=>fail(false)}/>:null}
 }

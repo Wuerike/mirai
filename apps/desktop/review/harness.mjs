@@ -92,7 +92,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-test-previous-session',GTK_THEME:'Adwaita'} : {}
   function startService(path,mode,environmentId,restart=false) {
     const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
-      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_HOME:startHome?'1':'',MIRAI_FIXTURE_RESTART:restart?'1':''}})
+      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_HOME:startHome?'1':'',MIRAI_FIXTURE_RESTART:restart?'1':''}})
     children.push(service)
     return {service,ready:ready(service, `Serviço ${environmentId}`)}
   }
@@ -151,6 +151,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     updates:value=>rpc('updates',value),
     folders:paths=>rpc('folders',paths),
     fileRequests:action=>rpc('fileRequests',action),
+    blockMarkdownEditor:value=>rpc('blockMarkdownEditor',value),
     tabSaveGate:action=>rpc('tabSaveGate',action),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     blockNetwork:()=>rpc('blockNetwork'), secondWindow:()=>rpc('secondWindow'), secondEvaluate:source=>rpc('secondEval',source), secondEval:(fn,...args)=>rpc('secondEval',`(${fn.toString()})(...${JSON.stringify(args)})`),
@@ -160,6 +161,8 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     clickAt: (x,y,count=1,button='left') => rpc('clickAt',{x,y,count,button}), selectAll: () => rpc('selectAll'),
     moveAt: (x,y) => rpc('pointer',{type:'mouseMoved',x,y}),
     x11WindowId: () => rpc('x11WindowId'),
+    closeProbe: options => rpc('closeProbe',options),
+    otherConnection: request => rpc('otherConnection',request),
     async drag(from,to) {
       const press={button:'left',buttons:1,clickCount:1}
       await rpc('pointer',{type:'mousePressed',...press,...from})

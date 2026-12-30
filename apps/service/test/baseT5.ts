@@ -1,3 +1,5 @@
+import {boundProject} from './fixtures/boundProject'
+import {rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {writeFileSync,mkdirSync} from 'node:fs'
 import {protect} from '../src/git/baseStash'
@@ -62,7 +64,8 @@ test('BASE T5 C22 Integração preserva remoto, clone principal e outra worktree
  const path=join(r.dir,'.git','other-tree')
  r.git('worktree','add','-b','untouched',path,r.p.head)
  const before=separate.git('show-ref')
- await r.begin()
+ await assert.rejects(r.begin(),{issue:{code:'baseStale',args:[]}})
+ await start(r.dir,'develop',await preview(r.dir,'develop'))
  assert.equal(r.git('rev-parse','develop'),r.p.commit)
  assert.equal(r.git('rev-parse','untouched'),r.p.head)
  assert.equal(r.git('-C',path,'status','--porcelain'),'')
@@ -156,4 +159,116 @@ test('BASE T5 recuperação preserva o terceiro pai em colisões simples e mista
   assert.equal(r.git('rev-parse','stash@{1}'),unrelated)
   if(mixed)assert.equal(r.git('show','stash:a'),'local')
  }
+})
+
+async function resolution(t:import('node:test').TestContext){
+ const r=await setup(t)
+ const op=await r.begin()
+ assert.ok(op)
+ const {call}=await boundProject(t,r)
+ const {version,data}=await call('base.read',{id:op.id})
+ const payload={id:op.id,version,file:'a',revision:(data as {revision:string}).revision,choice:'text',result:'manual'}
+ const action='base.resolve',operationId='manual'
+ const resolve=()=>call(action,{...payload,operationId})
+ const check=()=>call('base.pending',{action,operationId,payload})
+ return {...r,op,resolve,check,call}
+}
+
+test('Conflito · falha no índice após escrita preserva o texto e exige nova leitura',async t=>{
+ const r=await resolution(t)
+ const lock=join(r.dir,'.git','index.lock')
+ writeFileSync(lock,'busy')
+ try{await assert.rejects(r.resolve())}finally{rmSync(lock)}
+ assert.equal(r.read(),'manual')
+ assert.ok(r.git('ls-files','-u'))
+ assert.equal((await r.check()).status,'changed')
+ await assert.rejects(r.resolve())
+ assert.ok(r.git('ls-files','-u'))
+})
+
+test('Conflito · resolução e conclusão sem resposta são verificadas sem outro merge',async t=>{
+ const r=await resolution(t)
+ const result=await r.resolve()
+ assert.deepEqual(result.files,[])
+ assert.equal((await r.check()).status,'confirmed')
+ const action='base.finish',operationId='finish',payload={id:r.op.id,version:result.version}
+ const finish=()=>r.call(action,{...payload,operationId})
+ assert.equal((await finish()).op,null)
+ const head=r.git('rev-parse','HEAD')
+ assert.deepEqual(await r.call('base.pending',{action,operationId,payload}),{op:null,status:'confirmed'})
+ await assert.rejects(finish())
+ assert.equal(r.git('rev-parse','HEAD'),head)
+ assert.equal(r.read(),'manual')
+})
+
+test('Conflito · edições externas impedem resolver e abortar a versão anterior',async t=>{
+ const r=await resolution(t)
+ const {version}=await r.call('base.read',{id:r.op.id})
+ r.write('novo conteúdo')
+ await assert.rejects(r.resolve())
+ await assert.rejects(r.call('base.abort',{operationId:'cancel',id:r.op.id,version}))
+ assert.equal((await r.check()).status,'changed')
+ assert.equal(r.read(),'novo conteúdo')
+ assert.ok(r.git('ls-files','-u'))
+})
+
+async function interrupted(t:import('node:test').TestContext){
+ const r=repo(t)
+ const id='interrupted'
+ r.write('manual')
+ const stash=await protect(r.dir,id)
+ r.git('stash','apply','--index',stash)
+ const journal=join(r.dir,'.git','mirai-integration.json')
+ const op={stage:'applying',id,branch:'develop',integrated:r.head,head:r.head,commit:r.head,label:'origin/develop',stash}
+ writeFileSync(journal,JSON.stringify(op))
+ const {call}=await boundProject(t,r)
+ const inspect=async()=> (await call('base.pending',{inspectRecovery:true})).op as import('@mirai/contracts').BaseOperation
+ const attempt=async(action:string,operationId:string)=>{
+  const payload={id,version:(await inspect()).version}
+  return {
+   send:()=>call(action,{...payload,operationId}),
+   check:()=>call('base.pending',{action,operationId,payload}),
+  }
+ }
+ return {...r,stash,inspect,attempt}
+}
+
+test('Restauração · retoma sem reaplicar e preserva o stash após resposta perdida',async t=>{
+ const r=await interrupted(t)
+ const resume=await r.attempt('base.resume','resume')
+ await resume.send()
+ assert.equal((await resume.check()).status,'confirmed')
+ assert.equal((await r.inspect()).stage,'recovery')
+ assert.equal((await r.inspect()).stashAvailable,true)
+ const preserve=await r.attempt('base.preserve','close')
+ assert.equal((await preserve.send()).op,null)
+ assert.deepEqual(await preserve.check(),{op:null,status:'confirmed'})
+ await assert.rejects(preserve.send())
+ assert.equal(r.git('rev-parse','stash'),r.stash)
+ assert.equal(r.read(),'manual')
+ assert.equal(r.git('show','stash:a'),'manual')
+})
+
+test('Restauração · stash removido bloqueia encerramento sem perder registro',async t=>{
+ const r=await interrupted(t)
+ await (await r.attempt('base.resume','resume')).send()
+ const preserve=await r.attempt('base.preserve','close')
+ r.git('stash','drop')
+ await assert.rejects(preserve.send())
+ assert.equal((await preserve.check()).status,'changed')
+ assert.equal((await r.inspect()).stashAvailable,false)
+ await assert.rejects((await r.attempt('base.preserve','new')).send())
+ assert.equal((await r.inspect()).stage,'recovery')
+ assert.equal(r.read(),'manual')
+})
+
+test('Restauração · alteração posterior exige revisar antes de retomar',async t=>{
+ const r=await interrupted(t)
+ const resume=await r.attempt('base.resume','resume')
+ r.write('posterior')
+ await assert.rejects(resume.send())
+ assert.equal((await resume.check()).status,'changed')
+ assert.equal((await r.inspect()).stage,'applying')
+ assert.equal(r.git('rev-parse','stash'),r.stash)
+ assert.equal(r.read(),'posterior')
 })

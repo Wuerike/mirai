@@ -273,3 +273,12 @@ test('Skill removida antes da entrega preserva a mensagem nos três caminhos de 
   await call('chat.queue.resume',target)
   await t.waitFor(()=>assert.equal(sent[0]?.text,'texto comum'))
 })
+
+test('Sugestões de comandos distinguem catálogo malformado de lista vazia e permitem nova consulta',async t=>{
+  const {call,first,catalogues,sent}=await nativeCommandFixture(t)
+  catalogues.claude=async()=>[{name:'bad name',description:'SECRET',argumentHint:''}]
+  await assert.rejects(call('chat.commands',first),{issue:{code:'agentInvalidReply',args:['Claude Code']}})
+  catalogues.claude=async()=>[{name:'tools/review',description:'Review',argumentHint:''}]
+  assert.equal((await call('chat.commands',first,{refresh:true})).status,'ready')
+  assert.equal(sent.length,0)
+})

@@ -1,4 +1,6 @@
 import {command,modelCatalogRefreshMs,type CatalogPolicy,type Data,type ProviderName,type Target} from '@mirai/contracts'
+import {checkedCatalog} from './modelRecovery'
+import {detailCall} from '../projects/projectDetails'
 import {useSyncExternalStore} from 'react'
 
 export type CatalogRevisions=Partial<Record<ProviderName,string>>
@@ -24,9 +26,10 @@ export function requestModelCatalog(target:Target,provider:ProviderName,revision
   const pendingKey=JSON.stringify([key,provider,revision,policy==='snapshot',options.model,options.background===true])
   const pending=requests.get(pendingKey)
   if(pending)return pending
-  const request=window.mirai!.command(command(target.sessionId?'chat.models':'providers.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{
-    if(revision!==undefined&&reply.catalogRevision!==revision)return reply
-    const entry=modelCatalogKey(provider,typeof reply.catalogRevision==='string'?reply.catalogRevision:undefined)
+  const request=detailCall(req=>window.mirai!.command(req),command(target.sessionId?'chat.models':'providers.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{
+    checkedCatalog(reply,provider,revision,policy==='snapshot')
+    if(!reply.models)return reply
+    const entry=modelCatalogKey(provider,revision)
     const next=new Map(snapshots.get(key))
     const old=next.get(entry)
     if(typeof old?.catalogConfirmedAt==='number'&&

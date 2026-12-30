@@ -2,7 +2,8 @@ const {updateWindowIcon}=require('../src/windowIcon.ts')
 const {registerUpdateIpc}=require('../src/updates/ipc.ts')
 const {updateFixture}=require('./update-fixture.cjs')
 const {measurePaint}=require('./paint.cjs')
-const { app, BrowserWindow, clipboard, ipcMain, Menu } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu } = require('electron')
+const {confirmWindowClose}=require('../src/closeWindow.ts')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
 const { appendFileSync, existsSync } = require('node:fs')
@@ -26,12 +27,31 @@ async function start() {
     }
     return replaceProfileFile(path,base,next)
   })
+  const {PreferenceExports}=require('../src/preferenceExports.ts')
+  const exportsManager=new PreferenceExports(app.getPath('userData'),async filename=>{
+    if(existsSync(join(dir,'cancel-export')))return
+    if(existsSync(join(dir,'fail-export')))throw Object.assign(Error('private'),{code:'EACCES'})
+    await require('node:fs/promises').mkdir(join(dir,'exports'),{recursive:true})
+    return join(dir,'exports',filename)
+  })
+  ipcMain.handle('preferences:export',async(_,doc,text,id)=>{
+    const result=await exportsManager.save(doc,text,id)
+    if(existsSync(join(dir,'lose-export')))throw Error('reply lost')
+    return result
+  })
+  ipcMain.handle('preferences:exportStatus',(_,id)=>existsSync(join(dir,'fail-export-status'))?{status:'unknown'}:exportsManager.status(id))
   ipcMain.handle('preferences:defaults',(_,settings,keys)=>{if(existsSync(join(dir,'fail-defaults')))throw Error('defaults unavailable');return prefs.writeDefaults(settings,keys)})
-  ipcMain.handle("preferences:firstUse",(_,legacy)=>prefs.firstUse(legacy===true||!process.env.MIRAI_FIXTURE_FRESH_PROFILE))
+  ipcMain.handle("preferences:firstUse",(_,legacy)=>{
+    if(existsSync(join(dir,'fail-first-use')))throw Error('SECRET /private-folder/first-use.json')
+    return prefs.firstUse(legacy===true||!process.env.MIRAI_FIXTURE_FRESH_PROFILE)
+  })
   ipcMain.handle("preferences:finishFirstUse",(_,status)=>prefs.finishFirstUse(status))
-  ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
+  ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>{
+    if(existsSync(join(dir,'fail-preference-open')))throw Error('SECRET /private-folder/settings.json')
+    return prefs.open(settings,keys,initialize)
+  })
   ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
-  ipcMain.handle("preferences:pair",(_,base,next)=>prefs.savePair(base,next))
+  ipcMain.handle("preferences:pair",(_,base,next,strict)=>prefs.savePair(base,next,strict===true))
   app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'
@@ -45,6 +65,7 @@ async function start() {
   // Windows can clamp the initial bounds to the runner's display.
   if(!visible)window.setContentSize(options.width,options.height)
   if(process.platform!=='darwin')ipcMain.handle('mirai:titleBarColors',(event,color,symbolColor,accent)=>{
+    if(existsSync(join(dir,'fail-title-colors')))throw Error('SECRET /private-folder/colors')
     BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({color,symbolColor})
     updateWindowIcon(BrowserWindow.fromWebContents(event.sender),accent,resolve('dist/ui/mirai.png'))
   })
@@ -52,12 +73,14 @@ async function start() {
   const environment=(id,path)=>({id,connect:async()=>{
     if (existsSync(join(path,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
     const socket = await discover(path,true)
+    if(!socket)throw appError("serviceDisconnected")
     return new LineClient(socket, socket)
   }})
   const environments=[environment('test',dir)]
   if(process.env.MIRAI_FIXTURE_LINUX_REVEAL)environments[0].reveal=revealFolder
   if(process.env.MIRAI_FIXTURE_SECONDARY)environments.push(environment('secondary',process.env.MIRAI_FIXTURE_SECONDARY))
   const api = new Gateway(environments)
+  let otherConnection
   const streams = new Map()
   const updates = process.env.MIRAI_FIXTURE_UPDATES ? updateFixture(dir,app.getPath('userData')) : undefined
   registerUpdateIpc(ipcMain,()=>streams,updates?.controller)
@@ -65,16 +88,27 @@ async function start() {
     updates?.controller.dispose()
     for(const stop of streams.values())stop()
     streams.clear()
+    otherConnection?.dispose()
     api.dispose()
   })
   let pickedFolders=[]
-  ipcMain.handle('mirai:pickFolders',()=>pickedFolders)
+  ipcMain.handle('mirai:pickFolders',()=>existsSync(join(dir,'folder-picker-linux'))
+    ? {code:'installZenityToSelectFolders',args:[]}:pickedFolders)
   let sends = {}
   let fileRequests
   let traceWatchReplies=false, fileSequence=0
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
-    if(request.action==='providers.detect'&&existsSync(join(dir,'agent-detection-failure')))return {ok:false,error:'Falha de detecção no ensaio'}
+    if(request.action==='catalog.list'&&existsSync(join(dir,'catalog-read-failure'))){
+      appendFileSync(join(dir,'catalog-read-refusals'),'refused\n')
+      return {ok:false,error:'EACCES: SECRET /private-folder/catalog'}
+    }
+    if(request.action==='draft.list'&&existsSync(join(dir,'draft-list-failure')))return {ok:false,error:'SECRET /private/notes.txt'}
+    if(request.action==='draft.put'&&existsSync(join(dir,'draft-storage-full')))
+      return {ok:false,error:'ENOSPC /private-folder/',issue:{code:'draftStorageFull',args:[]}}
+    if(request.action==='terminal.languages'&&existsSync(join(dir,'fail-terminal-languages')))return {ok:false,error:'SECRET /private-folder/'}
+    if(request.action==='tabs.read'&&existsSync(join(dir,'tab-read-failure')))return {ok:false,error:'SECRET'}
+    if(['providers.detect','providers.status'].includes(request.action)&&existsSync(join(dir,'agent-detection-failure')))return {ok:false,error:'Falha de detecção no ensaio'}
     if(request.action==='desktop.environments'&&existsSync(join(dir,'environment-unavailable')))return {ok:false,error:'Ambiente indisponível no ensaio'}
     if(request.action==='session.resume'&&existsSync(join(dir,'session-resume-failure')))
       return {ok:false,error:'Retomada interrompida no ensaio'}
@@ -118,7 +152,10 @@ async function start() {
   ipcMain.handle('mirai:menuFocus',(event,value)=>event.sender.setIgnoreMenuShortcuts(value===true))
   ipcMain.handle('mirai:menuBindings',()=>menuBindings())
   ipcMain.handle('mirai:runMenuCommand',(event,role)=>runMenuCommand(role,event.sender))
-  ipcMain.handle('mirai:setLocale',(_event,value)=>language.set(value))
+  ipcMain.handle('mirai:setLocale',(_event,value)=>{
+    if(existsSync(join(dir,'fail-native-locale')))throw Error('SECRET /private-folder/locale')
+    return language.set(value)
+  })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     streams.set(id, api.subscribe(env, after, update => { if(!event.sender.isDestroyed())event.sender.send(`mirai:stream:${id}`, update) }))
   })
@@ -141,6 +178,10 @@ async function start() {
     }
     try {
       let result
+      if(action==='otherConnection'){
+        otherConnection??=new Gateway(environments)
+        result=await otherConnection.request(value,language.value)
+      }
       if (action === 'updates') result = await updates.control(value)
       if(action==='menuShortcuts'||action==='menuKey'){
         const leaves=menu=>menu.items.flatMap(item=>item.submenu?leaves(item.submenu):item.role?[item]:[])
@@ -162,6 +203,11 @@ async function start() {
         } finally { probe.destroy() }
       }
       if(action==='blockNetwork')window.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true}))
+      if(action==='blockMarkdownEditor'){
+        await debug('Network.enable')
+        await debug('Network.setCacheDisabled',{cacheDisabled:value})
+        await debug('Network.setBlockedURLs',{urls:value?['*MarkdownEditor-*.js*']:[]})
+      }
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'secondWindow') {
         secondWindow = new BrowserWindow({...options,show:false,webPreferences:{...options.webPreferences,backgroundThrottling:false,offscreen:true}})
@@ -176,6 +222,20 @@ async function start() {
         if(visible)window.setPosition(0,0)
       }
       if(action==='x11WindowId')result=window.getNativeWindowHandle().readUInt32LE(0)
+      if(action==='closeProbe'){
+        const boxes=[],responses=[]
+        const driver={showMessageBox:async(parent,options)=>{
+          if(parent!==window||boxes.length>=8)throw Error('Unexpected close prompt')
+          const index=boxes.push(options)-1
+          const answer=index===value.nativeIndex
+            ? await dialog.showMessageBox(parent,{...options,signal:AbortSignal.timeout(12000)})
+            : {response:value.choices[index]??0}
+          responses.push(answer.response)
+          return answer
+        }}
+        const allowed=await confirmWindowClose(window,driver,clipboard,language.value,()=>prefs.drain())
+        result={allowed,boxes,responses}
+      }
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
       if (action === 'fileRequests') {

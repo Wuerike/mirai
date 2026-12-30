@@ -1,6 +1,8 @@
 import {appError,type Command,type ConflictFile} from '@mirai/contracts'
-import {createHash} from 'node:crypto'
-import {lstat,readFile,writeFile} from 'node:fs/promises'
+import {ensureNoDrafts} from '../files/transferVersions'
+import {conflictVersion} from './conflictVersion'
+import {createHash,randomUUID} from 'node:crypto'
+import {lstat,readFile,writeFile,rename,rm} from 'node:fs/promises'
 import {runBinaryTool} from '../environment/process'
 import {nativeTools} from '../environment/native'
 import {resolveInside,readyCheckout} from '../files/files'
@@ -36,13 +38,20 @@ export async function readConflict(path:string,id:string,file:string):Promise<Co
  return {file,revision,binary,ancestor:text(1),mine:text(2),incoming:text(3),result:text(0)}
 }
 
-export function resolveFile(path:string,id:string,file:string,revision:string,choice:string,result?:unknown){
+export function resolveFile(path:string,id:string,file:string,revision:string,choice:string,result?:unknown,check?:()=>Promise<void>){
  return exclusive(path,async()=>{
+  await check?.()
   const data=await readConflict(path,id,file)
   if(data.revision!==revision)throw appError('baseStale')
   if(choice==='text'&&!data.binary&&typeof result==='string'){
    const {full}=await resolveInside({base:path,project:true},file,'new')
-   await writeFile(full,result)
+   const temporary=full+'.mirai-'+randomUUID()
+   const mode=(await lstat(full).catch(error=>{if(error.code!=='ENOENT')throw error}))?.mode
+   try{
+    await writeFile(temporary,result,{flag:'wx',mode})
+    if((await readConflict(path,id,file)).revision!==revision)throw appError('baseStale')
+    await rename(temporary,full)
+   }finally{await rm(temporary,{force:true})}
   }else if(choice==='mine'||choice==='incoming'){
    if(data[choice]===null){
     await git(path,['rm','-f','--',file])
@@ -54,13 +63,16 @@ export function resolveFile(path:string,id:string,file:string,revision:string,ch
  })
 }
 
-export async function conflictCommand(store:Store,req:Command){
+export async function conflictCommand(store:Store,req:Command,check?:()=>Promise<void>){
  assertWritable(store,req.target)
  const {path}=readyCheckout(store,req.target)
  const {id,file,revision,choice,result}=req.payload
  const op=await validate(path,String(id))
- if(req.action==='base.resolve')await resolveFile(path,op.id,String(file),String(revision),String(choice),result)
+ if(req.action==='base.resolve')await resolveFile(path,op.id,String(file),String(revision),String(choice),result,async()=>{
+  await check?.()
+  ensureNoDrafts(store,req.target,[String(file)])
+ })
  const files=(await git(path,['diff','--name-only','--diff-filter=U','-z'])).split('\0').filter(Boolean)
  const selected=req.action==='base.read'&&files.includes(String(file))?String(file):files[0]
- return {op,files,data:selected?await readConflict(path,op.id,selected):null}
+ return {op,files,version:await conflictVersion(path),data:selected?await readConflict(path,op.id,selected):null}
 }

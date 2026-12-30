@@ -1,7 +1,7 @@
 import { formats } from '../ui/format'
 /** The explorer's rules: order, projection to rows, reveal, selection, keyboard and search. Pure, so tests reach them. */
 
-export interface Entry { name: string; directory: boolean }
+export interface Entry { name: string; directory: boolean; identity?:string }
 /** What a folder's read left: its entries, or the error to show in their place. */
 export interface Folder { entries?: Entry[]; error?: string }
 export type Cache = Record<string, Folder>
@@ -51,6 +51,9 @@ export function projectRows(cache: Cache, expanded: ReadonlySet<string>, input?:
     const read = cache[folder]
     if (read?.error) { rows.push({ kind: 'error', path: `${folder}\0error`, message: read.error, depth }); return }
     field(folder, depth)
+    if(input?.mode==='rename'&&parentPath(input.path)===folder&&!read?.entries?.some(entry=>entry.name===baseName(input.path))){
+      rows.push({kind:'input',path:input.path,parent:folder,mode:'rename',name:baseName(input.path),depth})
+    }
     for (const entry of sortEntries(read?.entries ?? [])) {
       const path = joinPath(folder, entry.name)
       if (input?.mode === 'rename' && input.path === path) {

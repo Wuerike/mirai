@@ -1,15 +1,21 @@
-import { Select, Input, Button } from '../ui'
+import {Notice,Recovery, Select, Input, Button, Dialog, DialogFooter } from '../ui'
+import {FieldProblem} from './FieldProblem'
+import {preferenceInput,type FieldEdit,type FieldProblemKind} from './preferenceField'
+import {SettingsIssue} from './SettingsIssue'
 import {preferenceKeys,ResetAction} from './settingsReset'
 import {t} from './text'
 import {useLocale} from './locale'
 import {ImportPreview} from "./ImportPreview"
 import type {EditorHandle} from '../files/editorTypes'
-import {readConfig} from '../../../../packages/contracts/src/jsonc'
-import {lazy,Suspense,useEffect,useRef,useState} from 'react'
-import {choices,defaults,labels,preferenceCatalog,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
+import {appError} from '@mirai/contracts'
+import {DocumentEditor} from '../files/DocumentEditor'
+import {JsonIssue} from './JsonIssue'
+import {jsonController} from './jsonRecovery'
+import type {ActionReport} from '../tabs/tabRecovery'
+import {useSyncExternalStore,useRef,useState} from 'react'
+import {choices,labels,preferenceCatalog,fontSizeRange,isFontSize} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
 import {PreferenceRow,SettingsGroup,SettingsSection,SettingsRow,settingDescription,type PreferenceKey} from './SettingsRow'
-const Editor=lazy(()=>import('../files/CodeEditor'))
 const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'editor.fontFamily':'fontEditor',
   'editor.fontSize':'sizeEditor',
@@ -19,111 +25,183 @@ const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'terminal.integrated.fontFamily':'fontShell',
   'terminal.integrated.fontSize':'sizeShell',
 }
-function Property({name,value}:{name:PreferenceKey,value:unknown}){
- const autosave=useProfile().autosaves.preferences
- const formatted=String(value)
- const [draft,setDraft]=useState(formatted)
+// Keep unfinished input while a section or a search result is unmounted.
+const edits=new Map<string,FieldEdit>()
 
+function Property({name,value}:{name:PreferenceKey,value:unknown}){
+ const {pending,invalidFields,autosaves}=useProfile()
+ const autosave=pending[name]
+ const current=String(value)
+ const previous=String(autosave?.requested??value)
+ const [edit,setEdit]=useState(()=>edits.get(name))
+ const [invalid,setInvalid]=useState(false)
+ const field=useRef<HTMLInputElement>(null)
  const locale=useLocale()
  const title=preferenceNames[name]?t(preferenceNames[name]):preferenceCatalog[name].title[locale]
  const font=isFontSize(name)
  const options=choices[name]??(typeof value==='boolean'?['true','false']:undefined)
- const [err,setErr]=useState('')
- useEffect(()=>{setDraft(formatted);setErr('')},[formatted])
- const failed=autosave?.phase==='failed'&&autosave.field===name
- const describedBy=settingDescription(name,failed||!!err)
- function apply(){
-  try{
-   const input=typeof value==='number'?Number(draft):draft
-   if(invalidSetting({[name]:input})){setErr(t('fontSizeInvalid',title));return}
-   setErr('')
-   void updateSettings({[name]:input})
-  }catch{setErr(t('invalidPreference',title))}
+ const checked=edit&&preferenceInput(name,edit,current,previous)
+ const problem:FieldProblemKind|undefined=checked?.kind==='changed'?'changed':invalid?'invalid':
+   edit?.checked&&(checked?.kind==='size'||checked?.kind==='family')?checked.kind:undefined
+ const failed=autosave?.phase==='failed'
+ const repairing=invalidFields.includes(name)
+ const describedBy=problem?name+'-problem':settingDescription(name,failed||repairing)
+ function change(next?:FieldEdit){
+  if(next)edits.set(name,next)
+  else edits.delete(name)
+  setEdit(next)
+  setInvalid(false)
  }
- return <PreferenceRow name={name} id={name} title={title} error={(failed||!!err)&&<>
- {failed&&<div className="save-failure" role="alert">
- {t('settingsSaveFailed')} <Button onClick={autosave.retry}>{t('retryProjectPreparation')}</Button></div>}
- {err&&<span role="alert">{err}</span>}
- </>}>
- {options?<Select aria-describedby={describedBy} id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
+ function restore(){
+  change()
+  field.current?.focus()
+ }
+ function apply(){
+  if(!edit||!checked||checked.kind==='changed')return
+  if(checked.kind==='unchanged'){change();return}
+  if(checked.kind!=='ready'){change({...edit,checked:true});return}
+  try{
+   void updateSettings({[name]:checked.input})
+   change()
+  }catch{setInvalid(true)}
+ }
+ return <PreferenceRow name={name} id={name} title={title} resetDisabled={!!edit||failed}
+  error={(failed||!!problem||repairing)&&<>
+   {failed&&autosave.issue&&autosave.retry&&<SettingsIssue place="field" field={name} issue={autosave.issue}
+     busy={!!edit} recover={autosave.retry}/>}
+   {problem&&<FieldProblem id={name+'-problem'} title={title} kind={problem} restore={restore} review={()=>{
+    if(edit)change({...edit,base:current})
+    field.current?.focus()
+   }}/>}
+   {repairing&&!edit&&!failed&&<div className="preference-repair">
+    <span>{t('fontRepairHint')}</span>
+    <Button size="sm" data-repair-preference disabled={autosaves.preferences?.phase==='saving'}
+      onClick={()=>void updateSettings({[name]:value})}>{t('fontApplyCurrent')}</Button>
+   </div>}
+  </>}>
+ {options?<Select aria-describedby={describedBy} id={name} name={name} autoComplete="off" spellCheck={false} value={previous}
+  onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
  {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</Select>:
- <Input {...(font?fontSizeRange:{})} aria-describedby={describedBy} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>{setDraft(e.target.value);if(e.target.value===formatted)setErr('')}} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
+ <Input {...(font?fontSizeRange:{})} ref={field} data-preference-draft={!!edit} aria-describedby={describedBy}
+   aria-invalid={!!problem} id={name} name={name} autoComplete="off" spellCheck={false}
+   type={typeof value==='number'?'number':'text'} value={edit?.text??previous}
+   onChange={e=>change(e.target.value===previous&&edit?.base===current?undefined:{text:e.target.value,base:edit?.base??current})}
+   onBlur={apply} onKeyDown={e=>{
+    if(e.nativeEvent.isComposing)return
+    if(e.key==='Escape'&&edit){e.preventDefault();e.stopPropagation();restore()}
+    if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}
+   }}/>}
  {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
  </PreferenceRow>
 }
+const documents=jsonController(async reference=>{
+ if(reference){
+  const {defaultFiles}=await import('./defaultFiles')
+  return defaultFiles(true)
+ }
+ if(!window.mirai?.openPreferences)throw appError('serviceDisconnected')
+ return window.mirai.openPreferences('{}','[]',false)
+},async(file,verify)=>{
+ let failure:ActionReport|undefined
+ const ok=await saveDocument(file.doc,file.text,file.base,undefined,(_,issue)=>{failure=issue},'advanced',verify)
+ return failure??ok
+})
+
+export function useAdvancedDocument(){
+ return useSyncExternalStore(documents.subscribe,()=>{
+  const file=documents.get().file
+  return file?.reference?undefined:file?.doc
+ })
+}
+
 export function JsonSettings({advanced=false}:{advanced?:boolean}){
- const state=useProfile()
- const [problem,setProblem]=useState('')
- const [loading,setLoading]=useState(false)
- const [saveError,setSaveError]=useState('')
+ return advanced?<AdvancedSettings/>:<section className="preferences-panel"><PreferenceFields/></section>
+}
+function AdvancedSettings(){
+ const {file,problem,issue,opening,busy}=useSyncExternalStore(documents.subscribe,documents.get)
+ const [discard,confirm]=useState(false)
+ const recoveryAction=useRef<HTMLButtonElement>(null)
  const editor=useRef<EditorHandle>(null)
- const invalidKey=Object.hasOwn(defaults,saveError)
- const position=/\b(\d+):(\d+)\s+(\w+)/.exec(saveError)
- function failure(error:unknown){
-   const text=String(error)
-   setSaveError(text)
-   const match=/\b(\d+):(\d+)\s+/.exec(text)
-   if(match)editor.current?.reveal?.(Number(match[1]),Number(match[2]))
+ const unknown=issue?.outcome==='unknown'
+ const title=(doc:'settings'|'keys')=>doc==='keys'?'keybindings.json':'settings.json'
+ const focusButton=()=>{
+  if(!file)return
+  const selector='['+(file.reference?'data-defaults':'data-json')+'='+file.doc+']'
+  requestAnimationFrame(()=>{
+   if(document.activeElement===document.body)document.querySelector<HTMLElement>('.settings-file '+selector)?.focus()
+  })
  }
- const [file,setFile]=useState<{reference?:boolean,doc:'settings'|'keys',base:string,text:string}>()
- async function showDefaults(doc:'settings'|'keys'){
-  setLoading(true)
-  setProblem('')
-  try{
-   const {defaultFiles}=await import('./defaultFiles')
-   const files=await defaultFiles()
-   setFile({doc,reference:true,text:files[doc],base:files[doc]})
-  }catch{setProblem(t('defaultsError'))}
-  finally{setLoading(false)}
+ function close(){
+  confirm(false)
+  documents.close()
+  focusButton()
  }
- async function showFile(doc:'settings'|'keys'){
-  setLoading(true);setProblem('')
-  try{
-   const files=await window.mirai?.openPreferences?.('{}','[]',false)
-   const text=files?.[doc]??state[doc]
-   setFile({doc,base:text,text})
-  }catch(error){setProblem(String(error))}
-  finally{setLoading(false)}
+ function reveal(){
+  if(problem)editor.current?.reveal?.(problem.line,problem.column)
  }
- if(file)return <section className="settings-file">
- <header className="settings-file-heading">
- <h3>{file.reference?'default-':''}{file.doc==='keys'?'keybindings.json':'settings.json'}</h3>
- {file.reference?<p>{t('defaultsReadOnly')}</p>:<p>{file.doc==='keys'?t('editKeysHelp'):t('editSettingsHelp')}</p>}
- <p>{file.reference?t('codeSearchHint'):t('jsonSuggestions')}</p>
- </header>
- <div className="settings-code"><Suspense fallback={t('loadingCodeEditor')}><Editor handle={editor} readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>{setSaveError('');setFile({...file,text})}}/></Suspense></div>
-  {saveError&&<div className="json-save-error">
-    <p role="alert">{invalidKey?t(isFontSize(saveError)?'fontSizeInvalid':'invalidPreference',saveError):position?t(position[3]==='InvalidSymbol'?'jsonInvalidSymbol':'jsonInvalidPosition',position[1],position[2],file.doc==='keys'?'keybindings.json':'settings.json'):t('settingsSaveFailed')}</p>
-    {!invalidKey&&<details><summary>{t('technicalInfo')}</summary><code style={{userSelect:'text'}}>{saveError}</code>
-      <Button onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('copyDiagnostics')}</Button>
-    </details>}
-  </div>}
- <div className="settings-actions"><Button data-close-json onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</Button>
- {!file.reference&&<Button variant="primary" onClick={async()=>{setSaveError('')
-  try{
-   const parsed=readConfig(file.text,file.doc==='keys')
-   if(file.doc==='settings'){
-    const invalid=invalidSetting(parsed as Record<string,unknown>)
-    if(invalid){setSaveError(invalid);return}
-   }
-  }catch(err){failure(err);return}
-  if(await saveDocument(file.doc,file.text,file.base,undefined,failure,'advanced'))setFile(undefined)}}>{t('save')}</Button>}</div>
+ async function save(){
+  await documents.save()
+  const next=documents.get()
+  if(!next.file)focusButton()
+  else if(next.problem||next.issue)requestAnimationFrame(()=>{
+   if(document.activeElement===document.body)recoveryAction.current?.focus({preventScroll:true})
+  })
+ }
+ if(file){
+  const name=title(file.doc)
+  const message=problem&&(problem.kind==='preference'&&problem.key?t(isFontSize(problem.key)?'fontSizeInvalid':'invalidPreference',problem.key):
+    problem.kind==='shape'?t(file.doc==='keys'?'jsonExpectedArray':'jsonExpectedObject'):
+    t(problem.kind==='binding'?'jsonInvalidBinding':problem.symbol?'jsonInvalidSymbol':'jsonInvalidPosition',String(problem.line),String(problem.column),name))
+  return <section className="settings-file">
+   <header className="settings-file-heading">
+    <h3>{file.reference?'default-':''}{name}</h3>
+    {file.reference?<p>{t('defaultsReadOnly')}</p>:<p>{file.doc==='keys'?t('editKeysHelp'):t('editSettingsHelp')}</p>}
+    <p>{file.reference?t('codeSearchHint'):t('jsonSuggestions')}</p>
+   </header>
+   <div className="settings-code" inert={busy}>
+    <DocumentEditor handle={editor} readOnly={file.reference||unknown} path={name} value={file.text} onChange={documents.edit}/>
+   </div>
+   {problem&&<Recovery><div className="json-save-error settings-issue save-failure" data-kind={problem.kind}>
+    <Notice tone="warn" actions={<>
+     <Button ref={recoveryAction} size="sm" onClick={reveal}>{t('jsonLocate',String(problem.line),String(problem.column))}</Button>
+    </>}>
+     <span role="alert">{message}</span>
+    </Notice>
+   </div></Recovery>}
+   {issue&&<JsonIssue actionRef={recoveryAction} issue={issue} busy={busy} recover={()=>void save()}/>}
+   <div className="settings-actions">
+    <Button data-close-json disabled={!!busy||unknown} onClick={()=>{if(file.text!==file.base)confirm(true);else close()}}>
+     {file.reference?t('returnSettings'):t('cancel')}
+    </Button>
+    {!file.reference&&<Button variant="primary" data-save-json disabled={!!busy||!!issue} onClick={()=>void save()}>{t(busy?'saving':'save')}</Button>}
+   </div>
+   {discard&&<Dialog label={t('jsonDiscard')} onClose={()=>confirm(false)}>
+     <h2>{t('jsonDiscard')}</h2>
+     <p>{t('jsonDiscardHint',name)}</p>
+     <DialogFooter>
+      <Button onClick={()=>confirm(false)}>{t('jsonContinue')}</Button>
+      <Button data-discard-json onClick={close}>{t('jsonDiscardButton')}</Button>
+     </DialogFooter>
+   </Dialog>}
+  </section>
+ }
+ return <section className="settings-file">
+  <p className="page-lede">{t('customFilesHint')}</p>
+  <SettingsGroup title={t('preferenceFiles')}>
+   {(['settings','keys'] as const).map(doc=><SettingsRow key={doc}
+     title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')}
+     description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}
+     error={issue&&opening?.doc===doc&&<JsonIssue issue={issue} busy={busy} recover={()=>void documents.open(doc,opening.reference)}/>}>
+     <div className="settings-actions">
+      <Button disabled={busy} data-defaults={doc} onClick={()=>void documents.open(doc,true)}>{t('viewDefaults')}</Button>
+      <Button disabled={busy} data-json={doc} onClick={()=>void documents.open(doc,false)}>{t('editPreferenceFile')} {title(doc)}</Button>
+     </div>
+   </SettingsRow>)}
+  </SettingsGroup>
+  {busy&&<p role="status">{t(opening?.reference?'loadingDefaults':'loading')}</p>}
+  <ImportPreview/>
+  <SettingsGroup title={t('settingsRestoration')}><SettingsRow title={t('restoreAllSettingsHint')}><ResetAction keys={preferenceKeys()} scope="global" shortcuts/></SettingsRow></SettingsGroup>
  </section>
- if(advanced)return <section className="settings-file">
- <p className="page-lede">{t('customFilesHint')}</p>
- <SettingsGroup title={t('preferenceFiles')}>
- {(['settings','keys'] as const).map(doc=><SettingsRow key={doc} title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')} description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}>
- <div className="settings-actions">
- <Button disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</Button>
- <Button disabled={loading} data-json={doc} onClick={()=>void showFile(doc)}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</Button></div>
- </SettingsRow>)}
- </SettingsGroup>
- {loading&&<p role="status">{t('loadingDefaults')}</p>}
- {problem&&<p role="alert">{problem}</p>}
- <ImportPreview/>
- <SettingsGroup title={t('settingsRestoration')}><SettingsRow title={t('restoreAllSettingsHint')}><ResetAction keys={preferenceKeys()} scope="global" shortcuts/></SettingsRow></SettingsGroup>
- </section>
- return <section className="preferences-panel"><PreferenceFields/></section>
 }
 export function PreferenceFields({filter}:{filter?:Set<string>}){
  const {values}=useProfile()

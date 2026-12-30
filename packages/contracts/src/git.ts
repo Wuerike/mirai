@@ -52,5 +52,10 @@ export type FileDiffVersions =
 
 export type BaseInfo={label:string;local?:boolean;choices?:string[];count?:number;commit?:string;head?:string}
 export type BasePreviewData={label:string;commit:string;head:string;branch:string;files:string[];commits:string[];conflicts:string[]|null;dirty:boolean;revision:string}
-export type BaseOperation={id:string;collisions?:string[];stage:'recovery'|'protect'|'integrate'|'merge'|'aborting'|'restore'|'applying'|'restoreConflict'|'release';head:string;commit:string;branch:string;label:string;stash?:string;integrated?:string}
+export type BaseOperation={id:string;version?:string;stashAvailable?:boolean;collisions?:string[];stage:'recovery'|'protect'|'integrate'|'merge'|'aborting'|'restore'|'applying'|'restoreConflict'|'release';head:string;commit:string;branch:string;label:string;stash?:string;integrated?:string}
 export type ConflictFile={file:string;revision:string;binary:boolean;ancestor:string|null;mine:string|null;incoming:string|null;result:string|null}
+
+/** A canonical GitHub origin, without credentials, redirects or a query string. */
+export function githubRepository(value:string){
+  return /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(value)&&new URL(value).href===value
+}

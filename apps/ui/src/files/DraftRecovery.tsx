@@ -1,42 +1,100 @@
-import { Button, Dialog } from '../ui'
-import {useState} from 'react'
-import {command, type WorkspaceTab} from '@mirai/contracts'
-import {errorText} from '../ui/useAction'
+import {Recovery,Button,Dialog,Notice} from '../ui'
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
+import type {WorkspaceTab} from '@mirai/contracts'
+import {Details} from '../tabs/TabRecoveryNotice'
+import {classify,type ActionReport} from '../tabs/tabRecovery'
 import {t} from '../settings/text'
+import {readComparison,releaseCopy,sharedCopy} from './draftCopy'
 
 type FileTab=Extract<WorkspaceTab,{kind:'file'}>
 
-export function DraftRecovery({file,text,disk}:{file:FileTab;text:string;disk?:string}){
-  const [compare,setCompare]=useState(false)
-  const [busy,setBusy]=useState(false)
-  const [saved,setSaved]=useState('')
-  const [error,setError]=useState('')
-  async function copy(){
-    setBusy(true);setError('');setSaved('')
-    const dot=file.path.lastIndexOf('.')
-    const split=dot>file.path.lastIndexOf('/')+1?dot:file.path.length
-    try{
-      for(let i=1;i<=100;i++){
-        const path=file.path.slice(0,split)+'-'+t('copySuffix')+'-'+i+file.path.slice(split)
-        try{
-          await window.mirai!.command(command('files.create',file.target,{path,content:text}))
-          setSaved(path)
-          return
-        }catch(err){if(!/EEXIST/.test(String(err))||i===100)throw err}
-      }
-    }catch(err){setError(errorText(err))}
-    finally{setBusy(false)}
+function guidance({operation,cause,outcome}:ActionReport){
+  if(operation==='files.read')return cause==='ENOENT'?'copyCompareMissing':'copyCompareFailed'
+  if(outcome==='changed')return 'copyDestinationChanged'
+  if(outcome==='unknown')return cause==='operationInProgress'?'copyInProgress':'copyUnconfirmed'
+  switch(cause){
+    case 'activityArchived':return 'copyArchived'
+    case 'ENOENT':case 'ENOTDIR':case 'activityFolderUnavailable':case 'worktreeUnavailableInThisActivity':
+    case 'checkoutUnavailableInThisActivity':return 'copyFolder'
+    case 'anItemWithThatNameAlreadyExists':return 'copyTaken'
+    case 'invalidName':case 'reservedFileName':return 'copyNameInvalid'
+    case 'pathOutsideTheSelectedArea':case 'linkOutsideTheFileTree':case 'invalidPath':case 'fileOutsideTheActivity':return 'nameOutside'
+    case 'ENOSPC':return 'nameStorageFull'
+    case 'EACCES':return 'copyDenied'
+    default:return 'copyNotSaved'
   }
+}
+
+export function DraftCopyIssue({issue,recovery,busy=false}:{issue:ActionReport;recovery?:()=>void;busy?:boolean}){
+  const [details,show]=useState(false)
+  return <Recovery><div className="draft-copy-issue" data-operation={issue.operation} data-outcome={issue.outcome} data-density="compact">
+    <Notice tone="warn" actions={<>
+      {recovery&&<Button size="sm" disabled={busy} onClick={recovery}>{t(issue.outcome==='unknown'?'checkDraftCopy':'tryAgain')}</Button>}
+      <Button variant="ghost" size="sm" onClick={()=>show(true)}>{t('tabDetails')}</Button>
+    </>}>
+      <p role="alert">{t(guidance(issue))}</p>
+    </Notice>
+    {details&&<Details issue={issue} close={()=>show(false)}/>}
+  </div></Recovery>
+}
+
+export function DraftRecovery({file,text,canCompare,onBusy,onPending,onCopied,active=true}:{
+  file:FileTab;text:string;canCompare:boolean;onBusy?:(busy:boolean)=>void;onPending?:(pending:boolean)=>void
+  onCopied?:(path:string)=>void;active?:boolean
+}){
+  const controller=sharedCopy(file)
+  const state=useSyncExternalStore(controller.subscribe,controller.get)
+  const [compare,setCompare]=useState<{text:string;disk:string}>()
+  const [readError,setReadError]=useState<ActionReport>()
+  const [reading,setReading]=useState(false)
+  const [retained,setRetained]=useState(false)
+  const locked=useRef(false)
+  const {saved,issue}=state
+  const check=issue?.outcome==='unknown'
+  const busy=state.busy||reading
+  const copied=saved?.text===text
+  useLayoutEffect(()=>{if(copied)onCopied?.(saved.path)},[copied,onCopied,saved])
+  // A watcher can resolve the original conflict while the copy is being checked.
+  useLayoutEffect(()=>{
+    if(active)setRetained(false)
+    else if(state.busy||check)setRetained(true)
+  },[active,state.busy,check])
+  useLayoutEffect(()=>{onBusy?.(busy);return ()=>onBusy?.(false)},[onBusy,busy])
+  useLayoutEffect(()=>{onPending?.(check);return ()=>onPending?.(false)},[onPending,check])
+  useEffect(()=>()=>releaseCopy(file),[file])
+  async function copy(){
+    if(busy||copied)return
+    await controller.save(text,t('copySuffix'))
+    releaseCopy(file)
+  }
+  async function compareDisk(){
+    if(busy||locked.current)return
+    locked.current=true
+    setReading(true)
+    try{
+      const current=await readComparison(file,request=>window.mirai!.command(request))
+      setCompare({text,disk:current})
+      setReadError(undefined)
+    }catch(error){
+      const operation='files.read'
+      setReadError({intent:'compareDraft',operation,cause:classify(error),outcome:'unavailable',attempts:[{operation,result:'failed'}]})
+    }finally{locked.current=false;setReading(false)}
+  }
+  if(!active&&!retained&&!check&&!busy&&!compare)return null
   return <div className="draft-recovery">
-    <Button disabled={busy} onClick={()=>void copy()}>{t('saveCopy')}</Button>
-    {disk!==undefined&&<Button onClick={()=>setCompare(true)}>{t('compareDisk')}</Button>}
-    {saved&&<span role="status">{t('copySaved',saved)}</span>}
-    {error&&<span role="alert">{error}</span>}
-    {compare&&<Dialog label={t('compareDisk')} className="draft-comparison" onClose={()=>setCompare(false)}>
+    <Button aria-disabled={busy||copied} aria-busy={state.busy} onClick={()=>void copy()}>
+      {t(state.busy?'loading':check?'checkDraftCopy':issue?.outcome==='changed'||saved&&!copied?'copyAnother':'saveCopy')}
+    </Button>
+    {canCompare&&<Button aria-disabled={busy} aria-busy={reading} onClick={()=>void compareDisk()}>{t(reading?'loading':'compareDisk')}</Button>}
+    {saved&&!onCopied&&<span role="status">{t(copied?'copySaved':'copyPrevious',saved.path)}</span>}
+    {issue&&<DraftCopyIssue issue={issue} busy={busy} recovery={check?()=>void copy():undefined}/>}
+    {canCompare&&readError&&<DraftCopyIssue issue={readError} busy={busy} recovery={()=>void compareDisk()}/>}
+    {retained&&!active&&!busy&&!check&&<Button size="sm" variant="ghost" onClick={()=>setRetained(false)}>{t('close')}</Button>}
+    {compare&&<Dialog label={t('compareDisk')} className="draft-comparison" onClose={()=>setCompare(undefined)}>
       <h2>{t('compareDisk')}</h2>
-      <div><section><h3>{t('diskVersion')}</h3><pre>{disk}</pre></section>
-        <section><h3>{t('draft')}</h3><pre>{text}</pre></section></div>
-      <Button onClick={()=>setCompare(false)}>{t('close')}</Button>
+      <div><section><h3>{t('diskVersion')}</h3><pre>{compare.disk}</pre></section>
+        <section><h3>{t('draft')}</h3><pre>{compare.text}</pre></section></div>
+      <Button onClick={()=>setCompare(undefined)}>{t('close')}</Button>
     </Dialog>}
   </div>
 }

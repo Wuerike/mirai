@@ -9,11 +9,11 @@ import {isRecord} from '@mirai/contracts'
 import {openCodeProgram} from './opencode'
 import {accountKey,failed,reading,windowUsage,type HoldUsage,type UsageReading,type UsageBalance} from './usage'
 
-interface Credential {key:string; explicitGo:boolean; org?:string}
+interface Credential {key:string; org?:string}
 export function openCodeCredential(auth:unknown,environmentKey:string|undefined):Credential|null {
   const go=isRecord(auth)?auth['opencode-go']:null
-  if(isRecord(go)&&go.type==='api'&&typeof go.key==='string'&&go.key.trim())return {key:go.key.trim(),explicitGo:true}
-  return environmentKey?.trim()?{key:environmentKey.trim(),explicitGo:false}:null
+  if(isRecord(go)&&go.type==='api'&&typeof go.key==='string'&&go.key.trim())return {key:go.key.trim()}
+  return environmentKey?.trim()?{key:environmentKey.trim()}:null
 }
 
 export async function windowsProfileCommand(paths=(process.env.PATH??'').split(delimiter),exists=(path:string)=>access(path).then(()=>true,()=>false)){
@@ -49,19 +49,25 @@ async function configuredCredential(cwd?:string):Promise<Credential|null>{
     inline=win.inline;key=win.key
   }
   const directory=join(dataHome,'opencode')
-  const content=inline || await readFile(join(directory,'auth.json'),'utf8').catch(()=> '{}')
+  const content=inline || await readFile(join(directory,'auth.json'),'utf8').catch(error=>{
+    if(error.code==='ENOENT')return '{}'
+    throw error
+  })
   const active=openCodeCredential(JSON.parse(content),key)
   if(active || inline)return active
   // 1.x keeps the active Console organization separately from /connect API keys.
   const path=join(directory,'opencode.db')
-  if(!await access(path).then(()=>true,()=>false))return null
+  try{await access(path)}catch(error){
+    if(error instanceof Error&&'code' in error&&error.code==='ENOENT')return null
+    throw error
+  }
   const db=new DatabaseSync(path,{readOnly:true})
   try{
     const row=db.prepare('SELECT a.url,a.access_token,a.token_expiry,s.active_org_id FROM account_state s JOIN account a ON a.id=s.active_account_id LIMIT 1').get()
     if(!row || typeof row.url!=='string'||typeof row.access_token!=='string'||typeof row.active_org_id!=='string'||!row.active_org_id)return null
     if(new URL(row.url).origin!=='https://opencode.ai')return null
-    return {key:row.access_token,org:row.active_org_id,explicitGo:false}
-  }catch{return null}finally{db.close()}
+    return {key:row.access_token,org:row.active_org_id}
+  }finally{db.close()}
 }
 
 export async function readOpenCodeUsage(source:(cwd?:string)=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch,hold?:HoldUsage,cwd?:string):Promise<UsageReading|null>{
@@ -86,7 +92,6 @@ export async function readOpenCodeUsage(source:(cwd?:string)=>Promise<Credential
     if(balances.length)return reading(account,[],balances)
     if(res?.status===401 || res?.status===403 && (c.org||isRecord(data)&&isRecord(data.error)&&data.error.type==='EntitlementError'))return null
     const result=failed(account)
-    result.unconfirmed=!c.explicitGo
     const retry=res?.headers.get('retry-after')
     if(retry){
       const when=/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry)

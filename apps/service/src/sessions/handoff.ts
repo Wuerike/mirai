@@ -26,7 +26,7 @@ export function initHandoffs(store:Store){
     if(session)store.append({operationId:String(row.id),target:{environmentId:store.environmentId,workspaceId:String(session.workspace),sessionId:String(row.session_id),
       conversationId:String(row.conversation)}},'handoff.'+state,
     {id:row.id,source:row.source,destination:row.destination,...row.selected_model?{model:row.selected_model,effort:row.selected_effort,mode:row.mode}:{},
-      ...state==='rejected'?{text:appError('connectionClosed').message,reason:'other',phase:'prepare'}:{}})
+      ...state==='rejected'?{reason:'other',phase:'prepare'}:{}})
   }
 }
 function handoffAvailable(chats:Chats,session:ChatSession){
@@ -101,7 +101,10 @@ export async function reconcileHandoff(chats:Chats,request:Command){
     const staged=await chats.stageDestination(target,()=>{})
     try{
       const proof=await staged.app.findHandoffReceipt?.(row.thread,transferMarker(row.id),row.turn_id??undefined)
-      if(!proof)return {state:row.state,id:row.id}
+      if(typeof proof!=='string'||!proof.trim())return {state:row.state,id:row.id}
+      const latest=chats.session(request.target)
+      if(latest.provider!==row.source||latest.accessMode!==row.access_mode||contextPosition(chats.store,latest)!==row.end_seq)
+        return {state:row.state,id:row.id}
       const result=completeConfiguredHandoff(chats,request,row,row.thread,'history:'+proof)
       staged.promote()
       return result
@@ -113,6 +116,30 @@ export async function reconcileHandoff(chats:Chats,request:Command){
   if(hits.length===row.baseline+1)return receipt(chats,request,row,'history:'+hits.at(-1)!.id)
   return {state:'uncertain',id:row.id}
 }
+export function handoffStatus(chats:Chats,request:Command):Data{
+  const session=chats.session(request.target)
+  const {id}=request.payload
+  if(typeof id!=='string'||!id)throw appError('invalidOperation')
+  const row=chats.store.sql.prepare('SELECT state,source,destination,selected_model,selected_effort,requested_thread IS NOT NULL AS resume FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=?')
+    .get(id,session.id,session.conversation)
+  if(!row)return {id,state:'missing'}
+  const state=row.state==='preparing'||row.state==='sending'?'pending':row.state
+  const result:Data={id,state,resume:row.resume===1}
+  if(state==='ready'&&row.selected_model){
+    result.source=row.source
+    result.configuration={provider:row.destination,model:row.selected_model,...row.selected_effort&&{effort:row.selected_effort}}
+  }
+  if(state==='rejected'||state==='resume_failed'||state==='uncertain'){
+    const detail=chats.store.sql.prepare(`SELECT json_extract(payload,'$.phase') AS phase,json_extract(payload,'$.reason') AS reason
+      FROM events WHERE kind IN ('handoff.rejected','handoff.resumeFailed','handoff.uncertain')
+      AND json_extract(target,'$.conversationId')=? AND json_extract(payload,'$.id')=? ORDER BY sequence DESC LIMIT 1`)
+      .get(session.conversation,id)
+    if(detail?.phase==='prepare'||detail?.phase==='summary'||detail?.phase==='resume'||detail?.phase==='delivery')result.phase=detail.phase
+    if(detail?.reason==='quota'||detail?.reason==='context'||detail?.reason==='other')result.reason=detail.reason
+  }
+  return result
+}
+
 export function cancelHandoff(chats:Chats,request:Command){
   const {row}=transfer(chats,request)
   if(!['ready','cancelled','resume_failed'].includes(row.state))throw appError('handoffAlreadySent')
@@ -128,11 +155,11 @@ function appendHandoffState(store:Store,request:Command,row:Transfer,state:strin
 }
 
 type FailurePhase='prepare'|'summary'|'resume'|'delivery'
-function handoffFailure(chats:Chats,request:Command,row:Transfer,state:'rejected'|'uncertain'|'resume_failed',phase:FailurePhase,text?:string,reason?:ProviderRejection){
+function handoffFailure(chats:Chats,request:Command,row:Transfer,state:'rejected'|'uncertain'|'resume_failed',phase:FailurePhase,reason?:ProviderRejection){
   return chats.store.transaction(()=>{
     chats.store.sql.prepare('UPDATE agent_handoffs SET state=? WHERE id=?').run(state,row.id)
-    appendHandoffState(chats.store,request,row,state,{phase,text,reason})
-    return {state,id:row.id,phase,text,reason}
+    appendHandoffState(chats.store,request,row,state,{phase,reason})
+    return {state,id:row.id,phase,reason}
   })
 }
 
@@ -192,8 +219,12 @@ function captureDelivery(){
 async function confirmConfiguration(chats:Chats,request:Command,session:ChatSession,row:Transfer){
   const mode=request.payload.mode
   if(mode!=='summary'&&mode!=='history')throw appError('invalidOperation')
-  current(chats,session,row)
   const {store}=chats,sql=store.sql
+  try{current(chats,session,row)}catch(error){
+    if(isRecord(error)&&isRecord(error.issue)&&error.issue.code==='theConversationOrAccessModeChangedGenerateA')
+      cancelHandoff(chats,request)
+    throw error
+  }
   const choice=configuration({provider:row.destination,model:row.selected_model,
     effort:isEffortLevel(row.selected_effort)?row.selected_effort:undefined})
   row.mode=mode
@@ -219,13 +250,13 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
       appendHandoffState(store,request,row,'cancelled')
       throw error
     }
-    return handoffFailure(chats,request,row,'rejected',phase,error instanceof Error?error.message:String(error),error instanceof ProviderRejected?error.rejection:'other')
+    return handoffFailure(chats,request,row,'rejected',phase,error instanceof ProviderRejected?error.rejection:'other')
   }
   const target={...session,provider:choice.provider,model:choice.model,effort:choice.effort,thread_id:row.requested_thread}
   const delivery=captureDelivery()
   let staged:Awaited<ReturnType<Chats['stageDestination']>>
   try{staged=await chats.stageDestination(target,delivery.receive)}
-  catch(error){return handoffFailure(chats,request,row,row.requested_thread?'resume_failed':'rejected',row.requested_thread?'resume':'prepare',String(error))}
+  catch{return handoffFailure(chats,request,row,row.requested_thread?'resume_failed':'rejected',row.requested_thread?'resume':'prepare','other')}
   try{
     current(chats,chats.session(request.target),row)
   }catch(error){
@@ -246,11 +277,11 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
       return confirmed
     }
     if(result?.event?.status==='failed'&&result.event.rejection)
-      return handoffFailure(chats,request,row,'rejected','delivery',result.event.text,result.event.rejection)
-    return handoffFailure(chats,request,row,'uncertain','delivery',result?.event?.text)
+      return handoffFailure(chats,request,row,'rejected','delivery',result.event.rejection)
+    return handoffFailure(chats,request,row,'uncertain','delivery')
   }catch(error){
-    if(error instanceof ProviderRejected)return handoffFailure(chats,request,row,'rejected','delivery',error.message,error.rejection)
-    return handoffFailure(chats,request,row,'uncertain','delivery',error instanceof Error?error.message:String(error))
+    if(error instanceof ProviderRejected)return handoffFailure(chats,request,row,'rejected','delivery',error.rejection)
+    return handoffFailure(chats,request,row,'uncertain','delivery')
   }finally{staged.discard()}
 }
 
@@ -269,7 +300,7 @@ export async function confirmHandoff(chats:Chats,request:Command){
   catch(error){
     if(!row.requested_thread)throw error
     sql.prepare("UPDATE agent_handoffs SET state='resume_failed' WHERE id=? AND state='ready'").run(row.id)
-    return {state:'resume_failed',id:row.id,reason:String(error)}
+    return {state:'resume_failed',id:row.id,reason:'other'}
   }
   let baseline:number|null=0
   if(row.requested_thread){

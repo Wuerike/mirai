@@ -10,7 +10,6 @@ export interface UsageReading {
   balances:UsageBalance[]
   retryAt?:number
   cached?:boolean
-  unconfirmed?:boolean
 }
 export type HoldUsage=(account:string)=>UsageReading|undefined
 export type UsageReader = (hold?:HoldUsage) => Promise<UsageReading | null>

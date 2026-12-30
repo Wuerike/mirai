@@ -3,15 +3,18 @@ import type { TabPreview } from './useTabDrag'
 import { eventKey, shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { command,tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
-import { InlineName } from '../ActivityItemRow'
+import { tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
+import { TabNameEditor } from './TabNameEditor'
 import { Icon } from '../Icon'
 import { TabOverflowMenu } from './TabOverflowMenu'
 import { revealTab, useTabOverflow } from './useTabOverflow'
 import { sessionKey,type Session } from '../navigation'
-import { loadEditor, unsavedKey, untitledTitle, useUnsaved, type DocumentTab } from '../files/editorDrafts'
+import { draftsKnown, visibleDraft, loadEditor, unsavedKey, untitledTitle, useUnsaved, type DocumentTab } from '../files/editorDrafts'
 import type { OpenFile } from '../files/FileView'
+import {pendingSaveAs,SaveUntitledDialog} from '../files/SaveUntitledDialog'
+import { pendingClose } from '../files/closeDraft'
 import { UnsavedDialog } from '../files/UnsavedDialog'
+import { TabRecoveryNotice, type RecoveryActions } from './TabRecoveryNotice'
 import { flushTabs } from './useTabStrips'
 
 const tabIcons = { session:'chat', file:'file', untitled:'file', terminal:'terminal', diff:'diff', subagent:'tasks' } as const
@@ -27,11 +30,11 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 
-type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
+type Props = {recovery?:RecoveryActions;group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
   sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;saved:(file:OpenFile)=>void;children?:ReactNode
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,saved,children,drag,preview,drop}:Props) {
+export function WorkspaceTabs({recovery,group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,saved,children,drag,preview,drop}:Props) {
   const strip=useRef<HTMLDivElement>(null)
   const [editing,setEditing]=useState<string>(),restore=useRef<string|undefined>(undefined)
   useLayoutEffect(()=>{
@@ -41,13 +44,14 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
   const {list,hidden}=useTabOverflow(tabs,group.selected,editing)
   const unsaved=useUnsaved()
   const [asking,setAsking]=useState<DocumentTab>()
+  const [checkingSave,setCheckingSave]=useState<Extract<WorkspaceTab,{kind:'untitled'}>>()
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
   const selected=group.selected
   selectedClose.current=focused && selected ? ()=>close(selected) : undefined
   useLayoutEffect(()=>{
     // Capture the configured close shortcut before xterm sends it to the shell.
     function keys(event:KeyboardEvent) {
-      if(!selectedClose.current || !(event.target instanceof Element) || event.target.closest('[data-key-capture]'))return
+      if(!selectedClose.current || !(event.target instanceof Element) || event.target.closest('[data-key-capture],.session-rename,.tab-rename-error'))return
       const combo=eventKey(event)
       if(!combo || combo!==shortcut('app.close','Mod+W'))return
       event.preventDefault()
@@ -57,10 +61,13 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
     window.addEventListener('keydown',keys,true)
     return ()=>window.removeEventListener('keydown',keys,true)
   },[])
-  const dirty=(tab:WorkspaceTab)=>(tab.kind==='file'||tab.kind==='untitled') && unsaved.has(unsavedKey(tab))
+  const dirty=(tab:WorkspaceTab)=>(tab.kind==='file'||tab.kind==='untitled') && (unsaved.has(unsavedKey(tab))||visibleDraft(tab)?.dirty===true)
   function close(id:string) {
     const tab=tabs.find(t=>tabKey(t)===id)
-    if(tab?.kind==='untitled'){
+    // The service may already have replaced the original tab. Resolve that save before a close or discard.
+    if(tab?.kind==='untitled'&&pendingSaveAs(tab)){setCheckingSave(tab);return}
+    if((tab?.kind==='untitled'||tab?.kind==='file')&&pendingClose(tab)){setAsking(tab);return}
+    if(tab?.kind==='untitled'||tab?.kind==='file'&&!dirty(tab)&&!draftsKnown(tab.target)){
       // A background buffer can be restored before the initial dirty-state list arrives.
       // Wait for its stored contents and any queued edits before allowing a clean close.
       void flushTabs().then(()=>loadEditor(tab)).then(
@@ -83,17 +90,17 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
   // Close buttons and the inline editor share the scrolling surface but are not tabs.
   const ownedTabs=items.map(item=>item.id).filter(key=>key!==editing).map(tabButtonId).join(' ')
   return <div ref={strip} className="workspace-tabs" data-density="header" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
-    onPointerDownCapture={focus} onFocusCapture={focus}>
+    onPointerDownCapture={event=>{if(!(event.target as Element).closest('.tab-recovery'))focus()}}
+    onFocusCapture={event=>{if(!event.target.closest('.tab-recovery'))focus()}}>
     {ownedTabs&&<div className="sr-only" role="tablist" aria-label={label} aria-owns={ownedTabs}/>}
     <div className="tab-viewport">
       <div className="tab-strip" ref={list} data-left={hidden.left||undefined} data-right={hidden.right||undefined}>
       {items.map(({tab,id,title,terminal,renameable,closeLabel,closeTitle,modified,icon},i)=>{
         return <div key={id} className="workspace-tab panel-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={modified || undefined}
           data-dragging={preview?.key===id || undefined}
-          onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
-          {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<InlineName name={tab.kind==='session'?title:tab.name}
-            label={tab.kind==='session'?t('sessionName'):t('terminalName')} disabled={!renameable} errorHost={strip.current} finish={()=>finish(id)}
-            rename={name=>window.mirai!.command(tab.kind==='session'?command('session.rename',tab.target,{title:name}):command('terminal.rename',tab.target,{id:tab.terminalId,name}))}/>:<>
+          onAuxClick={event=>{if(event.button===1 && editing!==id){event.preventDefault();close(id)}}}>
+          {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<TabNameEditor tab={tab} name={tab.kind==='session'?title:tab.name}
+            disabled={!renameable} host={strip} finish={()=>finish(id)}/>:<>
           <button id={tabButtonId(id)} role="tab" type="button" aria-label={terminal} aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
             onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
               if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)return
@@ -120,6 +127,18 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
         button?.focus({preventScroll:true})
       }}/>
     </div>{children}
+    {recovery && <TabRecoveryNotice actions={{...recovery,retry:async issue=>{
+      const tab=tabs.find(item=>tabKey(item)===issue.key)
+      if(issue.intent==='closeTab' && issue.outcome==='confirmedOpen' && (tab?.kind==='file'||tab?.kind==='untitled')){
+        if(dirty(tab) || await loadEditor(tab).then(value=>value.dirty,()=>true)){
+          setAsking(tab)
+          return
+        }
+      }
+      await recovery.retry(issue)
+    }}}/>}
+    {checkingSave&&<SaveUntitledDialog file={checkingSave} onClose={()=>setCheckingSave(undefined)}
+      onSaved={file=>{setCheckingSave(undefined);saved(file)}}/>}
     {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}} onSaved={file=>{setAsking(undefined);saved(file)}}/>}
   </div>
 }

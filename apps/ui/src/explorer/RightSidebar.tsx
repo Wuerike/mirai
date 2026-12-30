@@ -1,22 +1,26 @@
-import {monitorBase,type BaseMonitor} from './baseMonitor'
-import type {BaseInfo} from '@mirai/contracts'
+import {TransferIssue,transfersFor} from './TransferIssue'
+import {checkedBase,monitorBase,type BaseMonitor} from './baseMonitor'
+import {detailCall} from '../projects/projectDetails'
 import { ExplorerSearch } from './ExplorerSearch'
-import { MenuItem, IconButton, Button, MenuButton } from '../ui'
+import { IconButton, Button, Recovery, RecoveryLayer, RecoverySource } from '../ui'
 import { ExplorerTabs } from './ExplorerTabs'
 import { t } from '../settings/text'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApplicationError, changedCount, command, type Status, type Target } from '@mirai/contracts'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { changedCount, command, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { errorText, useAction } from '../ui/useAction'
-import { createTerminal } from '../worktrees/Terminals'
-import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
+import {currentChecks,pullReader,type PullInfo} from './checksRecovery'
+import { RootIssue } from './RootIssue'
+import { useExplorerView } from './ExplorerView'
+import { availableRoot,checkoutFailure,rootController,type RootProject } from './rootRecovery'
+import { Preparation } from '../workspaces/Preparation'
+import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import type { Activity } from '../workspaces/WorkspaceForm'
 import { Changes } from './Changes'
-import { Checks, type PullInfo } from './Checks'
+import { Checks } from './Checks'
 import { FileTree, type TreeControls, type TreeHost } from './FileTree'
-import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, rootOpen, toggleCollapsed, writeView, type SavedView } from './rules'
+import { badgeText, checksDot, checksRefresh, decorations, draftsKey, rootOpen, toggleCollapsed, type SavedView } from './rules'
 
-export type StatusEntry = { status?: Status; error?: string }
+import {indexFor,releaseIndexes,type IndexController,type StatusEntry} from './changesRecovery'
 const checkNames = { get failed(){return t('failingChecks')}, get pending(){return t('runningChecks')} }
 
 export const checkoutTarget = (activity: Activity, project: WorkspaceProject): Target =>
@@ -54,66 +58,85 @@ function useProjectPolling(key: string, observing: boolean, read: () => Promise<
 
 /** The git status of each ready project, read again every 2 s while it is on screen and every 10 s otherwise. */
 function useStatuses(activity: Activity, projects: WorkspaceProject[], observing: boolean, fast: boolean) {
-  const [statuses, setStatuses] = useState<Record<string, StatusEntry>>({})
-  const ready = useMemo(() => projects.filter(p => p.state === 'Pronta'), [projects])
-  const key = ready.map(p => p.worktreeId).join()
-  const latest = useRef({ ready, activity, observing })
-  latest.current = { ready, activity, observing }
-  const read = useCallback(async () => {
-    for (const project of latest.current.ready) {
-      if (!latest.current.observing || document.hidden) break
-      try {
-        const status = await window.mirai!.command(command('git.status', checkoutTarget(latest.current.activity, project))) as unknown as Status
-        setStatuses(s => ({ ...s, [project.projectId]: { status } }))
-      } catch (err) { setStatuses(s => ({ ...s, [project.projectId]: { error: errorText(err) } })) }
-    }
-  }, [])
-  useProjectPolling(key, observing, read, fast ? 2000 : 10_000)
-  const set = useCallback((projectId: string, status: Status) => setStatuses(s => ({ ...s, [projectId]: { status } })), [])
-  return { statuses, set }
+  const key=JSON.stringify(projects.filter(availableRoot).map(project=>checkoutTarget(activity,project)))
+  const readers=useMemo(()=>{
+    const entries:Record<string,IndexController>={}
+    for(const target of JSON.parse(key) as Target[])entries[target.projectId!]=indexFor(target)
+    return entries
+  },[key])
+  const [,redraw]=useState(0)
+  useEffect(()=>{
+    const off=Object.values(readers).map(reader=>reader.subscribe(()=>redraw(value=>value+1)))
+    return ()=>{for(const remove of off)remove();releaseIndexes()}
+  },[readers])
+  const read=useCallback(async()=>{
+    await Promise.all(Object.values(readers).map(reader=>reader.refresh()))
+  },[readers])
+  useProjectPolling(key,observing&&key!=='[]',read,fast?2000:10_000)
+  const statuses:Record<string,StatusEntry>={}
+  for(const [id,reader] of Object.entries(readers)){
+    const entry=reader.get()
+    if(!entry.stale&&!entry.status?.partial&&!entry.status?.busy)statuses[id]=entry
+  }
+  return {statuses,readers}
 }
 
 /** The pull request of each ready project's branch, read again every 30 s while a check runs and every 2 min otherwise. */
-function usePulls(activity: Activity, projects: WorkspaceProject[], observing: boolean) {
-  const [pulls, setPulls] = useState<Record<string, PullInfo>>({})
-  const ready = useMemo(() => projects.filter(p => p.state === 'Pronta'), [projects])
-  const key = ready.map(p => p.worktreeId).join()
-  const latest = useRef({ ready, activity })
-  latest.current = { ready, activity }
-  const read = useCallback(async (only?: string) => {
-    await Promise.all(latest.current.ready.filter(p => !only || p.projectId === only).map(async project => {
-      setPulls(s => ({ ...s, [project.projectId]: { ...s[project.projectId], loading: true } }))
-      try {
-        const info = await window.mirai!.command(command('github.pr', checkoutTarget(latest.current.activity, project))) as unknown as PullInfo
-        setPulls(s => ({ ...s, [project.projectId]: { ...info, at: Date.now() } }))
-      } catch (err) { setPulls(s => ({ ...s, [project.projectId]: { error: errorText(err), reason:err instanceof ApplicationError?err.issue.code:undefined, at: Date.now() } })) }
-    }))
-  }, [])
-  const all = Object.values(pulls).flatMap(p => p.checks ?? [])
-  const delay = checksRefresh(all) ?? 120_000
-  useProjectPolling(key, observing, read, delay)
-  return { pulls, read }
+function usePulls(activity:Activity,projects:WorkspaceProject[],observing:boolean,indexes:Record<string,IndexController>){
+  const key=JSON.stringify(projects.filter(availableRoot).flatMap(project=>{
+    const entry=indexes[project.projectId]?.get()
+    if(!entry?.status&&!entry?.issue)return []
+    const status=entry.status
+    return [{target:checkoutTarget(activity,project),branch:status?.branch,upstream:status?.upstream,
+      originVersion:(status as {originVersion?:string}|undefined)?.originVersion}]
+  }))
+  const readers=useMemo(()=>{
+    const records:Record<string,ReturnType<typeof pullReader>>={}
+    for(const {target,originVersion} of JSON.parse(key) as {target:Target;originVersion?:string}[]){
+      records[target.projectId!]=pullReader(target,request=>window.mirai!.command(request),originVersion)
+    }
+    return records
+  },[key])
+  const [,redraw]=useState(0)
+  useEffect(()=>{
+    const off=Object.values(readers).map(reader=>reader.subscribe(()=>redraw(value=>value+1)))
+    return ()=>{for(const remove of off)remove()}
+  },[readers])
+  const read=useCallback(async(only?:string)=>{
+    await Promise.all(Object.entries(readers).filter(([id,reader])=>only?only===id:!reader.get().issue).map(([,reader])=>reader.read()))
+  },[readers])
+  const pulls:Record<string,PullInfo>={}
+  for(const [id,reader] of Object.entries(readers))pulls[id]=reader.get()
+  useProjectPolling(key,observing&&key!=='[]',read,checksRefresh(Object.values(pulls).flatMap(currentChecks))??120_000)
+  return {pulls,read}
 }
 
 /**
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, onManage, onProject, revealedProject }: {
+export type ExplorerControl={tab:SavedView['tab'];select:(tab:SavedView['tab'])=>void}
+export function RightSidebar({ activity, revision, host, onControl, activeFile, activeDiff, observing, onManage, onProject, revealedProject }: {
+  onControl?:(control:ExplorerControl)=>void
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
   activeDiff?: { target: Target; file?: string; staged?: boolean }
   onManage: () => void; onProject?:(id:string)=>void; revealedProject?:{id:string;request:number}
 }) {
-  const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
-  const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
-  const save = useCallback((change: (view: SavedView) => SavedView) =>
-    setView(v => { const next = change(v); if (next !== v) writeView(localStorage, activity.id, next); return next }), [activity.id])
+  const transfers=transfersFor(activity.target)
+  const transfer=useSyncExternalStore(transfers.subscribe,transfers.get,transfers.get)
+  useLayoutEffect(()=>transfers.attach(host),[transfers,host])
+  const [reader]=useState(()=>rootController(activity.target,request=>window.mirai!.command(request)))
+  const {projects,issue:projectsError,busy}=useSyncExternalStore(reader.subscribe,reader.get,reader.get)
+  useEffect(()=>{void reader.observe(revision,observing)},[reader,revision,observing])
+  const {view,save,notice:viewNotice}=useExplorerView(activity.id)
+  const select=useCallback((tab:SavedView['tab'])=>save(v=>v.tab===tab ? v : {...v,tab}),[save])
+  useLayoutEffect(()=>{onControl?.({tab:view.tab,select})},[onControl,view.tab,select])
   const isOpen = (key: string) => rootOpen(view,key)
   const openRoot = useCallback((key: string, open?: boolean) => save(v => toggleCollapsed(v, key, open)), [save])
 
-  const { statuses, set: setStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
-  const { pulls, read: readPulls } = usePulls(activity, projects ?? [], observing)
-  const ready = (projects ?? []).filter(p => p.state === 'Pronta')
+  const { statuses, readers } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
+  const { pulls, read: readPulls } = usePulls(activity, projects ?? [], observing, readers)
+  const ready = (projects ?? []).filter(availableRoot)
   const [bases,setBases]=useState<Record<string,BaseMonitor>>({})
   const baseKey=JSON.stringify(ready.map(p=>[p.projectId,p.worktreeId]))
   const environmentId=activity.target.environmentId,workspaceId=activity.target.workspaceId
@@ -121,8 +144,8 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
     if(activity.archived)return
     const monitors=(JSON.parse(baseKey) as string[][]).map(([projectId,worktreeId])=>{
       const target={environmentId,workspaceId,projectId,worktreeId}
-      const monitor=monitorBase(async remote=>await window.mirai!.command(command('base.check',target,{remote})) as BaseInfo,
-        state=>setBases(prev=>({...prev,[projectId]:{...state,read:remote=>monitor.read(remote)}})))
+      const monitor=monitorBase(async remote=>checkedBase(await detailCall(request=>window.mirai!.command(request),command('base.check',target,{remote}))),
+        state=>setBases(prev=>({...prev,[worktreeId]:{...state,read:remote=>monitor.read(remote)}})))
       function refresh(event:Event){
        if((event as CustomEvent).detail===worktreeId)void monitor.read()
       }
@@ -132,7 +155,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
     return ()=>{for(const monitor of monitors)monitor.stop()}
   },[baseKey,environmentId,workspaceId,activity.archived])
   const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
-  const dot = checksDot(ready.flatMap(p => pulls[p.projectId]?.checks ?? []))
+  const dot = checksDot(ready.flatMap(p => currentChecks(pulls[p.projectId])))
 
   // The roots in order, and the one the person works in (it keeps its selection and shows its heading's tools).
   const roots = useMemo(() => [draftsKey, ...(projects ?? []).map(p => p.projectId)], [projects])
@@ -157,6 +180,37 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const panel = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const headOf = (key: string) => panel.current?.querySelector<HTMLButtonElement>(`[data-root="${CSS.escape(key)}"] .tree-head-toggle`)
+  const recoveryFocus=useRef<{button:Element;key?:string}>(undefined)
+  function retryRoots(key?:string){
+    if(busy)return
+    const button=document.activeElement
+    if(button&&panel.current?.contains(button))recoveryFocus.current={button,key}
+    void reader.read(revision)
+  }
+  useLayoutEffect(()=>{
+    if(!recoveryFocus.current||busy)return
+    const {button,key}=recoveryFocus.current
+    recoveryFocus.current=undefined
+    if(!observing||button.isConnected||document.activeElement!==document.body)return
+    const owner=panel.current
+    const destination=projectsError?owner?.querySelector<HTMLButtonElement>('.root-issue button'):
+      owner?.querySelector<HTMLButtonElement>(`[data-root="${CSS.escape(key??draftsKey)}"] .tree-head-toggle`)
+    ;(destination??owner?.querySelector<HTMLButtonElement>('.explorer-tab[aria-selected=true]'))?.focus()
+  },[busy,observing,projectsError])
+  const transferTrigger=useRef<Element|null>(null)
+  function closeTransfer(action:()=>void){
+    transferTrigger.current=document.activeElement
+    action()
+  }
+  useLayoutEffect(()=>{
+    if(transfer.issue||transfer.busy||!transferTrigger.current)return
+    const previous=transferTrigger.current
+    transferTrigger.current=null
+    if(!observing||previous.isConnected||document.activeElement!==document.body)return
+    const destination=panel.current?.querySelector<HTMLElement>(`[data-root="${CSS.escape(currentRoot)}"] [role=tree]`)??headOf(currentRoot)??
+      panel.current?.querySelector<HTMLElement>('.explorer-tab[aria-selected=true]')
+    destination?.focus({preventScroll:true})
+  })
   function edge(key: string, direction: 'up' | 'down') {
     const at = roots.indexOf(key), next = roots[direction === 'down' ? at + 1 : at - 1]
     if (next === undefined) return
@@ -177,18 +231,17 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const find = () => { setSearching(true); requestAnimationFrame(() => searchField.current?.select()) }
-  const endFind = () => { setQuery(''); setSearching(false); requestAnimationFrame(() => headOf(currentRoot)?.focus()) }
-  const tool = useAction()
-
-  const projectTools = (target: Target, name: string, vscode: boolean) =>
-    <MenuButton label={t('moreActionsForItem', name)} className="icon-button" buttonLabel={t('moreActionsForItem', name)} title={t('moreActions')} role="menu" button={<Icon name="more"/>}>
-      {close => <>
-        {!activity.archived && <MenuItem disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>{t('openTerminalHere')}</span><Icon name="terminal"/></MenuItem>}
-        {vscode && <MenuItem disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>{t('openInVsCode')}</span><Icon name="code"/></MenuItem>}
-      </>}
-    </MenuButton>
+  const [searchClosed,setSearchClosed]=useState<string[]>([])
+  function updateQuery(value:string){
+    setQuery(value)
+    if(!value.trim())setSearchClosed([])
+  }
+  function toggleSearch(key:string,open?:boolean){
+    setSearchClosed(keys=>(open??keys.includes(key))?keys.filter(id=>id!==key):[...keys,key])
+  }
+  const endFind = () => { updateQuery(''); setSearching(false); requestAnimationFrame(() => headOf(currentRoot)?.focus()) }
   const gitMeta = (p: WorkspaceProject) => {
-    const status = statuses[p.projectId]?.status, count = status ? changedCount(status) : 0, checks = checksDot(pulls[p.projectId]?.checks ?? [])
+    const status = statuses[p.projectId]?.status, count = status ? changedCount(status) : 0, checks = checksDot(currentChecks(pulls[p.projectId]))
     return <span className="root-meta">
       {count > 0 && <span className="root-count" title={`${count} ${count === 1 ? t('changedFile') : t('changedFiles')}`}>{badgeText(count)}<span className="sr-only"> {count === 1 ? t('changedFile') : t('changedFiles')}</span></span>}
       {checks && <span className={`root-dot ${checks}`} title={checkNames[checks]}><span className="sr-only">{checkNames[checks]}</span></span>}
@@ -199,63 +252,76 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const activePath = (target: Target) => activeFile && sameFolder(activeFile.target, target) ? activeFile.path : undefined
   const treeFor = (key: string, target: Target, project: WorkspaceProject | undefined) => {
     const title = project?.name ?? t('drafts')
-    return <div key={key} data-root={key}>
-      <FileTree target={target} project={!!project} label={project ? t('filesForProject', project.name) : t('activityDrafts')} host={host}
+    return <div key={JSON.stringify([key,target.worktreeId])} data-root={key}>
+      <RecoverySource.Provider value={title}><FileTree target={target} project={!!project} label={project ? t('filesForProject', project.name) : t('activityDrafts')} host={host}
         observing={observing}
         expanded={view.expanded[key] ?? []} setExpanded={paths => save(v => ({ ...v, expanded: { ...v.expanded, [key]: paths } }))}
         active={activePath(target)} decor={project ? decorations(statuses[project.projectId]?.status) : undefined} query={query}
         register={c => { controls.current[key] = c }} scrollRef={scroll} current={currentRoot === key} onActivate={() => setCurrentRoot(key)}
         onEdge={direction => edge(key, direction)} say={say}
         head={{
-          title, icon: project ? 'project' : 'files', collapsed: !isOpen(key), toggle: open => openRoot(key, open),
+          title, icon: project ? 'project' : 'files', collapsed: query.trim()?searchClosed.includes(key):!isOpen(key),
+          toggle: open => query.trim()?toggleSearch(key,open):openRoot(key,open),
           detail: project ? <code className="tree-head-detail">{branchOf(project)}</code> : undefined,
-          meta: project && gitMeta(project), tools: projectTools(target, title, !!project),
-        }}/>
+          meta: project && gitMeta(project),
+        }}/></RecoverySource.Provider>
     </div>
   }
 
   // Ctrl+F anywhere in the panel opens the search of Arquivos.
   // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the whole panel; every control inside keeps its own keys.
   return <div className="right-sidebar" ref={panel} onKeyDown={event => {
+    if(searching&&event.key==='Escape'&&event.target instanceof Element&&event.target.closest('.tree-search')&&!event.target.closest('dialog')){
+      event.preventDefault()
+      event.stopPropagation()
+      endFind()
+      return
+    }
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
   }}>
+    <RecoveryLayer>
     <ExplorerTabs selected={view.tab} changed={changed} dot={dot}
-      select={tab => save(v => ({ ...v, tab }))} find={find}
+      select={select} find={find}
       collapseFolders={() => save(v => ({ ...v, expanded: {} }))}/>
     {view.tab === 'files' && searching &&
-      <ExplorerSearch field={searchField} query={query} change={setQuery} close={endFind}/>}
-    {tool.error && <p className="explorer-error" role="alert">{tool.error}</p>}
-    {projectsError && <p className="explorer-error" role="alert">{projectsError}</p>}
-
+      <ExplorerSearch field={searchField} query={query} change={updateQuery} close={endFind}/>}
     <div className="explorer-scroll" ref={scroll}>
       <div className="explorer-column">
+        {viewNotice&&<Recovery>{viewNotice}</Recovery>}
+        {projectsError&&<RootIssue {...projectsError} issue={projectsError} stale={!!projects} busy={busy} recover={()=>retryRoots()}/>}
         {view.tab === 'files' && <>
           {treeFor(draftsKey, activity.target, undefined)}
-          {projects?.map(p => p.state === 'Pronta' ? treeFor(p.projectId, checkoutTarget(activity, p), p)
-            : <PendingRoot key={p.projectId} activity={activity} project={p} open={isOpen(p.projectId)} toggle={open => openRoot(p.projectId, open)}
+          {projects?.map(p => availableRoot(p) ? treeFor(p.projectId, checkoutTarget(activity, p), p)
+            : <PendingRoot key={JSON.stringify([p.projectId,p.worktreeId,p.state,p.localCommit])} busy={busy||!!projectsError} refresh={()=>retryRoots(p.projectId)} activity={activity} project={p} open={isOpen(p.projectId)} toggle={open => openRoot(p.projectId, open)}
               onEdge={direction => edge(p.projectId, direction)}/>)}
-          {!projects && <p className="explorer-note">{t('loadingProjects')}</p>}
+          {!projects && !projectsError && <p className="explorer-note">{t('loadingProjects')}</p>}
           {projects && !activity.archived && <div className="explorer-add"><Button variant="ghost" size="sm" onClick={onManage}>
             <Icon name="add"/>{projects.length ? t('addOrRemoveProjects') : t('addProject')}</Button></div>}
         </>}
 
-        {view.tab !== 'files' && (!projects ? <p className="explorer-note">{t('loadingProjects')}</p> : !ready.length
+        {view.tab !== 'files' && projects?.filter(p=>p.checkoutIssue).map(p=>
+          <Group key={p.projectId} id={view.tab+':'+p.projectId} title={p.name} branch={p.reference} meta={null}
+            open={isOpen(view.tab+':'+p.projectId)} toggle={()=>openRoot(view.tab+':'+p.projectId)}>
+            <RootIssue {...checkoutFailure(p.checkoutIssue!)} issue={checkoutFailure(p.checkoutIssue!)} partial busy={busy} recover={()=>retryRoots(view.tab+':'+p.projectId)}/>
+          </Group>)}
+        {view.tab !== 'files' && (projects||!projectsError) && (!projects ? <p className="explorer-note">{t('loadingProjects')}</p> : !ready.length&&!projects.some(p=>p.checkoutIssue)
           ? <div className="explorer-empty" data-density="header"><p>{projects.length ? t('noReadyProjects') : t('noProjectsInThisActivity')}</p>
             {!activity.archived && !projects.length && <Button variant="link" onClick={onManage}>{t('addProject')}</Button>}</div>
-          : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
+          : ready.map(p => <Group key={p.worktreeId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
             {view.tab === 'changes'
-              ? <Changes base={bases[p.projectId]} target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
-                active={activeDiff && sameFolder(activeDiff.target, checkoutTarget(activity,p)) ? activeDiff : undefined}
-                onStatus={status => setStatus(p.projectId, status)}/>
+              ? <Changes key={JSON.stringify([environmentId,workspaceId,p.projectId,p.worktreeId])} base={activity.archived?undefined:bases[p.worktreeId!]} target={checkoutTarget(activity, p)} project={p} controller={readers[p.projectId]} archived={!!activity.archived} open={host.open}
+                active={activeDiff && sameFolder(activeDiff.target, checkoutTarget(activity,p)) ? activeDiff : undefined}/>
               : <Checks project={()=>onProject?onProject(p.projectId):onManage()} info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}
           </Group>))}
       </div>
     </div>
 
     <output className="sr-only">{notice && !notice.error ? notice.text : ''}</output>
-    {notice && <p data-density="compact" className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
-      <span>{notice.text}</span><IconButton icon="close" label={t('closeNotice')} onClick={() => setNotice(undefined)}/></p>}
+    {transfer.issue&&<TransferIssue {...transfer} {...transfer.issue} recover={()=>closeTransfer(transfers.recover)} cancel={()=>closeTransfer(transfers.dismiss)}/>}
+    {!transfer.issue&&notice && <p data-density="compact" className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
+      {notice.error&&<Icon name="errorOctagon"/>}<span>{notice.text}</span><IconButton icon="close" label={t('closeNotice')} onClick={() => setNotice(undefined)}/></p>}
+    </RecoveryLayer>
   </div>
 }
 
@@ -273,7 +339,7 @@ function Group({ id, title, branch, meta, open, toggle, children }: {
       </h3>
       {meta}
     </div>
-    {open && <div className="group-body">{children}</div>}
+    {open && <div className="group-body"><RecoverySource.Provider value={title}>{children}</RecoverySource.Provider></div>}
   </section>
 }
 
@@ -283,14 +349,11 @@ const states: Record<string, { label: string; tone: string }> = {
 export const projectState = (state: string) => states[state] ?? { label: state, tone: 'pending' }
 
 /** A project whose checkout is not ready: a root with its state instead of files, and the actions that fix it. */
-function PendingRoot({ activity, project, open, toggle, onEdge }: {
-  activity: Activity; project: WorkspaceProject; open: boolean; toggle: (open?: boolean) => void; onEdge: (direction: 'up' | 'down') => void
+function PendingRoot({ activity, project, open, toggle, onEdge, busy, refresh }: {
+  activity: Activity; project: RootProject; busy:boolean;refresh:()=>void; open: boolean; toggle: (open?: boolean) => void; onEdge: (direction: 'up' | 'down') => void
 }) {
-  const { busy, error, run } = useAction()
-  const state = projectState(project.state)
-  const waiting = project.state === 'AguardaEscolha'
-  const act = (action: 'worktree.retry' | 'worktree.useLocal',remote?:string) => void run(() => window.mirai!.command(command(action, checkoutTarget(activity, project),
-    action === 'worktree.useLocal' ? { commit: project.localCommit } : {remote})))
+  const state = projectState(project.checkoutIssue?'Falhou':project.state)
+  const issue=project.checkoutIssue&&checkoutFailure(project.checkoutIssue)
   return <section className={`tree-root pending${open ? '' : ' closed'}`} aria-labelledby={`root-${project.projectId}`} data-root={project.projectId}>
     <div className="tree-head">
       <h3 className="tree-head-title">
@@ -306,17 +369,9 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
       </h3>
       <span className={`checkout-state ${state.tone}`}>{state.label}</span>
     </div>
-    {open && <div className="root-detail">
-      {project.state === 'Falhou' || waiting ? null : <p>{t('preparingProjectCheckout')}</p>}
-      {project.error && <p role="alert">{project.error}</p>}
-      {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code title={project.localCommit}>{project.localCommit.slice(0,8)}<span className="sr-only">{project.localCommit.slice(8)}</span></code></p>}
-      {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions" data-density="compact">
-        {waiting && project.localCommit && <Button disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</Button>}
-        {project.issue?.code==='chooseBaseRemote'? project.issue.args.map(remote=>
-          <Button key={remote} disabled={busy} onClick={()=>act('worktree.retry',remote)}>{remote}</Button>):
-          <Button disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</Button>}
+    {issue?<RecoverySource.Provider value={project.name}><RootIssue {...issue} issue={issue} partial busy={busy} recover={refresh}/></RecoverySource.Provider>:
+      open&&project.state!=='Recolhida'&&<div className="root-detail">
+        <Preparation target={checkoutTarget(activity,project)} project={project} refresh={refresh} disabled={busy||!!activity.archived}/>
       </div>}
-      {error && <p role="alert">{error}</p>}
-    </div>}
   </section>
 }

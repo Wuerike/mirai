@@ -1,3 +1,4 @@
+import {windowAction} from '../windowRecovery'
 import {useSyncExternalStore} from 'react'
 import {profile,savePreferencePair,observeProfile} from './profile'
 import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
@@ -140,8 +141,25 @@ export function defaultForAssignment(command:string,item:Assignment){
  const origin=keyPresentation()[command]?.origins?.[item.id]
  return defaults.find(rule=>assignmentId(rule)===origin)||defaults.find(rule=>sameAssignment(rule,item.rule))||defaults.find(rule=>rule.when===item.rule.when)||defaults.find(rule=>normalizeKey(rule.key)===normalizeKey(item.rule.key))||defaults[0]
 }
+export function removeReassignedMetadata(meta:KeyPresentation,{rule,id}:Assignment){
+ const current=meta[rule.command]
+ if(!current)return
+ const next={...current}
+ if(next.primary===id)delete next.primary
+ if(next.order){
+  next.order=next.order.filter(entry=>entry!==id)
+  if(!next.order.length)delete next.order
+ }
+ if(next.origins?.[id]){
+  next.origins={...next.origins}
+  delete next.origins[id]
+  if(!Object.keys(next.origins).length)delete next.origins
+ }
+ if(Object.keys(next).length)meta[rule.command]=next
+ else delete meta[rule.command]
+}
 export type RuleAction='primary'|'disable'|'enable'|'remove'|'restore'|'add'|'edit'|'reorder'
-export async function changeAssignment(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment[]){
+export function assignmentDocuments(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment[]){
  const raw=userRules()
  let next=[...raw]
  const meta={...keyPresentation()}
@@ -213,6 +231,7 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  }
  const removed=new Set((reassign??[]).map(item=>item.id))
  for(const conflict of reassign??[]){
+  removeReassignedMetadata(meta,conflict)
   const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===conflict.id)
   if(rival>=0)next.splice(rival,1)
   else next.push({command:'-'+conflict.rule.command,key:conflict.rule.key,when:conflict.rule.when})
@@ -227,7 +246,7 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  if(!state.primary&&!state.order?.length&&!state.disabled?.length&&!state.unassigned&&!state.origins)delete meta[command]
  else meta[command]=state
  const settings=editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)
- return savePreferencePair({settings,keys:ruleText(next)})
+ return {settings,keys:ruleText(next)}
 }
 function refreshBindings(){
  const rows=commandRows(),rules=resolvedRules(rows),explicit=canonicalRules()
@@ -263,7 +282,7 @@ function syncMenuBindings(target:Element|null){
  const signature=JSON.stringify(keys)
  if(signature===menuSignature)return
  menuSignature=signature
- void window.mirai?.setMenuBindings?.(keys)
+ void windowAction('mirai:menuKeys',()=>window.mirai?.setMenuBindings?.(keys))
 }
 function contextFor(target:Element,rows:Binding[]){
  const terminal=!!target.closest('.xterm'),modal=!!target.closest('dialog[open],:popover-open')
@@ -375,12 +394,16 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
  finally{forwarding=false}
  return true
 }
+let menuRead=0
 function loadNativeRows(){
- void window.mirai?.menuBindings?.().then(items=>{
+ void windowAction('mirai:menuBindings',async()=>{
+  const read=++menuRead
+  const items=await window.mirai?.menuBindings?.()
+  if(!items || read!==menuRead)return
   registerShortcutRows('native',items.map(item=>({
    id:'native.'+item.role,scope:'native',command:item.role,label:item.label,
    defaultKey:item.accelerator?platformKey(item.accelerator):'',native:item.registered
-  })),(_rule,row)=>{void window.mirai?.runMenuCommand?.(row.command!);return true})
+  })),(_rule,row)=>{void windowAction('mirai:runMenuCommand',()=>window.mirai?.runMenuCommand?.(row.command!));return true})
  })
 }
 export function startKeyboard(){
@@ -455,7 +478,6 @@ export function startKeyboard(){
    if(removed){stop();return}
   }
   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='a'&&!terminal&&!target.closest('.chat-view,input,textarea,[contenteditable=true],.monaco-editor,.tree-rows'))event.preventDefault()
-  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.title-suggestion,.session-rename,.settings-detail,.settings-navigation,.window-titlebar,dialog[open],:popover-open'))event.preventDefault()
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{
@@ -465,7 +487,7 @@ export function startKeyboard(){
   }
   syncMenuBindings(target)
   const next=!!target
-  if(next!==ignored){ignored=next;void window.mirai?.ignoreMenuKeys?.(next)}
+  if(next!==ignored){ignored=next;void windowAction('mirai:menuFocus',()=>window.mirai?.ignoreMenuKeys?.(next))}
  }
  document.addEventListener('focusin',e=>focus(e.target instanceof Element?e.target:null))
  window.addEventListener('focus',()=>focus(document.activeElement))

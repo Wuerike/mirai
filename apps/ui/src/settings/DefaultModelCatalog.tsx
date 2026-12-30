@@ -6,13 +6,13 @@ import {t} from './text'
 
 type Props={
   version?:string;provider:ProviderName;models:PickerModel[];model:string;effort:EffortLevel;levels:EffortLevel[]
-  modelReset?:ReactNode;effortReset?:ReactNode;
-  defaultName?:string;defaultEffort?:EffortLevel;disabled:boolean;loading:boolean;modelStatus?:ReactNode;effortStatus?:ReactNode
+  recovery?:ReactNode;modelReset?:ReactNode;effortReset?:ReactNode;
+  defaultName?:string;defaultEffort?:EffortLevel;disabled:boolean;effortBlocked?:boolean;loading:boolean;modelStatus?:ReactNode;effortStatus?:ReactNode
   onModel:(model:string)=>void;onEffort:(value:EffortLevel)=>void
 }
 
-export function DefaultModelCatalog({version,provider,models,model,effort,levels,defaultName,defaultEffort,disabled,loading,
-  modelReset,effortReset,modelStatus,effortStatus,onModel,onEffort}:Props){
+export function DefaultModelCatalog({version,provider,models,model,effort,levels,defaultName,defaultEffort,disabled,effortBlocked,loading,
+  recovery,modelReset,effortReset,modelStatus,effortStatus,onModel,onEffort}:Props){
   const [query,setQuery]=useState('')
   const list=useRef<HTMLDivElement>(null)
   const choices=[
@@ -38,10 +38,11 @@ export function DefaultModelCatalog({version,provider,models,model,effort,levels
       </div>
       <div className="picker-effort">
         <div className="default-model-heading"><h3>{t('pickerEffort')}</h3>{effortReset}</div>
-        <EffortOptions efforts={['default',...levels]} selected={effort} disabled={disabled} onEffort={onEffort}/>
+        <EffortOptions efforts={['default',...levels]} selected={effort} disabled={disabled||!!effortBlocked} onEffort={onEffort}/>
         {effort==='default'&&defaultEffort&&defaultEffort!=='default'&&<p className="picker-note">{t('pickerEffortDefault')} · {effortLabel(defaultEffort)}</p>}
         {effortStatus}
       </div>
     </div>
+    {recovery}
   </div>
 }

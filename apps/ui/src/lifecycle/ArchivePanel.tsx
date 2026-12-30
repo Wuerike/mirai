@@ -1,79 +1,32 @@
-import { Textarea, Input, Check, Button, ConfirmDialog } from '../ui'
+import { Textarea, Input, Button, ConfirmDialog, Recovery, Notice } from '../ui'
 import { t } from '../settings/text'
-import { locale } from '../settings/locale'
-import { appError,formatMessage,type Message } from "@mirai/contracts"
+import {memoryController,memoryGuard} from './memoryRecovery'
+import {MemoryIssue} from './MemoryIssue'
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { useContext,useCallback,useEffect,useRef,useState } from 'react'
-import { command,type Target } from '@mirai/contracts'
+import { useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore } from 'react'
+import { maxArchiveDays,type Target } from '@mirai/contracts'
 import type { Activity } from '../workspaces/WorkspaceForm'
 import { moment } from '../ui/format'
-import { errorText } from '../ui/useAction'
+import {DeletionIssue} from './DeletionIssue'
+import {deletions,deletionKey} from './deletionRecovery'
+import {ArchiveRecovery} from './ArchiveRecovery'
+import {archiveController,type ArchiveIssue} from './archiveRecoveryState'
 
-type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null;lastAutomaticReason:string|null}
-// These fields are generated exclusively by the service's cleanup inspection.
-const cleanupReasons = [
-  ['Memória aguardando revisão ou dispensa', 'memoryAwaitingReviewOrDismissal'],
-  ['Preparação em andamento', 'preparationInProgress'],
-  ['Tarefa em uso: ', 'taskInUsePrefix'],
-  ['Sessão em uso: ', 'sessionInUsePrefix'],
-  ['Terminal em uso', 'terminalInUse'],
-  ['Arquivo em uso: ', 'fileInUsePrefix'],
-  ['Não foi possível identificar o checkout', 'couldNotIdentifyTheCheckout'],
-  ['O caminho não pertence à atividade', 'thePathDoesNotBelongToTheActivity'],
-  ['A identidade ou a branch da worktree mudou', 'theWorktreeIdentityOrBranchChanged'],
-  ['Worktree bloqueada pelo Git', 'worktreeLockedByGit'],
-  ['Arquivo fora da verificação do Git: ', 'fileOutsideGitVerificationPrefix'],
-  ['Trabalho local: ', 'localChangesPrefix'],
-  ['Não foi possível inspecionar o checkout', 'couldNotInspectTheCheckout'],
-  ['Falha ao remover pelo Git: ', 'gitRemovalFailedPrefix'],
-] as const
-function cleanupReason(value:string) {
-  const match = cleanupReasons.find(([prefix]) => prefix.endsWith(': ') ? value.startsWith(prefix) : value === prefix)
-  return match ? t(match[1]) + value.slice(match[0].length) : value
-}
-export function Cleanup({target}:{target:Target}) {
-  const [items,setItems]=useState<Item[]>()
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[feedback,setFeedback]=useState('')
-  const individual=!!target.worktreeId
-  async function preview() {
-    const result=await window.mirai!.command(command('cleanup.preview',target))
-    setItems(result.items as Item[])
-  }
-  async function act(confirm:boolean) {
-    setBusy(true);setError('');setFeedback('')
-    try {
-      if(confirm && items) {
-        const ids=items.filter(row=>!row.reason).map(row=>row.id)
-        const result=await window.mirai!.command(command(individual?'worktree.remove':'cleanup.confirm',target,{confirmed:true,worktreeIds:ids}))
-        const outcomes=result.items as {id:string;state:string;reason:string|null}[]
-        const kept=outcomes.filter(r=>r.reason).map(r=>items.find(i=>i.id===r.id)?.name+' · '+cleanupReason(r.reason!))
-        setFeedback([t('removedWorktreesPrefix')+outcomes.filter(r=>r.state==='done').length,...kept].join('\n'))
-        setItems(undefined)
-      } else await preview()
-    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
-  }
-  return <section className="stack" aria-label={t('worktreeCleanup')}>
-    <div className="actions"><Button disabled={busy} onClick={()=>void act(false)}>{individual?t('checkRemoval'):t('previewCleanup')}</Button></div>
-    {items && <>
-      <h3>{t('removalPreview')}</h3>
-      {items.length ? <ul className="item-list">{items.map(row=><li key={row.id}>
-        <span className="item-head"><strong>{row.name}</strong><span className={row.reason ? 'tag warn' : 'tag'}>{row.reason ? t('kept') : t('willBeRemoved')}</span></span>
-        {!individual&&<details><summary>{t('filePath')}</summary><code className="path">{row.path ?? t('noCheckoutOnDisk')}</code></details>}
-        {row.reason?.startsWith('Trabalho local: ')?<>
-          <strong>{t('keptLocalWork')}</strong><details><summary>{t('technicalInfo')}</summary>{cleanupReason(row.reason)}</details>
-        </>:row.reason&&<span className="field-hint">{cleanupReason(row.reason)}</span>}
-        {row.lastAutomaticReason && row.lastAutomaticReason!==row.reason && <span className="field-hint">{t('lastAutomaticCleanup')} {cleanupReason(row.lastAutomaticReason)}</span>}
-      </li>)}</ul> : <p>{t('noWorktreesToCleanUp')}</p>}
-      {items.some(row=>!row.reason) && <div className="actions"><Button variant="danger" disabled={busy} onClick={()=>void act(true)}>
-        {individual?t('confirmRemoval'):t('confirmCleanup')}</Button></div>}
-    </>}
-    {feedback && <p className="pre-line" role="status">{feedback}</p>}
-    {error && <p role="alert">{error}</p>}
-  </section>
-}
+import {Cleanup,CleanupPolicy} from './WorktreeCleanup'
+export {Cleanup} from './WorktreeCleanup'
 
-type Memory={state:string;draft:string|null;approved:string|null;error:string|null;issue?:Message}
-type ArchiveIssue={kind:string;name:string;project?:string}
+const archives=new Map<string,{archive:ReturnType<typeof archiveController>;memory:ReturnType<typeof memoryController>}>()
+function managerFor(target:Target,days:string){
+  const key=JSON.stringify([target.environmentId,target.workspaceId])
+  let manager=archives.get(key)
+  if(!manager){
+    const memory=memoryController(target,request=>window.mirai!.command(request))
+    const archive=archiveController(target,days,request=>request.action.startsWith('memory.')?memory.archive(request):window.mirai!.command(request))
+    manager={archive,memory}
+    archives.set(key,manager)
+  }
+  return manager
+}
 function ArchiveRisks({issues,names,labels}:{issues:ArchiveIssue[];names:Record<string,string>;labels:Record<string,string>}){
   const priority=['branch','change','draft','unchecked','inspection','terminal','file']
   const totals=priority.map(kind=>({kind,count:issues.filter(issue=>issue.kind===kind).length})).filter(item=>item.count)
@@ -100,130 +53,135 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
   const {target}=activity
   const {workspaceId,environmentId}=target
   const defaults=useContext(SessionDefaultsContext)
-  const [retention,setRetention]=useState(String(defaults.archiveDays))
-  const [pending,setPending]=useState<{action:string;token:string;issues:ArchiveIssue[];names:Record<string,string>}>()
-  const [generation,setGeneration]=useState('')
-  useEffect(()=>{
-    if(!activity.archived){setGeneration('');return}
-    let mounted=true
-    void window.mirai!.command(command('archive.state',{environmentId,workspaceId})).then(result=>{if(mounted)setGeneration(String(result.generation ?? ''))})
-      .catch(err=>{if(mounted)setError(errorText(err))})
-    return ()=>{mounted=false}
-  },[environmentId,workspaceId,activity.archived])
-  const [memory,setMemory]=useState<Memory>()
-  const [text,setText]=useState(''),[days,setDays]=useState(''),[enabled,setEnabled]=useState(false)
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[policySaved,setPolicySaved]=useState(false)
-  const [deleting,setDeleting]=useState(false)
-  const lastDraft=useRef<string|null>(null)
-  const showMemory=useCallback((value:Memory)=>{
-    setMemory(value)
-    if(value.draft!==lastDraft.current) {
-      lastDraft.current=value.draft
-      setText(value.draft ?? '')
+  const [{archive:manager,memory:review}]=useState(()=>managerFor(target,String(defaults.archiveDays)))
+  const {retention,pending,issue,busy:checking,generation,invalid,deleting:started,deletionFailed}=useSyncExternalStore(manager.subscribe,manager.get,manager.get)
+  const key=deletionKey(target)
+  const removal=useSyncExternalStore(deletions.subscribe,deletions.get,deletions.get).get(key)
+  const panel=useRef<HTMLDivElement>(null)
+  const retentionField=useRef<HTMLInputElement>(null)
+  useEffect(()=>manager.enter(!!activity.archived),[manager,activity.archived])
+  useLayoutEffect(()=>{
+    if(issue||pending||removal?.issue||deletionFailed){
+      const section=panel.current?.closest('details')
+      if(section)section.open=true
     }
-  },[])
+    if(invalid)retentionField.current?.focus()
+  },[issue,pending,invalid,removal?.issue,deletionFailed])
   useEffect(()=>{
-    let active=true
-    void window.mirai!.command(command('memory.read',{environmentId,workspaceId},{revision})).then(data=>{
-      if(active) showMemory(data as Memory)
-    }).catch(err=>{if(active)setError(errorText(err))})
-    return ()=>{active=false}
-  },[environmentId,workspaceId,revision,showMemory])
-  useEffect(()=>{
-    let active=true
-    void window.mirai!.command(command('cleanup.policy',{environmentId})).then(data=>{
-      if(active){setEnabled(data.days!==null);setDays(String(data.days ?? ''))}
-    }).catch(err=>{if(active)setError(errorText(err))})
-    return ()=>{active=false}
-  },[environmentId])
-  async function decide(action:string,token?:string) {
-    setBusy(true);setError('')
-    setDeleting(false)
-    try {
-      let payload:Record<string,unknown>={}
-      if(!activity.archived){
-        if(!Number.isSafeInteger(Number(retention)) || Number(retention)<1)throw appError('enterAPositiveWholeNumberOfDays')
-        if(!token){
-          const preview=await window.mirai!.command(command('archive.preview',target))
-          const issues=preview.issues as ArchiveIssue[]
-          token=String(preview.token)
-          if(issues.length){setPending({action,token,issues,names:(preview.projectNames??{}) as Record<string,string>});return}
-        }
-        payload={token,days:Number(retention)}
-      }
-      setPending(undefined)
-      if(action==='memory.generate')payload.authorized=true
-      if(action==='memory.approve')payload.text=text
-      if(action==='workspace.restore' || action==='workspace.delete')payload.generation=generation
-      await window.mirai!.command(command(action,target,payload))
-      if(action==='workspace.delete')return
-      const result=await window.mirai!.command(command('memory.read',target))
-      showMemory(result as Memory)
-    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
+    if(activity.archived&&started&&generation)deletions.track(target,activity.title,generation)
+  },[activity.archived,activity.title,started,generation,target])
+  const {memory,text,busy:reading,issue:memoryIssue,dirty,sending}=useSyncExternalStore(review.subscribe,review.get,review.get)
+  const editor=useRef<HTMLTextAreaElement>(null)
+  useEffect(()=>{void review.refresh(revision)},[revision,review])
+  const busy=!!removal||started||checking||!!issue||!!activity.archived&&!generation
+  const [deleting,setDeleting]=useState<string>()
+  const focusDeletion=useRef(false)
+  useLayoutEffect(()=>{
+    if(focusDeletion.current&&removal?.issue&&!removal.busy){
+      panel.current?.querySelector<HTMLButtonElement>('.deletion-issue button')?.focus()
+      focusDeletion.current=false
+    }
+    if(focusDeletion.current&&!removal&&!busy){
+      panel.current?.querySelector<HTMLButtonElement>('[data-restore]')?.focus()
+      focusDeletion.current=false
+    }
+  },[removal,busy])
+  function recoverDeletion(){
+    if(removal?.busy)return
+    if(removal?.issue?.outcome!=='unknown'){
+      focusDeletion.current=true
+      manager.enter(true)
+    }
+    void deletions.recover(key)
   }
-  async function policy(event:React.FormEvent) {
-    event.preventDefault();setBusy(true);setError('');setPolicySaved(false)
-    try {await window.mirai!.command(command('cleanup.setPolicy',{environmentId},{days:enabled?Number(days):null}));setPolicySaved(true)}
-    catch(err){setError(errorText(err))}finally{setBusy(false)}
+  function confirmDelete(){
+    if(busy||!activity.archived||!deleting||deleting!==generation)return
+    focusDeletion.current=true
+    setDeleting(undefined)
+    void deletions.remove(target,activity.title,deleting)
   }
-  const state=memory?.state
-  const memoryError=memory?.issue?formatMessage(memory.issue,locale()):memory?.error
-  const loginRequired=!!memoryError&&/login|sign in|not logged|autentica|entre no|unauthorized|401/i.test(memoryError)
+  async function decide(action:'memory.generate'|'memory.approve'|'memory.dismiss'|'workspace.archive') {
+    if(busy||reading||memoryIssue||!memory)return
+    if(!activity.archived){
+      await manager.start(action,action==='memory.approve'?text:undefined,action==='workspace.archive'?undefined:memoryGuard(memory))
+    }else if(generation&&action!=='workspace.archive')await review.submit(action,generation)
+  }
+  const state=sending==='memory.generate'?'generating':memory?.state
+  const locked=busy||reading||!!memoryIssue||!activity.archived&&!!generation
+  const focusReview=useRef(false)
+  useLayoutEffect(()=>{
+    if(!memoryIssue&&focusReview.current){
+      focusReview.current=false
+      editor.current?.focus()
+    }
+  },[memoryIssue])
+  function recoverMemory(){
+    focusReview.current=memoryIssue?.outcome==='unchanged'
+    void review.recover()
+  }
   const issueLabels:Record<string,string>={unchecked:t('fileOutsideGitVerification'),file:t('openFile'),draft:t('draft'),change:t('localChange'),
     branch:t('branchWithUnmergedCommits'),terminal:t('willBeClosed'),inspection:t('verificationUnavailable')}
-  return <div className="stack archive-panel">
-    {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<Input wrapped type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
-      value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
-    {pending && <section className="notice warn" aria-label={t('pendingArchiveItems')}><h3 className="notice-title">{t('confirmArchive')}</h3>
-      <ArchiveRisks issues={pending.issues} names={pending.names} labels={issueLabels}/>
-      <div className="actions"><Button variant="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t('confirmArchive')}</Button>
-        <Button variant="ghost" onClick={()=>setPending(undefined)}>{t('cancel')}</Button></div></section>}
+  return <div className="stack archive-panel" ref={panel}>
+    {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<Input ref={retentionField} wrapped type="number" inputMode="numeric" min={1} max={maxArchiveDays()} step={1}
+      required disabled={!!pending||checking||!!issue} aria-invalid={invalid} aria-describedby={invalid?'archive-retention-error':undefined}
+      value={retention} onChange={event=>manager.retention(event.target.value)}/></label>}
+    {invalid&&<Recovery><Notice tone="error"><p id="archive-retention-error" className="archive-retention-issue" role="alert">{t('archiveValidDays',maxArchiveDays())}</p></Notice></Recovery>}
+    {issue&&<ArchiveRecovery {...issue} issue={issue} recover={manager.recover} cancel={manager.cancel} busy={checking}/>}
+    {pending&&!activity.archived&&<section className="notice warn archive-confirm" aria-label={t('pendingArchiveItems')}><h3 className="notice-title">{t('confirmArchive')}</h3>
+      {pending.issues.length?<ArchiveRisks issues={pending.issues} names={pending.names} labels={issueLabels}/>:<p>{t('archiveNoRisks')}</p>}
+      {pending.issues.some(item=>item.kind==='inspection')&&<p role="status">{t('archiveInspectionWarning')}</p>}
+      <div className="actions"><Button variant="primary" disabled={busy} onClick={()=>void manager.confirm()}>{t('confirmArchive')}</Button>
+        <Button data-refresh-preview disabled={busy} onClick={()=>void manager.recover()}>{t('archivePreviewAgain')}</Button>
+        <Button variant="ghost" disabled={busy} onClick={manager.cancel}>{t('cancel')}</Button></div></section>}
     {activity.identifier&&<p>{activity.title} · {activity.identifier}</p>}
     {activity.archived && <section className="stack" aria-label={t('archivedActivityActions')}>
       {activity.expiresAt && <p>{t('scheduledForDeletionOn')} <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
       <div className="actions">
-        <Button variant="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>{t('unarchive')}</Button>
-        <Button variant="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>{t('deleteNow')}</Button>
-      </div></section>}
-    {deleting && <ConfirmDialog title={t('confirmDeleteNamedActivity', [activity.title,activity.identifier].filter(Boolean).join(' · '))} confirm={t('deleteActivity')} tone="danger" busy={busy}
-      onClose={()=>setDeleting(false)} onConfirm={()=>void decide('workspace.delete')}>
+        <Button data-restore variant="primary" disabled={busy || !generation} onClick={()=>void manager.restore()}>{t('unarchive')}</Button>
+        <Button data-delete variant="danger" disabled={busy || !generation} onClick={()=>setDeleting(generation)}>{t('deleteNow')}</Button>
+      </div>
+      {removal?.issue&&<DeletionIssue {...removal.issue} issue={removal.issue} recover={recoverDeletion} busy={removal.busy}/>}
+      {!removal&&!started&&deletionFailed&&generation&&<DeletionIssue cause="deletionScheduleFailed" outcome="unchanged" recover={()=>manager.enter(true)} busy={checking}/>}
+      {removal?.busy&&!removal.issue&&<p role="status">{t('deletionWaiting')}</p>}
+      {removal?.deleted&&<p role="status">{t('deletionComplete')}</p>}
+    </section>}
+    {deleting && deleting===generation && activity.archived && !started && <ConfirmDialog title={t('confirmDeleteNamedActivity', [activity.title,activity.identifier].filter(Boolean).join(' · '))} confirm={t('deleteActivity')} tone="danger" busy={busy}
+      onClose={()=>setDeleting(undefined)} onConfirm={confirmDelete}>
       <code>{activity.path}</code>
       <p>{t('immediateDeletionWarning')}</p>
     </ConfirmDialog>}
-    {!pending && <section className="stack" aria-label={t('activityMemory')}>
-      {state==='none' && !activity.archived && <p>{t('archivedContentAvailability')}</p>}
-      {(state==='none' || state==='failed') && <>
+    {!pending&&<section className="stack activity-memory" data-state={state} aria-label={t('activityMemory')}>
+      {!state&&reading&&<p role="status">{t('loading')}</p>}
+      {state==='none'&&!activity.archived&&<p>{t('archivedContentAvailability')}</p>}
+      {memoryIssue&&<MemoryIssue {...memoryIssue} issue={memoryIssue} busy={reading} recover={recoverMemory} dirty={dirty}/>}
+      {state==='failed'&&!memoryIssue&&<MemoryIssue operation="memory.generate" outcome="unavailable"
+        cause={memory?.cause??'unknown'} busy={reading} recover={recoverMemory}/>}
+      {memoryIssue?.outcome==='changed'&&dirty&&<label>{t('memoryLocalEdit')}
+        <Textarea wrapped rows={5} value={text} readOnly/>
+      </label>}
+      {(state==='none'||state==='failed')&&<>
         <p className="field-hint">{t('activityMemoryScope')}</p>
-        {memoryError&&<div>
-          <p role="alert">{activity.archived?t(loginRequired?'archivedMemoryLogin':'archivedMemoryFailed'):memoryError}</p>
-          {activity.archived&&<details><summary>{t('technicalInfo')}</summary>{memoryError}</details>}
-        </div>}
         <div className="actions">
-          <Button variant="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t(state==='failed'?'retryQuery':'authorizeAndGenerateMemory')}</Button>
-          <Button disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t(activity.archived?'keepNoMemory':'archiveWithoutMemory')}</Button>
+          <Button data-generate variant="primary" disabled={locked} onClick={()=>void decide('memory.generate')}>{t('authorizeAndGenerateMemory')}</Button>
+          <Button data-dismiss disabled={locked} onClick={()=>void decide('memory.dismiss')}>{t(activity.archived?'keepNoMemory':'archiveWithoutMemory')}</Button>
         </div>
       </>}
-      {state==='generating' && <p role="status">{t('generatingDraft')}</p>}
-      {state==='review' && <>
-        <label>{t('memoryDraft')}<Textarea wrapped rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
+      {(state==='failed'||state==='generating')&&memory?.draft&&<details><summary>{t('memoryPriorDraft')}</summary><p className="pre-line">{memory.draft}</p></details>}
+      {state==='generating'&&<p role="status">{t('generatingDraft')}</p>}
+      {state==='review'&&<>
+        {memoryIssue?.outcome==='changed'?<p className="pre-line">{memory?.draft}</p>:
+          <label>{t('memoryDraft')}<Textarea wrapped ref={editor} rows={8} value={text} readOnly={!!memoryIssue||!!sending||busy||!activity.archived&&!!generation} onChange={e=>review.edit(e.target.value)}/></label>}
         <div className="actions">
-          <Button variant="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>{t('approveMemory')}</Button>
-          <Button variant="ghost" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t('discardDraft')}</Button>
+          <Button data-approve variant="primary" disabled={locked||!text.trim()} onClick={()=>void decide('memory.approve')}>{t('approveMemory')}</Button>
+          <Button data-dismiss variant="ghost" disabled={locked} onClick={()=>void decide('memory.dismiss')}>{t('discardDraft')}</Button>
         </div>
       </>}
-      {state==='approved' && <><h3>{t('approvedMemory')}</h3><p className="pre-line">{memory?.approved}</p></>}
-      {state==='dismissed' && activity.archived && <p>{t('archivedWithoutMemory')}</p>}
-      {!activity.archived && (state==='approved' || state==='dismissed') && <div className="actions">
-        <Button variant="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>{t('archiveActivity')}</Button></div>}
+      {state==='approved'&&<><h3>{t('approvedMemory')}</h3><p className="pre-line" data-approved>{memory?.approved}</p></>}
+      {state==='dismissed'&&activity.archived&&<p data-dismissed>{t('archivedWithoutMemory')}</p>}
+      {!activity.archived&&(state==='approved'||state==='dismissed')&&<div className="actions">
+        <Button data-archive variant="primary" disabled={locked} onClick={()=>void decide('workspace.archive')}>{t('archiveActivity')}</Button></div>}
     </section>}
-    {activity.archived && <Cleanup target={{workspaceId,environmentId}}/>}
-    <form onSubmit={policy}><fieldset className="stack"><legend>{t('automaticCleanupInThisEnvironment')}</legend>
-      <label><Check checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>{t('enableScheduledCleanup')}</label>
-      {enabled && <label className="narrow-field">{t('daysAfterArchiving')}<Input wrapped type="number" inputMode="numeric" min={1} step={1} required value={days}
-        onChange={e=>{setDays(e.target.value);setPolicySaved(false)}}/></label>}
-      <div className="actions"><Button type="submit" disabled={busy}>{t('saveRetentionPeriod')}</Button>
-        {policySaved && <span className="field-hint" role="status">{t('preferenceSaved')}</span>}</div>
-    </fieldset></form>
-    {error && <p role="alert">{error}</p>}
+    {activity.archived && generation && !busy && <Cleanup target={{workspaceId,environmentId}}/>}
+    <CleanupPolicy environmentId={environmentId}/>
   </div>
 }

@@ -3,7 +3,7 @@ import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises
 import { dirname, isAbsolute, join } from 'node:path'
 import { holdFile } from './use'
 import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, type Dirent } from 'node:fs'
 import { fileNameIssue, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 
@@ -61,6 +61,12 @@ export async function resolveInside(area: {project: boolean; base: string}, path
   return {full, parts, reserved}
 }
 
+export async function entryIdentity(full:string){
+  const stat=await lstat(full,{bigint:true})
+  if(!stat.isDirectory()&&!stat.isFile())throw appError('treeItemChanged')
+  return [stat.dev,stat.ino,stat.birthtimeNs].join(':')
+}
+
 async function accessFile(store: Store, {action, target, payload}: Pick<Command,'action'|'target'|'payload'>,sessionRoot?:string) {
   const area = await areaOf(store, target, sessionRoot)
   const create = action === 'files.create' || action === 'files.replace'
@@ -74,11 +80,31 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
     // The first 5.000 files, breadth first, without .git, node_modules and the activity's worktrees: the "@" menu and the explorer's search.
     const files: string[] = [], pending = [{dir: full, rel: path}]
     // Truncated only when a 5.001st file exists, not when the walk merely has folders left.
-    let truncated = false
-    walk: for (let next = pending.shift(); next; next = pending.shift()) {
-      for (const e of await readdir(next.dir, {withFileTypes: true}).catch(() => [])) {
+    let truncated = false, inaccessible = 0
+    walk: for(let i=0;i<pending.length;i++){
+      const next=pending[i]
+      let entries:Dirent[]
+      try{
+        // A folder queued earlier can have been replaced by a link.
+        if(i && await realpath(next.dir)!==next.dir)throw appError('linkOutsideTheFileTree')
+        entries=await readdir(next.dir,{withFileTypes:true})
+      }catch(error){
+        if(i===0){
+          const code=(error as NodeJS.ErrnoException).code
+          if(code==='EACCES'||code==='EPERM')throw appError('treeReadDenied')
+          if(code==='ENOENT'||code==='ENOTDIR')throw appError('treeFolderMissing')
+          throw appError('treeSearchUnavailable')
+        }
+        inaccessible++
+        continue
+      }
+      for (const e of entries) {
         const rel = next.rel ? `${next.rel}/${e.name}` : e.name
         if (reserved(e.name, rel.split('/').length - 1) || e.name === 'node_modules') continue
+        if(e.name.includes('\\')||/^[a-z]:/i.test(rel)){
+          inaccessible++
+          continue
+        }
         if (e.isDirectory()) pending.push({dir: join(next.dir, e.name), rel})
         else if (e.isFile()) {
           if (files.length === 5000) { truncated = true; break walk }
@@ -86,20 +112,36 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
         }
       }
     }
-    return {files, path: full, truncated}
+    return {files,path:full,truncated,...inaccessible>0&&{partial:true,inaccessible}}
   }
   if (action === 'files.list') {
+    const directoryIdentity=payload.directoryIdentity===true?await entryIdentity(full):undefined
     const children = await readdir(full, {withFileTypes: true})
     const entries = children.filter(e => (e.isFile() || e.isDirectory()) && !reserved(e.name, parts.length))
       .map(e => ({name: e.name, directory: e.isDirectory()}))
       .sort((a,b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name))
-    return {entries, path: full}
+    if(payload.identities===true){
+      for(let i=0;i<entries.length;i+=32){
+        await Promise.all(entries.slice(i,i+32).map(async entry=>{
+          try{Object.assign(entry,{identity:await entryIdentity(join(full,entry.name))})}
+          catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error}
+        }))
+      }
+    }
+    if(directoryIdentity&&await entryIdentity(full)!==directoryIdentity)throw appError('treeItemChanged')
+    return {entries,path:full,...directoryIdentity&&{directoryIdentity}}
   }
   if (!parts.length || await realpath(dirname(full)) !== dirname(full)) throw appError('invalidFile')
-  if (action === 'files.replace') {
+  if (action === 'files.replace'||action==='files.save') {
     if (typeof payload.content!=='string') throw appError('invalidContent')
     const existing=await lstat(full).catch(err=>{if(err.code!=='ENOENT') throw err})
     if (existing && !existing.isFile()) throw appError('selectARegularFile')
+    if(action==='files.save'){
+      // Keep the existing-file and write-access requirements without truncating the original.
+      if(!existing)throw appError('fileReadMissing')
+      const original=await open(full,constants.O_WRONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0))
+      await original.close()
+    }
     const temp=join(dirname(full),'.mirai-write-'+randomUUID())
     const file=await open(temp,'wx',existing ? existing.mode & 0o777 : 0o644)
     try {
@@ -108,10 +150,17 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
         const latest=await accessFile(store,{action:'files.read',target,payload:{path}},sessionRoot)
         if (latest.content!==payload.expectedContent) throw appError('theFileChangedOnDiskYourDraftWas')
       }
+      if(action==='files.save'&&existing){
+        const latest=await lstat(full)
+        if(latest.dev!==existing.dev||latest.ino!==existing.ino||latest.ctimeMs!==existing.ctimeMs||latest.size!==existing.size)
+          throw appError('theFileChangedOnDiskYourDraftWas')
+      }
       await rename(temp,full)
     } finally {await unlink(temp).catch(err=>{if(err.code!=='ENOENT') throw err})}
-    return {path:full}
+    return {path:full,...action==='files.replace'&&payload.inspectPrevious===true&&{replaced:!!existing}}
   }
+  if(action==='files.create'&&payload.directoryIdentity!==undefined&&
+    payload.directoryIdentity!==await entryIdentity(dirname(full)))throw appError('treeItemChanged')
   const flags = action === 'files.create' ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY :
     action === 'files.read' || action === 'files.readBinary' ? constants.O_RDONLY : constants.O_WRONLY
   const file = await open(full, flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o644)
@@ -127,14 +176,20 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
         throw error
       }
     }
-    if (action === 'files.save') {
-      if (typeof payload.content !== 'string') throw appError('invalidContent')
-      await file.truncate(0)
-      await file.writeFile(payload.content, 'utf8')
-    }
     if (action === 'files.readBinary') {
       if (stat.size > BINARY_LIMIT) throw appError('fileTooLargeToPreviewMb', Math.round(stat.size / 2 ** 20))
-      return {path: full, size: stat.size, base64: (await file.readFile()).toString('base64')}
+      // A file may grow or be replaced between stat and the final read.
+      const bytes=Buffer.alloc(stat.size)
+      let offset=0
+      while(offset<bytes.length){
+        const part=await file.read(bytes,offset,bytes.length-offset,offset)
+        if(!part.bytesRead)throw appError('treeItemChanged')
+        offset+=part.bytesRead
+      }
+      const latest=await lstat(full)
+      if(latest.dev!==stat.dev||latest.ino!==stat.ino||latest.ctimeMs!==stat.ctimeMs||latest.size!==stat.size)
+        throw appError('treeItemChanged')
+      return {path:full,size:stat.size,base64:bytes.toString('base64')}
     }
     if (action === 'files.read') {
       if (stat.size > TEXT_LIMIT) throw appError('fileTooLargeForTheEditorMb', Math.round(stat.size / 2 ** 20))

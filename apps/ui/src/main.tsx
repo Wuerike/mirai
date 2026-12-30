@@ -5,26 +5,27 @@ import { App } from './App'
 import { connectDesktop } from './settings/bridge'
 import { locale } from './settings/locale'
 import { startKeyboard } from './settings/keyboard'
+import {readFirstUse} from './startup'
+import {windowAction} from './windowRecovery'
 connectDesktop()
 async function launch(){
-let autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError=''
+let autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError:unknown
 try{
- const legacy=['mirai.sessionDefaults.v1','mirai.appearance','mirai.shortcuts.v1','mirai.locale.v1'].some(key=>localStorage.getItem(key)!==null)
- const firstUse=await window.mirai?.firstUse?.(legacy)
+ const firstUse=await readFirstUse()
  autoOpenGuide=firstUse?.autoOpen??false
  skipInitialAgentSetup=firstUse?.status==='skipped'
-}catch(error){firstUseError=String(error)}
+}catch(error){firstUseError=error}
 await bootProfile()
 applyCurrent()
 window.addEventListener("mirai-defaults",applyCurrent)
 startKeyboard()
 // Load command catalogs at the renderer entry point, independently of component bundles.
-void import('./settings/monacoBindings').then(module=>module.installMonacoBindings())
-void import('./settings/markdownBindings').then(module=>module.installMarkdownBindings())
+void windowAction('catalog.monaco',async()=>{(await import('./settings/monacoBindings')).installMonacoBindings()})
+void windowAction('catalog.markdown',async()=>{(await import('./settings/markdownBindings')).installMarkdownBindings()})
 document.documentElement.lang = locale()
 // Keep editor catalog initialization off the first render.
 if(window.mirai?.writeDefaultFiles)setTimeout(()=>{
-  void import('./settings/defaultFiles').then(m=>m.defaultFiles()).catch(console.error)
+  void windowAction('preferences:defaults',async()=>{await (await import('./settings/defaultFiles')).defaultFiles()})
 },3000)
 const root = document.getElementById('root')
 if (root) createRoot(root).render(<App autoOpenGuide={autoOpenGuide} skipInitialAgentSetup={skipInitialAgentSetup} firstUseError={firstUseError}/>)

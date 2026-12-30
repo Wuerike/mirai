@@ -3,6 +3,7 @@ import {preferenceCatalog} from '../../../../packages/contracts/src/catalog'
 import {useLocale} from './locale'
 import {t} from './text'
 import {Icon} from '../Icon'
+import {Recovery,RecoverySource} from '../ui'
 import {defaultPreference,ResetAction} from './settingsReset'
 
 export function SettingsSection({title,description,children}:{title?:ReactNode;description?:ReactNode;children:ReactNode}){
@@ -32,7 +33,9 @@ export function SettingsRow({title,description,id,children,actions,readonly=fals
    <div className="settings-control-value">{children}</div>
    <div className="settings-row-actions">{actions}</div>
   </div>
-  {error&&<div id={id && id+"-error"} className="settings-row-error">{error}</div>}
+  {error&&<RecoverySource.Provider value={typeof title==='string'?title:undefined}>
+    <Recovery><div id={id && id+"-error"} data-setting-error={technical??id} className="settings-row-error">{error}</div></Recovery>
+  </RecoverySource.Provider>}
  </div>
 }
 export type PreferenceKey=keyof typeof preferenceCatalog

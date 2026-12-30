@@ -1,5 +1,5 @@
-import { Button, IconButton } from '../ui'
-import { t } from '../settings/text'
+import {useChatLink} from './ChatLink'
+import {BlockActions,CommandContext,type BlockCommands} from './BlockActions'
 import {createContext,useContext,memo,useMemo,useRef,useState} from 'react'
 import {Fragment,jsx,jsxs} from 'react/jsx-runtime'
 import {toJsxRuntime} from 'hast-util-to-jsx-runtime'
@@ -8,7 +8,6 @@ import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
 import type {Element,ElementContent,Root} from 'hast'
 import {HtmlPreview,Mermaid,useMath} from './RichBlocks'
-import { errorText } from '../ui/useAction'
 
 const highlighter=createLowlight(common)
 
@@ -48,34 +47,22 @@ function marks() {
 
 const BlockIdentity=createContext<string|undefined>(undefined)
 
-type CommandActions={languages:string[];runCommand:(content:string,intent:'review'|'execute')=>Promise<void>}
+type CommandActions={commands?:BlockCommands;languages?:string[];runCommand?:(content:string,intent:'review'|'execute')=>Promise<void>}
 /** A fenced block; once closed, `mermaid` draws as a diagram and `html` gets "Visualizar". */
-function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Element;open:boolean}) {
+function CodeBlock({node,open}: {node?:Element;open:boolean}) {
   const block=useContext(BlockIdentity)
-  const [status,setStatus]=useState('')
   const [preview,setPreview]=useState(false)
   const code=node?.children.find(child=>child.type==='element' && child.tagName==='code')
   if(code?.type!=='element')return null
   const content=code.children.map(child=>child.type==='text'?child.value:'').join('').replace(/\n$/,'')
   const language=String(code.properties.className ?? '').replace(/^language-/,'')
-  async function copy(){
-    try{await navigator.clipboard.writeText(content);setStatus(t('copied'))}
-    catch(error){setStatus(errorText(error))}
-  }
-  async function run(intent:'review'|'execute'){
-    try{await runCommand(content,intent)}catch(error){setStatus(errorText(error))}
-  }
+  const identity=block&&JSON.stringify([block,node?.position?.start.offset])
   const html=!open && language.toLowerCase()==='html'
-  const view=<div className="code-block"><div className="code-controls" data-density="compact"><span>{language}</span>
-    {html && <Button variant="ghost" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? t('viewCode') : t('preview')}</Button>}
-    <IconButton icon="copy" label={t('copy')} title={t('copy')} onClick={()=>void copy()}/>
-    {languages.includes(language.toLowerCase()) && <>
-      <IconButton icon="edit" label={t('reviewInTerminal')} title={t('reviewInTerminal')} onClick={()=>void run('review')}/>
-      <IconButton icon="play" label={t('runInTerminal')} title={t('runInTerminal')} onClick={()=>void run('execute')}/>
-    </>}</div>
+  const view=<BlockActions key={identity} identity={identity} content={content} language={language} streaming={open}
+    preview={preview} toggle={html?()=>setPreview(!preview):undefined}>
     {html && preview ? <HtmlPreview code={content}/> : <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>}
-    {status && <span role="status">{status}</span>}</div>
-  return !open && language.toLowerCase()==='mermaid' ? <Mermaid chatBlock={block && JSON.stringify([block,node?.position?.start.offset])} code={content} fallback={view}/> : view
+  </BlockActions>
+  return !open && language.toLowerCase()==='mermaid' ? <Mermaid chatBlock={identity} code={content} fallback={view}/> : view
 }
 
 // Syntax that ties blocks together: reference definitions, footnotes, raw HTML and display math.
@@ -107,29 +94,29 @@ function splitBlocks(text:string):string[]|null {
 
 // While a block still streams, math, diagrams and HTML stay as text and code until it closes.
 const Block=memo(function Block({text,components,fresh,open}:{text:string;components:Components;fresh:boolean;open:boolean}) {
-  const math=useMath(!open && text.includes('$'))
+  const {math,notice}=useMath(!open && text.includes('$'))
   return <div className={fresh ? 'md-block fresh' : 'md-block'}><ReactMarkdown remarkPlugins={[remarkGfm,...math?.remark ?? []]} rehypePlugins={[marks,...math?.rehype ?? []]} skipHtml
-    urlTransform={url=>/^(?:file:|[a-z]:(?:[\\/]|%5c))/i.test(url) ? url : defaultUrlTransform(url)} components={components}>{text}</ReactMarkdown></div>
+    urlTransform={url=>/^(?:file:|[a-z]:(?:[\\/]|%5c))/i.test(url) ? url : defaultUrlTransform(url)} components={components}>{text}</ReactMarkdown>{notice}</div>
 })
 
 /** Renders block by block: while the text streams only the last block changes, and new blocks fade in. */
-export function Markdown({text,messageKey,onFile,languages,runCommand,streaming=false}:CommandActions & {text:string;messageKey?:string;streaming?:boolean;onFile:(href:string)=>Promise<void>}){
-  const [failure,setFailure]=useState('')
-  const latest=useRef({onFile,runCommand})
-  latest.current={onFile,runCommand}
+export function Markdown({text,messageKey,onFile,commands,streaming=false}:CommandActions & {text:string;messageKey?:string;streaming?:boolean;onFile:(href:string)=>Promise<void>}){
+  const {follow,notice}=useChatLink(onFile)
+  const latest=useRef({follow})
+  latest.current={follow}
   const components=useMemo(()=>{const forBlock=(open:boolean):Components=>({a:({href,children})=>{
       if(!href)return <span>{children}</span>
       if(/^(?:https?:|mailto:|\/\/)/i.test(href))return <a href={href} target="_blank" rel="noreferrer">{children}</a>
-      return <a href={href} onClick={e=>{e.preventDefault();setFailure('');void latest.current.onFile(href).catch(()=>setFailure(t('fileUnavailablePrefix')+href))}}>{children}</a>
-    },pre:({node})=><CodeBlock node={node} open={open} languages={languages} runCommand={(content,intent)=>latest.current.runCommand(content,intent)}/>,img:({alt})=><span>{alt}</span>})
-    return {closed:forBlock(false),open:forBlock(true)}},[languages])
+      return <a href={href} onClick={e=>{e.preventDefault();void latest.current.follow(href,e.currentTarget)}}>{children}</a>
+    },pre:({node})=><CodeBlock node={node} open={open} />,img:({alt})=><span>{alt}</span>})
+    return {closed:forBlock(false),open:forBlock(true)}},[])
   // Blocks only grow at the end, so each keeps its start offset as key.
   const blocks:{block:string;start:number}[]=[]
   for(const block of splitBlocks(text) ?? [text]) blocks.push({block,start:(blocks.at(-1)?.start ?? 0)+(blocks.at(-1)?.block.length ?? 0)})
-  return <div className="chat-markdown">{blocks.map(({block,start},index)=>{
+  return <CommandContext.Provider value={commands}><div className="chat-markdown">{blocks.map(({block,start},index)=>{
     const open=streaming && index===blocks.length-1
     return <BlockIdentity.Provider key={start} value={messageKey && JSON.stringify([messageKey,start])}>
       <Block text={block} components={open ? components.open : components.closed} fresh={streaming} open={open}/>
     </BlockIdentity.Provider>
-  })}{failure && <p role="alert">{failure}</p>}</div>
+  })}{notice}</div></CommandContext.Provider>
 }

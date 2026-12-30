@@ -1,3 +1,4 @@
+import {windowAction} from '../windowRecovery'
 import {updateSettings} from "./profile"
 import { catalogs, resolveLocale, type Locale } from '@mirai/contracts'
 import { useSyncExternalStore } from 'react'
@@ -6,7 +7,7 @@ let current: Locale | undefined
 export function locale(): Locale {
   if(current)return current
   try { return resolveLocale(localStorage.getItem('mirai.locale.v1') ?? window.mirai?.initialLocale) }
-  catch { return 'en' }
+  catch { return typeof window==='undefined'?'en':resolveLocale(window.mirai?.initialLocale) }
 }
 
 function subscribe(change: () => void) {
@@ -21,11 +22,10 @@ export function applyLocale(value: Locale) {
   current=value
   document.documentElement.lang = value
   window.dispatchEvent(new Event('mirai-locale'))
-  void window.mirai?.setLocale?.(value)
+  void windowAction('mirai:setLocale',()=>window.mirai?.setLocale?.(value))
 }
 
 export function setLocale(value: Locale) {
-  applyLocale(value)
   void updateSettings({"mirai.locale":value})
 }
 

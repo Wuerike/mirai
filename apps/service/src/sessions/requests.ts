@@ -57,9 +57,32 @@ export class Requests {
     })
   }
 
+  /** Resolve a lost reply without authorizing a tool or returning the request content. */
+  responseStatus(request:Command):Data{
+    const {operationId,...payload}=request.payload
+    const {requestId}=payload
+    if(typeof operationId!=='string'||typeof requestId!=='string'||!requestId)return {status:'unknown'}
+    const last=lastRequest(this.store,requestId)
+    if(!last||last.target.sessionId!==request.target.sessionId||last.target.conversationId!==request.target.conversationId||
+      last.target.workspaceId!==request.target.workspaceId||last.target.environmentId!==request.target.environmentId)return {status:'missing'}
+    const state=last.payload.state
+    if(state==='expired')return {status:'expired'}
+    try{
+      const receipt=this.store.receipt(command('chat.respond',request.target,payload,operationId))
+      if(state==='pending'){
+        const waiter=this.waiting.get(requestId)
+        if(!waiter||waiter.mode&&activeMode(this.store,last.target)!==waiter.mode)return {status:'expired'}
+        return {status:receipt?'unknown':'pending'}
+      }
+      if(state==='allowed'||state==='allowedSession'||state==='denied'||state==='answered')
+        return {status:receipt?.state===state?'applied':'changed',state}
+      return {status:'unknown'}
+    }catch{return {status:'unknown'}}
+  }
+
   /** `chat.respond {requestId, decision: 'allow'|'allowSession'|'deny', message?}` or, for a question, `{requestId, answers}`. */
   respond(request: Command): Data {
-    const requestId = String(request.payload.requestId ?? '')
+    const requestId = typeof request.payload.requestId==='string'?request.payload.requestId:''
     let answer: Answer | undefined
     const result = this.store.once(request, () => {
       const last = lastRequest(this.store, requestId)
@@ -70,24 +93,36 @@ export class Requests {
       if (!waiter || (waiter.mode && activeMode(this.store, last.target) !== waiter.mode)) throw appError('thisRequestExpired')
       let state: string, extra: Data = {}
       if (last.payload.kind === 'question') {
-        const given = isRecord(request.payload.answers) ? request.payload.answers : {}
+        const given=request.payload.answers
+        const questions=last.payload.questions
+        if(!isRecord(given)||!Array.isArray(questions)||!questions.length)throw appError('invalidAnswer')
+        const keys=new Set<string>()
+        for(const q of questions){
+          if(!isRecord(q)||typeof q.question!=='string'||!q.question.trim()||keys.has(q.question))throw appError('invalidAnswer')
+          keys.add(q.question)
+        }
+        if(Object.keys(given).some(key=>!keys.has(key)))throw appError('invalidAnswer')
         const answers: Record<string, string> = Object.create(null)
         const selections: Record<string, string[]> = Object.create(null)
-        for (const q of Array.isArray(last.payload.questions) ? last.payload.questions.filter(isRecord) : []) {
-          const key = String(q.question)
+        for (const q of questions) {
+          const key = q.question
           const value = Object.hasOwn(given,key) ? given[key] : undefined
-          const text = (Array.isArray(value) ? value.map(String).join(', ') : typeof value === 'string' ? value : '').trim()
+          if(Array.isArray(value)){
+            if(value.length>1&&q.multiSelect!==true||value.some(item=>typeof item!=='string'||!item.trim()))
+              throw appError('invalidAnswer')
+          }else if(value!==undefined&&typeof value!=='string')throw appError('invalidAnswer')
+          const text = (Array.isArray(value) ? value.join(', ') : value??'').trim()
           if (!text) {
             if (q.required === false) continue
             throw appError('answerAllQuestions')
           }
           answers[key] = text
-          if (Array.isArray(value)) selections[key] = value.map(String)
+          if (Array.isArray(value)) selections[key] = [...value]
         }
         state = 'answered'; extra = { answers }; answer = { decision: 'answer', answers, selections }
       } else {
-        const decision = String(request.payload.decision)
-        if (!Object.hasOwn(states, decision) || (decision === 'allowSession' && !waiter.key)) throw appError('invalidDecision')
+        const decision = request.payload.decision
+        if (typeof decision!=='string'||!Object.hasOwn(states, decision) || (decision === 'allowSession' && !waiter.key)) throw appError('invalidDecision')
         if (decision === 'allowSession' && waiter.key) grant(this.store, last.target, waiter.key)
         const message = typeof request.payload.message === 'string' ? request.payload.message.trim() : ''
         state = states[decision]; extra = message ? { message } : {}

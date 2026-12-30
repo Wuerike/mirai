@@ -65,7 +65,7 @@ import {readOpenCodeUsage,openCodeCredential} from '../src/providers/opencodeUsa
 
 test('OpenCode consulta Go com a credencial configurada e separa saldo Zen, zero, falha e ausência', async()=>{
   const key='only-for-this-fixture'
-  const source=async()=>({key,explicitGo:true,org:'org-fixture'})
+  const source=async()=>({key,org:'org-fixture'})
   const read=(goStatus:number,go:unknown,billing:unknown)=>readOpenCodeUsage(source,async(url,options)=>{
     assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+key)
     const path=new URL(String(url)).pathname
@@ -86,7 +86,7 @@ test('OpenCode consulta Go com a credencial configurada e separa saldo Zen, zero
   assert.equal((await read(503,{},{}))?.status,'failed')
   assert.equal(JSON.stringify(go).includes(key),false)
   assert.equal(await readOpenCodeUsage(async()=>null,async()=>{throw Error('must not connect')}),null)
-  assert.deepEqual(openCodeCredential({'opencode-go':{type:'api',key}},'different'),{key,explicitGo:true})
+  assert.deepEqual(openCodeCredential({'opencode-go':{type:'api',key}},'different'),{key})
   assert.equal(openCodeCredential({other:{type:'api',key}},undefined),null)
 })
 
@@ -159,7 +159,7 @@ test('leituras concorrentes preservam um retrato por conta e respeitam Retry-Aft
   subscriptionsFor(store,{antigravity:async()=>null,codex:source,claude:async()=>null,copilot:async()=>{throw Error('private-error')},opencode:async()=>reading('go',[],[{label:'Zen',unit:'USD',value:0}])})
   const read=(provider:string)=>dispatch(store,command('usage.read',{environmentId:'usage'},{provider}))
   const first=read('codex'),also=read('codex')
-  assert.equal((await read('copilot')).subscription,null)
+  assert.deepEqual((await read('copilot')).subscription,{provider:'copilot',status:'unavailable',updatedAt:null,windows:[],balances:[],summary:null})
   assert.deepEqual(((await read('opencode')).subscription as SubscriptionUsage).summary,{label:'Zen',unit:'USD',value:0})
   next()
   const a=(await first).subscription as SubscriptionUsage
@@ -193,7 +193,7 @@ test('a sonda OpenCode chama o perfil Windows via init mesmo sem registro binfmt
 test('a inicialização normal registra os leitores do ambiente sem injeção',async t=>{
   const store=new Store(':memory:','native')
   t.after(()=>store.close())
-  const configuration={MIRAI_OPENCODE_PATH:'opencode',OPENCODE_AUTH_CONTENT:'{}',OPENCODE_API_KEY:''}
+  const configuration={MIRAI_OPENCODE_PATH:process.execPath,OPENCODE_AUTH_CONTENT:'{}',OPENCODE_API_KEY:''}
   for(const [key,value] of Object.entries(configuration)){
     const saved=process.env[key]
     process.env[key]=value
@@ -212,11 +212,12 @@ test('uma credencial ainda sem assinatura identificada respeita a espera da font
     const existing=hold?.('fixture')
     if(existing)return existing
     attempts++
-    return {...failed('fixture'),unconfirmed:true,retryAt:Date.now()+60000}
+    return {...failed('fixture'),retryAt:Date.now()+60000}
   }})
   const call=()=>dispatch(store,command('usage.read',{environmentId:'limited'},{provider:'opencode'}))
-  assert.deepEqual(await call(),{subscription:null})
-  assert.deepEqual(await call(),{subscription:null})
+  const result=await call()
+  assert.equal((result.subscription as SubscriptionUsage).status,'unavailable')
+  assert.deepEqual(await call(),result)
   assert.equal(attempts,1)
 })
 
@@ -309,7 +310,7 @@ test('PACK Copilot só usa cache associado e recusa janela de cota vencida',asyn
   assert.equal(expired?.status,'unavailable')
   assert.deepEqual(expired?.balances,[])
   const unverified=await readCopilotUsage(await localCopilotUsage(t,'unsupported'))
-  assert.equal(unverified,null)
+  assert.deepEqual(unverified,failed(null))
 })
 
 async function localCopilotUsage(t:TestContext,mode:string){
@@ -329,4 +330,27 @@ test('Cotas limitam percentuais e créditos a duas casas e fixam duas em moeda',
       ['0'+decimal+'6','6'+decimal+'3','61'+decimal+'08','100','0'])
     assert.deepEqual([194.6,1.23456789,0].map(value=>money.format(value)),['194'+decimal+'60','1'+decimal+'23','0'+decimal+'00'])
   }
+})
+
+test('uma leitura pendente expira sem expor dados da conta anterior nem substituir a leitura seguinte',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const empty=async()=>null
+  let count=0
+  let release!:(value:ReturnType<typeof reading>)=>void
+  const late=new Promise<ReturnType<typeof reading>>(resolve=>{release=resolve})
+  const usage=new Subscriptions({claude:empty,antigravity:empty,copilot:empty,opencode:empty,codex:async()=>{
+    if(++count===2)return late
+    if(count===4)return failed('account-3')
+    return reading('account-'+count,[{label:'5h',percent:count}])
+  }})
+  assert.equal((await usage.read('codex'))?.windows[0].percent,1)
+  const second=usage.read('codex')
+  t.mock.timers.tick(15001)
+  assert.deepEqual(await second,{provider:'codex',status:'unavailable',updatedAt:null,windows:[],balances:[],summary:null})
+  assert.equal((await usage.read('codex'))?.windows[0].percent,3)
+  release(reading('old',[{label:'5h',percent:99}]))
+  await late
+  const stale=await usage.read('codex')
+  assert.equal(stale?.status,'stale')
+  assert.equal(stale?.windows[0].percent,3)
 })

@@ -1,5 +1,5 @@
 import type { ClaudeFrame,ClaudeResult } from './claudeProtocol'
-import { isRecord } from '@mirai/contracts'
+import { isRecord,type Message } from '@mirai/contracts'
 import { planRelease, type Release } from './streaming'
 
 export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
@@ -18,7 +18,7 @@ export type TimelineEvent =
   | { kind: 'task'; task: ChatTask }
   | { kind: 'prompt'; uuid: string; text: string }
   | { kind: 'completed'; status: TurnStatus; at: number; durationMs: number; usage?: Usage; contextWindow?: number
-      resetsAt?: number; lastAssistantUuid?: string; text?: string }
+      resetsAt?: number; issue?: Message; lastAssistantUuid?: string; text?: string }
 
 /** Characters of tool output carried in the event; the rest is stored apart. */
 export const outputHead = 4000
@@ -180,11 +180,15 @@ export function createTranslator(_cwd: string) {
     const put = (t: ChatTask): TimelineEvent[] => { tasks.set(t.taskId, t); return [{ kind: 'task', task: t }] }
     if (m.subtype === 'task_started') {
       if (!m.task_id || m.ambient || m.skip_transcript || (m.task_type && m.task_type !== 'local_agent')) return []
+      const previous=tasks.get(m.task_id)
+      if(previous&&previous.toolUseId===m.tool_use_id&&previous.state!=='running')return []
       return put({ taskId: m.task_id, ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}), description: m.description??'',
         ...(m.subagent_type ? { subagentType: m.subagent_type } : {}), background: m.is_backgrounded === true, state: 'running', startedAt: now, at: now })
     }
     const known = 'task_id' in m && typeof m.task_id === 'string' ? tasks.get(m.task_id) : undefined
-    if (!known) return []
+    if (!known || m.tool_use_id&&known.toolUseId&&m.tool_use_id!==known.toolUseId) return []
+    // Late progress must not put a finished task back in the active list.
+    if (known.state!=='running'&&(m.subtype==='task_progress'||m.subtype==='task_updated'&&m.patch?.status==='running'))return []
     if (m.subtype === 'task_progress') return put({ ...known, at: now })
     if (m.subtype === 'task_updated' && m.patch) {
       const { status, description, end_time, is_backgrounded } = m.patch

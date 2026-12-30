@@ -1,6 +1,7 @@
 import { t } from './settings/text'
-import { explorerWidth, readExplorerWidth, saveExplorerWidth } from './explorer/rules'
-import { type PointerEvent, useRef, useState } from 'react'
+import {clearWindowIssue,reportWindow} from './windowRecovery'
+import { clampExplorerWidth, explorerWidth, readExplorerWidth, saveExplorerWidth } from './explorer/rules'
+import { type PointerEvent, useEffect, useRef, useState } from 'react'
 
 const key='mirai.sidebar.width', initial=400, min=220, max=560
 export const defaultPanelWidths={navigation:initial,explorer:explorerWidth.initial}
@@ -8,14 +9,37 @@ export const rail=48
 export const panelGap=4
 const clamp=(value:number)=>Math.round(Math.min(max,Math.max(min,value)))
 
-export function useSidebarWidth() {
-  const [width,setWidth]=useState(()=>clamp(Number(localStorage.getItem(key)) || initial))
+function usePanelWidth(side:'navigation'|'explorer'){
+  const [initialValue]=useState(()=>{
+    try{return {width:readWidth(side)}}
+    catch(error){return {width:defaultPanelWidths[side],error}}
+  })
+  const [width,setWidth]=useState(initialValue.width)
+  const reading=`${side}.width.read` as const
+  const writing=`${side}.width` as const
+  useEffect(()=>{
+    if('error' in initialValue)reportWindow(reading,initialValue.error,()=>setWidth(readWidth(side)))
+    return ()=>{clearWindowIssue(reading);clearWindowIssue(writing)}
+  },[initialValue,reading,writing,side])
   function resize(value:number){
-    const next=clamp(value)
-    setWidth(next);localStorage.setItem(key,String(next))
+    const next=side==='navigation'?clamp(value):clampExplorerWidth(value)
+    setWidth(next)
+    clearWindowIssue(reading)
+    const save=()=>{
+      if(side==='navigation')localStorage.setItem(key,String(next))
+      else saveExplorerWidth(localStorage,next)
+    }
+    try{save();clearWindowIssue(writing)}
+    catch(error){reportWindow(writing,error,save)}
   }
   return [width,resize] as const
 }
+
+function readWidth(side:'navigation'|'explorer'){
+  return side==='navigation'?clamp(Number(localStorage.getItem(key))||initial):readExplorerWidth(localStorage)
+}
+
+export function useSidebarWidth(){return usePanelWidth('navigation')}
 
 type ResizerProps={
   width:number
@@ -71,11 +95,7 @@ export function SidebarResizer(props:ResizerProps) {
     }}/>
 }
 
-export function useExplorerWidth() {
-  const [width,setWidth]=useState(()=>readExplorerWidth(localStorage))
-  const resize=(value:number)=>setWidth(saveExplorerWidth(localStorage,value))
-  return [width,resize] as const
-}
+export function useExplorerWidth(){return usePanelWidth('explorer')}
 
 /** The right edge's handle: the explorer's width is measured from the window's right side. */
 export function ExplorerResizer(props:ResizerProps) {

@@ -51,6 +51,20 @@ export function removeSessionTab(store:Store, workspace:string, id:string) {
 }
 
 export function workspaceTabs(store:Store, request:Command) {
+  try{return accessTabs(store,request)}
+  catch(error){
+    // Only structured causes survive the service boundary. Never parse a localized SQLite message.
+    if(error instanceof Error && 'code' in error){
+      const sqlite=error.code==='ERR_SQLITE_ERROR' && 'errcode' in error ? error.errcode : undefined
+      if(error.code==='EACCES' || sqlite===8 /* SQLITE_READONLY */)throw appError('tabStorageDenied')
+      if(error.code==='ENOSPC' || sqlite===13 /* SQLITE_FULL */)throw appError('tabStorageFull')
+      if(error.code==='EBUSY' || sqlite===5 /* SQLITE_BUSY */)throw appError('tabStorageBusy')
+    }
+    throw error
+  }
+}
+
+function accessTabs(store:Store, request:Command) {
   const workspace=request.target.workspaceId ?? ''
   if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw appError('unknownActivity')
   if(request.action==='tabs.read') return readTabs(store,workspace)
@@ -65,7 +79,7 @@ export function workspaceTabs(store:Store, request:Command) {
         const session=store.sql.prepare('SELECT ended_at FROM chat_sessions WHERE workspace=? AND id=?').get(workspace,tab.target.sessionId ?? '')
         // A subagent tab shows recorded history even after its session ends.
         if(!session || (tab.kind==='session' && session.ended_at!==null)) throw appError('sessionUnavailable')
-        if(tab.kind==='subagent' && (typeof tab.toolUseId!=='string' || !tab.toolUseId || tab.toolUseId.length>256 || typeof tab.name!=='string')) throw appError('invalidSubagentTab')
+        if(tab.kind==='subagent' && (typeof tab.toolUseId!=='string' || !tab.toolUseId.trim() || tab.toolUseId.includes('\0') || tab.toolUseId.length>256 || typeof tab.name!=='string')) throw appError('invalidSubagentTab')
       } else {
         if(tab.kind==='file') {
           if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw appError('invalidTabPath')

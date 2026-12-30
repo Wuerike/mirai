@@ -1,10 +1,11 @@
-import { Select, Toolbar, useContentFind } from '../ui'
+import { Select, Toolbar } from '../ui'
+import { useContentFind } from '../ContentFind'
 import { useTabScroll } from '../tabs/tabViewState'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { Mermaid } from '../chat/RichBlocks'
 import StarterKit from '@tiptap/starter-kit'
@@ -18,7 +19,11 @@ import { common, createLowlight } from 'lowlight'
 import type { SelectionAnchor } from './editorTypes'
 import { MarkdownSource } from './markdownSource'
 import type { Target } from '@mirai/contracts'
-import { readImage, relativePath } from './ImageView'
+import {relativePath} from './ImageView'
+import {MarkdownImage} from './MarkdownImage'
+import {MarkdownIssue} from './MarkdownIssue'
+import {applyBlock,runSlash,slashMatches,slashQuery} from './slashRecovery'
+import type {ChainedCommands} from '@tiptap/core'
 
 const lowlight=createLowlight(common)
 
@@ -28,21 +33,20 @@ export function splitFrontMatter(text:string) {
   return match ? {front:match[0],body:text.slice(match[0].length)} : {front:'',body:text}
 }
 
-type Block = {label:string;hint:string;keys:string[];run:(editor:Editor)=>void}
-const blocks:Block[]=[
-  {get label(){return t('text')},get hint(){return t('plainParagraph')},keys:['texto','paragrafo','p'],run:e=>e.chain().focus().setParagraph().run()},
-  {get label(){return t('headingOne')},hint:'#',keys:['h1','titulo','heading'],run:e=>e.chain().focus().setHeading({level:1}).run()},
-  {get label(){return t('headingTwo')},hint:'##',keys:['h2','titulo','heading'],run:e=>e.chain().focus().setHeading({level:2}).run()},
-  {get label(){return t('headingThree')},hint:'###',keys:['h3','titulo','heading'],run:e=>e.chain().focus().setHeading({level:3}).run()},
-  {get label(){return t('list')},hint:'- item',keys:['lista','bullet','ul'],run:e=>e.chain().focus().toggleBulletList().run()},
-  {get label(){return t('numberedList')},hint:'1. item',keys:['numerada','ordered','ol'],run:e=>e.chain().focus().toggleOrderedList().run()},
-  {get label(){return t('tasks')},hint:'- [ ] item',keys:['tarefas','todo','task','checklist'],run:e=>e.chain().focus().toggleTaskList().run()},
-  {get label(){return t('quote')},get hint(){return t('quotePlaceholder')},keys:['citacao','quote','blockquote'],run:e=>e.chain().focus().toggleBlockquote().run()},
-  {get label(){return t('codeBlock')},hint:'```',keys:['codigo','code'],run:e=>e.chain().focus().toggleCodeBlock().run()},
-  {get label(){return t('table')},hint:'3 × 3',keys:['tabela','table'],run:e=>e.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run()},
-  {get label(){return t('divider')},hint:'---',keys:['divisor','linha','hr','separador'],run:e=>e.chain().focus().setHorizontalRule().run()},
+type Block = {label:string;hint:string;keys:string[];build:(chain:ChainedCommands)=>ChainedCommands}
+export const blocks:Block[]=[
+  {get label(){return t('text')},get hint(){return t('plainParagraph')},keys:['texto','paragrafo','p'],build:c=>c.command(({state,commands})=>state.selection.$from.parent.type.name==='paragraph'||commands.setParagraph())},
+  {get label(){return t('headingOne')},hint:'#',keys:['h1','titulo','heading'],build:c=>c.setHeading({level:1})},
+  {get label(){return t('headingTwo')},hint:'##',keys:['h2','titulo','heading'],build:c=>c.setHeading({level:2})},
+  {get label(){return t('headingThree')},hint:'###',keys:['h3','titulo','heading'],build:c=>c.setHeading({level:3})},
+  {get label(){return t('list')},hint:'- item',keys:['lista','bullet','ul'],build:c=>c.toggleBulletList()},
+  {get label(){return t('numberedList')},hint:'1. item',keys:['numerada','ordered','ol'],build:c=>c.toggleOrderedList()},
+  {get label(){return t('tasks')},hint:'- [ ] item',keys:['tarefas','todo','task','checklist'],build:c=>c.toggleTaskList()},
+  {get label(){return t('quote')},get hint(){return t('quotePlaceholder')},keys:['citacao','quote','blockquote'],build:c=>c.toggleBlockquote()},
+  {get label(){return t('codeBlock')},hint:'```',keys:['codigo','code'],build:c=>c.toggleCodeBlock()},
+  {get label(){return t('table')},hint:'3 × 3',keys:['tabela','table'],build:c=>c.insertTable({rows:3,cols:3,withHeaderRow:true})},
+  {get label(){return t('divider')},hint:'---',keys:['divisor','linha','hr','separador'],build:c=>c.setHorizontalRule()},
 ]
-const fold=(text:string)=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
 
 function FormattingToolbar({editor}:{editor:Editor}) {
   const state=useEditorState({editor,selector:({editor:e})=>({
@@ -94,29 +98,19 @@ function FormattingToolbar({editor}:{editor:Editor}) {
 }
 
 /** Images next to the document load through the service; the page itself reaches no file or network address. */
-function documentImage(where:{current:{target:Target;path:string}}) {
+type Location={target:Target;path:string;source?:()=>void}
+function documentImage(where:{current:Location}){
   return Image.extend({
-    addNodeView() {
-      return ({node})=>{
-        const dom=document.createElement('img')
-        let src='', url=''
-        const show=(attrs:Record<string,unknown>)=>{
-          dom.alt=String(attrs.alt ?? '');dom.title=String(attrs.title ?? '')
-          if(attrs.src===src) return
-          src=String(attrs.src ?? '')
-          if(url) URL.revokeObjectURL(url)
-          url=''
-          const local=relativePath(where.current.path,src)
-          if(!local) {dom.src=src;return}
-          dom.removeAttribute('src')
-          const wanted=src
-          void readImage(where.current.target,local).then(image=>{
-            if(wanted===src) {url=image.url;dom.src=url} else URL.revokeObjectURL(image.url)
-          }).catch(()=>{dom.title=t('imageUnavailableDetail', local)})
-        }
-        show(node.attrs)
-        return {dom,update(next){if(next.type!==node.type) return false;show(next.attrs);return true},destroy(){if(url) URL.revokeObjectURL(url)}}
-      }
+    addNodeView(){
+      return ReactNodeViewRenderer(({node})=>{
+        const {path,target,source}=where.current
+        const {src,alt,title}=node.attrs
+        const local=typeof src==='string'?relativePath(path,src):undefined
+        return <NodeViewWrapper className="md-image" contentEditable={false}>
+          <MarkdownImage key={String(src)} target={target} path={local} source={()=>source?.()}
+            alt={String(alt??'')} title={String(title??'')}/>
+        </NodeViewWrapper>
+      })
     },
   })
 }
@@ -147,7 +141,7 @@ function DocumentCodeBlock(props:NodeViewProps) {
   </NodeViewWrapper>
 }
 
-export function markdownExtensions(where:{current:{target:Target;path:string}}){return [
+export function markdownExtensions(where:{current:Location}){return [
       StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
       // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
       HardBreak.extend({linebreakReplacement:false}),
@@ -160,35 +154,85 @@ export function markdownExtensions(where:{current:{target:Target;path:string}}){
       Markdown.configure({indentation:{style:'space',size:2}}),
     ]}
 
-type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
+type Slash = {doc:Editor['state']['doc'];from:number;to:number;query:string;top:number;left:number;index:number;height:number}
+type Failure={cause:'unknown'|'treeItemChanged'|'unconfirmed';open?:Slash}
+const choices=(query:string)=>blocks.filter(block=>slashMatches(query,block.keys,block.label))
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
-export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu}:{
+export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu,openSource}:{
+  openSource:()=>void
   onSelectionMenu?:(point:SelectionAnchor)=>void
   onSelection?:(selection?:{text:string;anchor:()=>SelectionAnchor})=>void;tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
   useBindings()
-  const where=useRef({target,path})
-  where.current={target,path}
+  const where=useRef({target,path,source:openSource})
+  where.current={target,path,source:openSource}
   const emitted=useRef(value)
   const front=useRef(splitFrontMatter(value).front)
   const latest=useRef(onChange)
   latest.current=onChange
+  const listId=useId()
   const [slash,setSlash]=useState<Slash>()
+  const [failure,report]=useState<Failure>()
   const slashRef=useRef<Slash|undefined>(undefined)
-  slashRef.current=slash
-  const query=fold(slash?.query ?? '')
-  const matches=slash ? blocks.filter(block=>[...block.keys,...fold(block.label).split(' ')].some(word=>word.startsWith(query))) : []
-  const matchesRef=useRef(matches)
-  matchesRef.current=matches
+  const paused=useRef<Editor['state']['doc']|undefined>(undefined)
+  const matches=slash?choices(slash.query):[]
   const scroller=useRef<HTMLDivElement>(null)
   const source=useRef<MarkdownSource|undefined>(undefined)
-
-  function choose(editor:Editor,block:Block|undefined) {
-    const open=slashRef.current
-    setSlash(undefined)
-    if(!block || !open) return
-    editor.chain().focus().deleteRange({from:open.from,to:open.to}).run()
-    block.run(editor)
+  const list=useRef<HTMLDivElement>(null)
+  function display(next?:Slash){
+    slashRef.current=next
+    setSlash(next)
+  }
+  function refresh(instance:Editor,preferred?:number){
+    const {state}=instance, {$from,empty}=state.selection
+    if(paused.current===state.doc)return
+    if(paused.current){paused.current=undefined;report(undefined)}
+    const before=empty&&$from.parent.isTextblock&&!instance.isActive('codeBlock')?
+      $from.parent.textBetween(0,$from.parentOffset,undefined,'\ufffc'):''
+    const query=slashQuery(before)
+    const scroll=scroller.current
+    if(query===undefined||!choices(query).length||!scroll){
+      if(slashRef.current)display()
+      return
+    }
+    try{
+      const coords=instance.view.coordsAtPos($from.pos),box=scroll.getBoundingClientRect()
+      const below=box.bottom-coords.bottom-8,above=coords.top-box.top-8
+      const flip=below<180&&above>below
+      const height=Math.max(40,Math.min(320,flip?above:below))
+      const index=preferred??(slashRef.current?.query===query?slashRef.current.index:0)
+      display({doc:state.doc,from:$from.pos-query.length-1,to:$from.pos,query,index,height,
+        top:(flip?coords.top-height-4:coords.bottom+4)-box.top+scroll.scrollTop,
+        left:Math.max(0,Math.min(scroll.clientWidth-240,coords.left-box.left))})
+    }catch{
+      paused.current=state.doc
+      display()
+      report({cause:'unknown'})
+    }
+  }
+  function choose(instance:Editor,block:Block|undefined,open:Slash){
+    if(!block)return
+    display()
+    const result=runSlash(()=>{
+      const {doc,selection:{from,to}}=instance.state
+      return {doc,from,to,token:doc===open.doc?doc.textBetween(open.from,open.to):''}
+    },open,()=>applyBlock(instance,open,block.build))
+    if(result==='applied')return
+    paused.current=instance.state.doc
+    report({cause:result==='failed'?'unknown':result==='changed'?'treeItemChanged':'unconfirmed',open})
+  }
+  function recover(instance:Editor,problem:Failure){
+    const {open,cause}=problem
+    const {doc,selection}=instance.state
+    report(undefined)
+    instance.view.focus()
+    if(cause!=='unknown')return
+    if(open&&(doc!==open.doc||!selection.empty||selection.from!==open.to)){
+      report({cause:'treeItemChanged'})
+      return
+    }
+    paused.current=undefined
+    refresh(instance,open?.index)
   }
 
   const editor=useEditor({
@@ -199,20 +243,21 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
       attributes:{class:'md-document',spellcheck:'false','aria-label':t('markdownDocument')},
       handleKeyDown(_view,event) {
         const open=slashRef.current
-        if(!open) return false
-        const list=matchesRef.current
+        if(!open||event.isComposing||_view.composing)return false
+        const list=choices(open.query)
+        if(!list.length)return false
         if(event.key==='ArrowDown' || event.key==='ArrowUp') {
           const step=event.key==='ArrowDown' ? 1 : -1
-          setSlash({...open,index:(open.index+step+list.length)%Math.max(list.length,1)})
+          display({...open,index:(open.index+step+list.length)%Math.max(list.length,1)})
           return true
         }
         if(event.key==='Enter' || event.key==='Tab') {
           if(!list.length) return false
           event.preventDefault()
-          if(instanceRef.current) choose(instanceRef.current,list[open.index] ?? list[0])
+          if(instanceRef.current) choose(instanceRef.current,list[open.index] ?? list[0],open)
           return true
         }
-        if(event.key==='Escape') {setSlash(undefined);return true}
+        if(event.key==='Escape') {paused.current=open.doc;display();return true}
         return false
       },
       handleClickOn(_view,_pos,_node,_nodePos,event) {
@@ -237,18 +282,27 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
         return {x:rect.left,y:rect.bottom,top:rect.top,backward}
       }} : undefined)
     },
-    onTransaction({editor:instance}) {
-      const {state}=instance, {$from,empty}=state.selection
-      const before=empty && $from.parent.isTextblock && !instance.isActive('codeBlock') ? $from.parent.textBetween(0,$from.parentOffset,undefined,'\ufffc') : ''
-      const match=/(?:^|\s)\/([\p{L}\d]*)$/u.exec(before)
-      if(!match) {if(slashRef.current) setSlash(undefined);return}
-      const from=$from.pos-match[1].length-1, coords=instance.view.coordsAtPos($from.pos), box=scroller.current?.getBoundingClientRect()
-      if(!box) return
-      const index=slashRef.current?.query===match[1] ? slashRef.current.index : 0
-      setSlash({from,to:$from.pos,query:match[1],index,top:coords.bottom-box.top+scroller.current!.scrollTop+4,left:coords.left-box.left})
-    },
+    onTransaction({editor:instance}) { refresh(instance) },
+    onBlur(){if(slashRef.current)display()},
   },[])
 
+  useLayoutEffect(()=>{
+    if(!editor||!slash||!list.current)return
+    const selected=list.current.querySelector<HTMLElement>('[aria-selected=true]')
+    const node=editor.view.dom
+    node.setAttribute('aria-controls',listId)
+    if(selected){
+      node.setAttribute('aria-activedescendant',selected.id)
+      const panel=list.current
+      if(selected.offsetTop<panel.scrollTop)panel.scrollTop=selected.offsetTop
+      if(selected.offsetTop+selected.offsetHeight>panel.scrollTop+panel.clientHeight)
+        panel.scrollTop=selected.offsetTop+selected.offsetHeight-panel.clientHeight
+    }
+    return ()=>{
+      node.removeAttribute('aria-controls')
+      node.removeAttribute('aria-activedescendant')
+    }
+  },[editor,slash,listId])
   const instanceRef=useRef(editor)
   instanceRef.current=editor
 
@@ -268,6 +322,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
   return <div className="md-editor">
     <FormattingToolbar editor={editor}/>
     {find.bar}
+    {failure&&<MarkdownIssue operation="markdown.block" cause={failure.cause} source={openSource} recover={()=>recover(editor,failure)}/>}
     <div className="md-scroll" ref={scroller} tabIndex={-1}>
       {front.current && <pre className="md-front" title={t('frontMatterCodeModeHint')}>{front.current.trimEnd()}</pre>}
       <DiagramTab.Provider value={tab}>
@@ -277,9 +332,9 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
           onSelectionMenu({x:event.clientX,y:event.clientY})
         }}/>
       </DiagramTab.Provider>
-      {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label={t('insertBlock')} style={{top:slash.top,left:slash.left}}>
-        {matches.map((block,index)=><button type="button" role="option" key={block.label} aria-selected={index===slash.index}
-          onMouseDown={event=>{event.preventDefault();choose(editor,block)}}><span>{block.label}</span><small>{block.hint}</small></button>)}
+      {slash && matches.length>0 && <div ref={list} id={listId} className="md-slash" role="listbox" aria-label={t('insertBlock')} style={{top:slash.top,left:slash.left,maxHeight:slash.height,maxWidth:'100%'}}>
+        {matches.map((block,index)=><button type="button" role="option" tabIndex={-1} id={listId+block.keys[0]} key={block.label} aria-selected={index===slash.index}
+          onMouseDown={event=>{event.preventDefault();if(event.button===0)choose(editor,block,slash)}} onClick={event=>{if(!event.detail)choose(editor,block,slash)}}><span>{block.label}</span><small>{block.hint}</small></button>)}
       </div>}
     </div>
   </div>

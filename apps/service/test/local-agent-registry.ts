@@ -1,3 +1,5 @@
+import {openCodeMcp} from '../src/providers/configuredMcp'
+import {CodexComposerData} from '../src/providers/codexComposer'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -93,9 +95,9 @@ test('CODEX-COMPOSER gerencia MCP nos dois modos e envia a origem correta da ski
   const server={connectionId,name:'fixture'}
   await assert.rejects(panel('mcp.reload',{connectionId:'old'}))
   await assert.rejects(panel('mcp.tool',{...server,tool:'write',arguments:{}}))
-  assert.deepEqual((await panel('mcp.tool',{...server,tool:'read',arguments:{}})).contents,[{text:'Fixture read'}])
+  assert.deepEqual((await panel('mcp.tool',{...server,tool:'read',arguments:{},expectedSchema:{type:'object'}})).contents,[{text:'Fixture read'}])
   assert.deepEqual((await panel('mcp.resource',{...server,uri:'fixture://index'})).contents,[{text:'Fixture read'}])
-  await panel('mcp.toggle',{...server,enabled:false})
+  assert.equal((await panel('mcp.toggle',{...server,enabled:false,expectedEnabled:true,expectedVersion:'fixture-1'})).reloaded,true)
   assert.match(JSON.stringify((await panel('mcp.list')).servers),/"state":"disabled"/)
   assert.equal(records().filter(event=>event.kind==='chat.message').length,0)
   await call('chat.send',target,{text:'Use a skill '+skillReference(personal.name,personal.path)+' aqui.'})
@@ -115,14 +117,14 @@ test('CODEX-COMPOSER gerencia MCP nos dois modos e envia a origem correta da ski
   assert.equal(context.threadId,threadId)
   assert.notEqual(context.connectionId,connectionId)
   assert.match(JSON.stringify(restricted.servers),/"state":"disabled"/)
-  await panel('mcp.toggle',{...management,enabled:true})
+  await panel('mcp.toggle',{...management,enabled:true,expectedEnabled:false,expectedVersion:'fixture-1'})
   await panel('mcp.reload',management)
   assert.match(JSON.stringify((await panel('mcp.list')).servers),/"state":"connected"/)
   await assert.rejects(panel('mcp.tool',{...management,tool:'write',arguments:{}}))
-  assert.deepEqual((await panel('mcp.tool',{...management,tool:'read',arguments:{}})).contents,[{text:'Fixture read'}])
+  assert.deepEqual((await panel('mcp.tool',{...management,tool:'read',arguments:{},expectedSchema:{type:'object'}})).contents,[{text:'Fixture read'}])
   assert.deepEqual((await panel('mcp.resource',{...management,uri:'fixture://index'})).contents,[{text:'Fixture read'}])
   assert.equal((await panel('mcp.login',management)).url,'https://example.invalid/authorize')
-  await t.waitFor(()=>assert.ok(records().some(event=>event.kind==='chat.codexComposer.changed'&&event.payload.login==='complete')))
+  await t.waitFor(()=>assert.ok(records().some(event=>event.kind==='chat.codexComposer.changed'&&event.payload.login==='complete'&&event.payload.serverName==='fixture')))
   const managerLaunches=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n')
     .map(line=>JSON.parse(line)).filter(row=>row.kind==='mcp-open')
   assert.equal(managerLaunches.length,1)
@@ -412,3 +414,159 @@ for(const provider of ['claude','codex'] as const)
     await call('chat.reconnect',target)
     assert.ok(chats.session(target).thread_id)
   })
+
+test('Status mantém a sessão ao falhar a conta sem divulgar a resposta do cliente',async()=>{
+  let auth:Data|undefined
+  const data=new CodexComposerData({request:async method=>{
+    if(method==='thread/read')return {thread:{id:'active',model:'model',turns:[{text:'SECRET'}]}}
+    if(!auth)throw Error('SECRET')
+    return auth
+  }},'active','/local','mirai')
+  for(const account of [undefined,{account:{type:'SECRET'}}]){
+    auth=account
+    const result=await data.read('status.read',{})
+    assert.equal(result.accountUnavailable,true)
+    assert.equal(result.model,'model')
+    assert.doesNotMatch(JSON.stringify(result),/SECRET/)
+  }
+  auth={account:null}
+  assert.equal((await data.read('status.read',{})).accountUnavailable,undefined)
+  auth={account:{type:'chatgpt',email:'SECRET'}}
+  const result=await data.read('status.read',{})
+  assert.equal(result.account,'chatgpt')
+  assert.doesNotMatch(JSON.stringify(result),/SECRET/)
+})
+
+test('Status rejeita outra conversa e descarta telemetria inválida',async()=>{
+  let thread:Data={id:'other'}
+  const data=new CodexComposerData({request:async()=>({thread})},'active','/local','mirai')
+  await assert.rejects(data.read('status.read',{}),{issue:{code:'codexComposerUnavailable',args:[]}})
+  thread={id:'active'}
+  data.tokenUsage({last:{totalTokens:50},modelContextWindow:100})
+  assert.deepEqual((await data.read('status.read',{})).contextUsage,{used:50,window:100})
+  data.tokenUsage({last:{totalTokens:-1},modelContextWindow:Infinity})
+  assert.equal((await data.read('status.read',{})).contextUsage,undefined)
+})
+
+test('Status recusa cotas de outro agente ou de outra conversa antes da consulta',async t=>{
+  const {target,call}=await localFixture(t,'codex')
+  await assert.rejects(call('usage.read',target,{provider:'claude',statusPanel:true}),{issue:{code:'agentNativeCommandContextChanged',args:[]}})
+  await assert.rejects(call('usage.read',{...target,conversationId:'old'},{provider:'codex',statusPanel:true}),{issue:{code:'invalidConversationTarget',args:[]}})
+})
+
+test('Habilidades distinguem lista vazia, falha de leitura e recuperação do catálogo',async()=>{
+  let calls=0
+  const data=new CodexComposerData({request:async()=>{
+    calls++
+    if(calls===1)return {data:[{skills:null}]}
+    if(calls===2)return {data:[]}
+    return {data:[{skills:[{name:'review',path:'/local/review/SKILL.md'}]}]}
+  }},'active','/local','mirai')
+  await assert.rejects(data.skills(),{issue:{code:'codexComposerUnavailable',args:[]}})
+  assert.deepEqual(await data.skills(),{skills:[],errors:0})
+  assert.deepEqual(await data.skills(),{skills:[],errors:0})
+  assert.equal(calls,2)
+  assert.equal((await data.skills(true)).skills[0]?.name,'review')
+  assert.deepEqual(await data.skills(),await data.skills())
+  assert.equal(calls,3)
+})
+
+test('Habilidades preservam entradas válidas sem publicar mensagens internas durante leitura parcial',async()=>{
+  const valid={name:'review',path:'/local/review/SKILL.md',scope:'user'}
+  const data=new CodexComposerData({request:async()=>({data:[
+    {skills:[valid,valid,{enabled:false},{name:'invalid name',path:'SECRET'},null,{...valid,path:'SECRET\npath'}],errors:[{message:'SECRET'}]},
+    {skills:null}
+  ]})},'active','/local','mirai')
+  const result=await data.skills()
+  assert.equal(result.errors,5)
+  assert.deepEqual(result.skills.map(item=>item.path),[valid.path])
+  assert.doesNotMatch(JSON.stringify(result),/SECRET/)
+})
+
+test('Servidores distinguem leitura parcial, página inválida e recarga recusada',async()=>{
+  const data=new CodexComposerData({request:async method=>{
+    if(method==='config/read')throw Error('private')
+    if(method==='config/mcpServer/reload')return {success:false}
+    return {data:[{name:'local'}]}
+  }},'active','/local','mirai')
+  const catalog=await data.mcp('mcp.list',{})
+  assert.equal(catalog.partial,true)
+  assert.equal((catalog.servers as Data[])[0].editable,false)
+  await assert.rejects(data.mcp('mcp.reload',{}))
+  for(const page of [{data:null},{data:[{}]},{data:[],nextCursor:123}]){
+    const invalid=new CodexComposerData({request:async()=>page},'active','/local','mirai')
+    await assert.rejects(invalid.mcp('mcp.list',{}))
+  }
+})
+test('Servidores propagam falha ao procurar a raiz do projeto',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-mcp-'))
+  t.after(()=>rm(cwd,{recursive:true,force:true}))
+  const processCwd=join(cwd,'file')
+  await writeFile(processCwd,'')
+  await assert.rejects(openCodeMcp({binary:'',command:'',prefix:[],cwd,processCwd,env:{HOME:cwd},fromWindows:false},'full-access'),{code:'ENOTDIR'})
+})
+
+test('Acesso MCP rejeita link inseguro e recurso de outro servidor',async()=>{
+  let authorizationUrl='https://user:pass@example.invalid'
+  const data=new CodexComposerData({request:async method=>{
+    if(method==='mcpServer/oauth/login')return {authorizationUrl}
+    if(method==='mcpServer/resource/read')return {contents:[{uri:'another',text:'secret'}]}
+    return {data:[{name:'docs',authStatus:'notLoggedIn',resources:[{uri:'docs://read'}]}]}
+  }},'active','/local','mirai')
+  const payload={name:'docs',uri:'docs://read'}
+  await assert.rejects(data.mcp('mcp.login',payload))
+  authorizationUrl='http://example.invalid'
+  await assert.rejects(data.mcp('mcp.login',payload))
+  authorizationUrl='http://127.0.0.1:4000/auth'
+  assert.equal((await data.mcp('mcp.login',payload)).url,authorizationUrl)
+  await assert.rejects(data.mcp('mcp.resource',payload))
+})
+test('Acesso MCP confere versão e estado antes de gravar e separa falha de recarga',async()=>{
+  const name={type:'user',file:'local'}
+  const config={mcp_servers:{docs:{enabled:true}}}
+  let writes=0
+  const data=new CodexComposerData({request:async method=>{
+    if(method==='config/read')return {config,layers:[{name,config,version:'v1'}],origins:{'mcp_servers.docs':{name}}}
+    if(method==='config/value/write'){writes++;return {}}
+    throw Error('offline')
+  }},'active','/local','mirai')
+  const payload={name:'docs',enabled:false,expectedEnabled:true,expectedVersion:'v1'}
+  await assert.rejects(data.mcp('mcp.toggle',{...payload,expectedVersion:'old'}))
+  await assert.rejects(data.mcp('mcp.toggle',{...payload,expectedEnabled:false}))
+  assert.equal(writes,0)
+  assert.deepEqual(await data.mcp('mcp.toggle',payload),{enabled:false,reloaded:false})
+  assert.equal(writes,1)
+})
+
+test('Ferramentas MCP recusam argumentos e esquema desatualizados antes do envio',async()=>{
+  const schema={type:'object',required:['limit'],properties:{limit:{type:'integer',enum:[1,2]}},additionalProperties:false}
+  let calls=0
+  let readOnlyHint=true
+  const data=new CodexComposerData({request:async method=>{
+    if(method==='mcpServerStatus/list')return {data:[{name:'docs',runtimeStatus:'connected',tools:{
+      query:{name:'query',annotations:{readOnlyHint},inputSchema:schema},
+    }}]}
+    calls++
+    return {content:[{type:'text',text:'ok',trace:'private'}],_meta:'private'}
+  }},'active','/local','mirai')
+  const request={name:'docs',tool:'query',expectedSchema:schema,arguments:{limit:1}}
+  for(const args of [null,[],{},{limit:'1'},{limit:3},{limit:1,other:true}]){
+    await assert.rejects(data.mcp('mcp.tool',{...request,arguments:args}))
+  }
+  await assert.rejects(data.mcp('mcp.tool',{...request,expectedSchema:null}))
+  readOnlyHint=false
+  await assert.rejects(data.mcp('mcp.tool',request))
+  assert.equal(calls,0)
+  readOnlyHint=true
+  assert.deepEqual(await data.mcp('mcp.tool',request),{content:[{type:'text',text:'ok'}]})
+  assert.equal(calls,1)
+})
+
+test('Ferramentas MCP rejeitam erro explícito e retorno sem conteúdo reconhecido',async()=>{
+  for(const failure of [{isError:true,content:[{text:'private'}]},{content:[{}]},{error:'private'},{}]){
+    const data=new CodexComposerData({request:async method=>method==='mcpServerStatus/list'?{data:[
+      {name:'docs',runtimeStatus:'connected',tools:{read:{name:'read',annotations:{readOnlyHint:true}}}},
+    ]}:failure},'active','/local','mirai')
+    await assert.rejects(data.mcp('mcp.tool',{name:'docs',tool:'read',arguments:{},expectedSchema:null}),error=>!String(error).includes('private'))
+  }
+})

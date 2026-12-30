@@ -1,3 +1,5 @@
+import { t } from '../../settings/text'
+import {SubagentIssue} from '../SubagentIssue'
 import { Disclosure } from '../../ui'
 import type { ReactNode } from 'react'
 import { Icon } from '../../Icon'
@@ -17,12 +19,13 @@ export function SubagentRow({ row, cwd, toggle, render }: { row: TaskRow; cwd: s
   return <div className={`tool-row subagent-row${running ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
       <Disclosure tool expanded={subagent.open} onToggle={() => toggle(row.key)}>
-        <Icon name={label.icon}/><span className="tool-verb">{label.verb}</span>
+        <Icon name={label.icon}/><span className="tool-verb">{item.state==='interrupted'?t('interrupted'):item.state==='unfinished'?t('noCompletion'):label.verb}</span>
         {label.target && <span className="tool-target">{label.target}</span>}
         {detail && <span className="subagent-detail">· {detail}</span>}
       </Disclosure>
       {label.failed && <span className="tool-failed"><Icon name="x"/></span>}
     </div>
+    {item.state!=='completed'&&item.state!=='running'&&<SubagentIssue state={item.state==='interrupted'?'stopped':item.state} issue={item.issue}/>}
     {subagent.open && <div className="subagent-rows">{subagent.rows.map(member => <div key={member.key}>{render(member)}</div>)}</div>}
   </div>
 }

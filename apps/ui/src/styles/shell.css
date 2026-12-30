@@ -18,7 +18,7 @@
 }
 .sidebar, .explorer { min-height: 0; display: flex; flex-direction: column; overflow: clip; }
 .sidebar { grid-area: side; flex-direction: row; background: var(--side); }
-.explorer { grid-area: explorer; background: var(--explorer-bg); }
+.explorer { position: relative; grid-area: explorer; background: var(--explorer-bg); }
 main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 
@@ -58,7 +58,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .rail-badge { position: absolute; top: 9px; right: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--rail); }
 
 /* Sidebar panel */
-.sidebar-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sidebar-panel { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sidebar-panel nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; }
 .sidebar-panel nav button:where(:not([data-action], .menu-trigger, [role=option], [role=menuitem])) {
   justify-content: flex-start; width: 100%; min-height: var(--h-sm); padding: 4px 10px;
@@ -166,6 +166,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-subagents-toggle .icon { width: 14px; height: 14px; }
 .nav-subagent-running { color: var(--accent-ink); margin-inline-start: auto; }
 .nav-subagents ul { margin: 0; padding: 0; list-style: none; }
+.nav-subagents .nav-session:disabled { opacity: 1; color: var(--muted); }
 .nav-subagents .running .nav-status { color: var(--accent-ink); }
 .nav-subagents .failed .nav-status { color: var(--danger); }
 .nav-subagents .nav-status.summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
@@ -205,6 +206,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto;
   border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--canvas);
 }
+.workspace-pane-content { isolation: isolate; }
 .workspace-pane-content[data-split-edge] { position: relative; }
 .workspace-pane-content[data-split-edge]::after {
   content: ''; position: absolute; z-index: 6; pointer-events: none;
@@ -302,7 +304,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 .workspace-tab .session-rename { flex-wrap: nowrap; width: min(220px, 40vw); }
 .workspace-tabs:has(> .tab-rename-error) { position: relative; z-index: 2; }
-.tab-rename-error { position: absolute; top: 100%; left: 4px; max-width: calc(100% - 8px); padding: 6px 8px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--danger); box-shadow: var(--shadow-pop); overflow-wrap: anywhere; font-size: var(--fs-xs); }
+.workspace-tabs:has(> .tab-rename-error) .tab-issues { display: none; }
+.tab-rename-error { position: absolute; top: 100%; left: 4px; width: min(360px,calc(100% - 8px)); max-height: 55vh; overflow: auto; box-shadow: var(--shadow-pop); border-radius: var(--r-lg); }
 .workspace-tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab [role=tab] .icon { width: 13px; height: 13px; }
 /* Let the label use the empty part of the close target without moving either button. */
@@ -364,10 +367,13 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 
 .workspace-frame { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; }
-.workspace-frame > .shell { height: 100%; }
+/* Focus and scrollIntoView must scroll only the pane, never the window grid
+   behind the draggable title bar. */
+.workspace-frame > .shell { height: 100%; overflow: clip; }
 
 /* Electron reserves the native buttons on the left or right, including at different zoom levels. */
 .window-titlebar {
+  container-type: inline-size;
   --window-left: env(titlebar-area-x, 0px);
   --window-right: max(0px, 100vw - var(--window-left) - env(titlebar-area-width, 100vw));
   app-region: drag; user-select: none;
@@ -376,8 +382,17 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   background: var(--rail); color: var(--muted); font-size: var(--fs-sm);
 }
 .window-brand {
+  position: relative;
   margin-left: calc(var(--window-left) + var(--panel-gap, 0px)); width: var(--rail-w);
   display: grid; place-items: center; pointer-events: none;
+}
+.window-recovery { position: absolute; left: 100%; pointer-events: auto; app-region: no-drag; z-index: 5; }
+
+.window-issues {
+  position: absolute; top: calc(100% + var(--space-2)); left: 0;
+  width: min(380px, calc(100cqi - var(--window-left) - var(--rail-w) - 20px));
+  max-height: 60vh; overflow: auto; color: var(--text); user-select: text;
+  box-shadow: var(--shadow-pop); border-radius: var(--r-lg);
 }
 /* Optical center of the 22px swallow, including its tapered tail. */
 .window-brand > .mirai-mark { translate: -1px 1px; }
@@ -388,7 +403,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .window-titlebar button, .workspace-frame :is(:popover-open, :modal) { app-region: no-drag; }
 .window-titlebar button:focus-visible { outline-offset: -2px; }
 .window-titlebar button[aria-expanded=true] { color: var(--text); }
-.subscription-footer:empty { display: none; }
+.subscription-footer:empty { min-height: var(--h-sm); }
 .subscription-footer { display: flex; position: relative; min-width: 0; background: var(--rail); color: var(--muted); }
 .subscription-footer > button:not(.update-notice) { min-width: 0; overflow: hidden; white-space: nowrap; display: flex; max-width: 100%; gap: var(--subscription-gap); justify-content: flex-start; padding-inline: var(--subscription-inset); border: 0; border-radius: 0; background: transparent; font-size: var(--fs-xs); }
 .subscription-footer > button:focus-visible { outline-offset: -2px; }
@@ -406,7 +421,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .usage-warning { display: inline-flex; margin-inline-end: 4px; color: var(--warn); vertical-align: text-bottom; }
 .usage-warning .icon { width: 14px; height: 14px; }
 .usage-chip strong { color: var(--text-soft); font-variant-numeric: tabular-nums; }
-.usage-chip[data-warning=true] strong { color: var(--warn); }
+.usage-chip[data-warning=true] { background: var(--warn-soft); }
+.usage-chip[data-warning=true] :is(strong,span[title]) { color: var(--warn); }
 .usage-more { display: none; }
 .subscription-detail {
   position: absolute; inset: auto auto 100% 0; z-index: 6; margin: 0;
@@ -417,7 +433,15 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 .subscription-detail h2 { font-size: var(--fs-lg); }
 .subscription-detail p { color: var(--muted); font-size: var(--fs-sm); }
-.subscription-detail p.attention-text { color: var(--warn); }
+.subscription-detail p.attention-text {
+  display: flex; gap: var(--space-2); align-items: flex-start; color: var(--text);
+}
+.subscription-detail .attention-text .icon { margin-top: var(--space-1); color: var(--warn); }
+.usage-detection, .usage-reading:has(.usage-recovery) {
+  background: var(--warn-soft); border-radius: var(--r-md);
+  padding-inline: var(--space-4) var(--space-2);
+}
+.subscription-detail .usage-detection { padding-block: var(--space-4); border: 0; }
 .subscription-detail button[aria-disabled=true] { opacity: .5; cursor: wait; }
 .subscription-detail header { display: flex; justify-content: space-between; align-items: center; }
 .subscription-detail section { min-width: 0; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -435,3 +459,232 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-item-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .nav-item-section > h3 { display: flex; align-items: center; gap: 8px; margin: 6px 8px 3px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
 .nav-item-section > h3::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* Reserve the trigger even when a failed optimistic close removes the last tab. */
+.tab-recovery { flex: 0 0 28px; align-self: center; margin-inline-start: auto; }
+/* Keep pending problems discoverable even when the list is closed. */
+:is(.window-recovery,.tab-recovery) > .icon-button[aria-expanded] {
+  color: var(--danger); background: var(--danger-soft);
+}
+:is(.window-recovery,.tab-recovery) > .icon-button:is(:hover,[aria-expanded=true]) {
+  border-color: var(--danger-line); color: var(--danger);
+}
+:is(.window-issues,.tab-issues) {
+  user-select: text; overscroll-behavior: contain; background: var(--raised);
+  border: 1px solid var(--danger-line);
+}
+:is(.window-issues,.tab-issues) .notice { border: 0; border-radius: 0; }
+.window-issues > div + div, .tab-issues > .notice + .notice { border-block-start: 1px solid var(--line-strong); }
+.workspace-tabs:has(.tab-issues) { position: relative; z-index: 4; }
+.tab-issues {
+  position: absolute; top: 100%; right: 4px; width: min(380px, calc(100% - 8px));
+  max-height: 60vh; overflow: auto; box-shadow: var(--shadow-pop); border-radius: var(--r-lg);
+}
+.tab-load-error { margin: auto; max-width: 420px; padding: var(--space-4); }
+.tab-diagnostics { max-height: 45vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tab-side-issues {
+  min-width: 0; display: grid; gap: var(--space-2);
+}
+.tab-side-issues .notice > .actions button { white-space: normal; height: auto; min-height: var(--h-sm); }
+
+/* Absolute grid placement follows the workspace through sidebar resizing.
+   Keep the tab strip, pane bounds and native resize targets untouched. */
+.recovery-layer {
+  position: absolute; z-index: 2; inset-block-start: calc(var(--bar-h) + var(--space-5));
+  inset-inline-end: var(--space-5); width: min(28rem, calc(100% - 2 * var(--space-5)));
+  --recovery-tone: var(--warn);
+  background: var(--raised); border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-pop); color: var(--text);
+}
+/* The first portal can be focused during its own layout effect, before
+   React commits the count used by the toggle's accessible name. */
+.recovery-layer:not(:has(> .recovery-list > *)) { display: none; }
+.shell > .recovery-layer { grid-area: main; }
+.shell:has(> main[inert]) > .recovery-layer { visibility: hidden; }
+body:has(dialog:modal) .recovery-layer:not(dialog:modal *):not(:has(dialog:modal)) { visibility: hidden; }
+.dialog > .recovery-layer {
+  position: fixed;
+  border-radius: var(--r-md);
+  box-shadow: none;
+  border-color: var(--line);
+}
+:is(.explorer,.sidebar-panel) > .recovery-layer,
+.right-sidebar > .recovery-layer:has(.tree-name-issue) { inset-block: auto var(--space-4); }
+:is(.dialog,.agent-panel,.model-catalog-menu) > .recovery-layer {
+  inset-block-start: var(--space-4);
+  inset-inline-end: var(--space-4);
+  width: min(26rem, calc(100% - 2 * var(--space-4)));
+}
+:is(.dialog,.agent-panel,.model-catalog-menu) > .recovery-layer .recovery-list { max-height: min(44dvh, 22rem, var(--recovery-space, 100dvh)); }
+:is(.agent-panel,.model-catalog-menu) > .recovery-layer { max-height: calc(100% - var(--space-6)); display: grid; }
+:is(.agent-panel,.model-catalog-menu) > .recovery-layer:not(:has(> .recovery-list > *)) { display: none; }
+:is(.agent-panel,.model-catalog-menu) > .recovery-layer .recovery-list { min-height: 0; }
+.agent-panel > .recovery-layer { inset-block: auto var(--space-4); }
+.recovery-layer > button { position: absolute; z-index: 1; top: var(--space-3); right: var(--space-4); }
+.recovery-layer:has(> [aria-expanded=false]) { width: auto; padding: var(--space-2); }
+.recovery-layer:has(.notice.error) { --recovery-tone: var(--danger); }
+.recovery-layer > [aria-expanded=true] { color: var(--text-soft); }
+.recovery-layer > [aria-expanded=false] {
+  position: relative; inset: auto; color: var(--recovery-tone);
+  background: color-mix(in srgb, var(--recovery-tone) 10%, transparent);
+}
+.recovery-layer > [aria-expanded=false]:hover { border-color: var(--recovery-tone); }
+.recovery-layer > [data-count]::after {
+  content: attr(data-count); position: absolute; inset-block-start: calc(-1 * var(--space-3));
+  inset-inline-end: calc(-1 * var(--space-3)); min-width: 1.4em; padding-inline: var(--space-1);
+  font: 600 var(--fs-2xs)/1.4 var(--sans); font-variant-numeric: tabular-nums;
+  border: 1px solid var(--raised); border-radius: var(--r-pill);
+  background: var(--recovery-tone); color: var(--canvas);
+}
+.recovery-list {
+  max-height: min(54dvh, 30rem, var(--recovery-space, 100dvh)); overflow: auto; overscroll-behavior: contain;
+  border-radius: inherit; user-select: text; container: recovery / inline-size;
+}
+.recovery-list > :not(.notice, dialog) { padding: 0; margin: 0; max-height: none; }
+.recovery-list .notice {
+  border: none; border-radius: 0; padding-inline-end: calc(var(--h-sm) + var(--space-6));
+}
+.recovery-list .notice-title { text-wrap: pretty; }
+.notice-separator { display: none; }
+.recovery-list .notice .actions { align-items: center; }
+.recovery-list .notice .actions > button { min-width: 0; overflow-wrap: anywhere; }
+.recovery-list .notice .actions > .ghost-button:only-child { margin-inline-start: calc(-1 * var(--space-4)); }
+.recovery-list .notice > .actions { margin-inline-end: calc(-1 * var(--h-sm)); }
+.recovery-list > :not(:first-child, dialog), .recovery-list .notice + .notice { border-block-start: 1px solid var(--line-strong); }
+.model-catalog-menu > .recovery-layer[data-adjacent] { position: fixed; }
+@media (max-height: 540px) {
+  .agent-mcp:has(.agent-split) > .recovery-layer { width: min(26rem, max(63%, min(17rem, 90%))); }
+}
+:is(.model-catalog-menu,.agent-panel) .recovery-list .notice {
+  padding-block: var(--space-3);
+  row-gap: var(--space-2);
+}
+@container recovery (width < 23rem) {
+  .recovery-list .notice:has(> .notice-title) > :is(p,span[role]) { margin-inline-end: calc(-1 * var(--h-sm)); }
+}
+.subscription-detail .usage-recovery .actions { margin-block: 6px; flex-wrap: wrap; }
+.subscription-detail .usage-recovery .attention-text { overflow-wrap: anywhere; }
+.subscription-detail section > button { margin-top: 6px; }
+.subscription-detail h3, .subscription-detail dt, .subscription-detail dd { overflow-wrap: anywhere; }
+.activity-rename-issue, .session-rename-issue { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
+.nav-activity-tools > button[data-activity-resume][data-pending] { opacity: 1; }
+
+.terminal-directory, .terminal-list-issue, .terminal-close-issue { min-width: 0; overflow-wrap: anywhere; }
+.terminal-list-issue .actions, .terminal-close-issue .actions { flex-wrap: wrap; }
+
+.recovery-layer > [data-updated] { background: var(--recovery-tone); color: var(--canvas); }
+@media (forced-colors: active) {
+  .recovery-layer > [data-updated] { outline: 2px dashed Highlight; outline-offset: -2px; }
+}
+.diagnostic-dialog { width: min(36rem, calc(100vw - var(--space-6) * 2)); }
+.diagnostic-dialog .dialog-body {
+  height: min(80dvh - 2px, 32rem); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.diagnostic-dialog .diagnostic-status {
+  block-size: 2lh; overflow: auto; color: var(--text-soft); text-wrap: pretty;
+}
+.diagnostic-status[data-result] { display: flex; gap: var(--space-3); align-items: flex-start; }
+.diagnostic-status[data-result] .icon { margin-top: var(--space-1); }
+.diagnostic-status[data-result=copied] { color: var(--added); }
+.diagnostic-status[data-result=tabCopyFailed] { color: var(--danger); }
+.diagnostic-dialog .tab-diagnostics {
+  margin: 0; max-height: none; min-width: 0; padding: var(--space-5);
+  border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--code); color: var(--text); overscroll-behavior: contain;
+  font: var(--fs-sm)/1.55 var(--mono); text-align: start; cursor: text;
+}
+@media (max-width: 500px) {
+  .diagnostic-dialog .diagnostic-status { block-size: 3lh; }
+  .diagnostic-dialog .dialog-actions { gap: var(--space-2); }
+  .diagnostic-dialog .dialog-actions button { padding-inline: var(--space-3); }
+}
+@media (max-height: 480px), (max-width: 380px) {
+  .diagnostic-dialog .dialog-body { padding: var(--space-4); gap: var(--space-3); }
+  .diagnostic-dialog .dialog-actions { margin: 0; }
+}
+
+.usage-reading, .usage-reading .usage-recovery {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: var(--space-2); min-height: var(--h-sm);
+}
+.usage-reading .usage-recovery { width: 100%; }
+.subscription-detail .usage-reading .actions { margin: 0; }
+.subscription-detail .usage-reading p { margin: 0; font-size: var(--fs-xs); }
+@media (max-width: 400px) {
+  .usage-reading { min-height: calc(var(--h-sm) + 2rem); }
+}
+
+@container recovery (width < 14rem) {
+  .recovery-list .notice-symbol { top: var(--space-1); }
+  .recovery-list .notice {
+    padding-block: var(--space-2);
+    line-height: 1.35;
+    row-gap: var(--space-1);
+  }
+  .recovery-list .notice .notice-title { font-size: var(--fs-sm); line-height: 1.3; }
+  .recovery-list .notice > .actions { row-gap: var(--space-1); }
+}
+
+/* Fit a message between controls on a dense surface. Keep the resource
+   in the accessible name when it already labels the current workspace. */
+.recovery-layer[data-constrained] { width: var(--recovery-width); }
+.recovery-layer[data-constrained] .notice {
+  padding-block: var(--space-2);
+  row-gap: var(--space-2);
+  line-height: 1.35;
+}
+.recovery-layer[data-constrained] .notice.info { padding-inline-start: var(--space-4); }
+.recovery-layer[data-constrained] .notice-symbol { top: var(--space-1); }
+:is(.shell:has(.workspace-tabs), .right-sidebar) > .recovery-layer[data-constrained] .recovery-list > :only-child .notice-title[data-inherited],
+.recovery-list .notice-title[data-repeated] { display: none; }
+.recovery-layer[data-constrained] .notice:has(> .notice-title[data-inherited]) > :is(p,span[role]),
+.recovery-list .notice:has(> .notice-title[data-repeated]) > :is(p,span[role]) { margin-inline-end: 0; }
+.recovery-layer[data-constrained] .notice > .actions { margin-block-start: var(--space-1); }
+
+/* On a short surface keep the label next to the value and the check
+   action on its own line. Do not lose the field name when scrolling. */
+.recovery-layer[data-constrained] .notice:has(> .notice-title[data-inherited] ~ span[role]) { display: block; }
+.recovery-layer[data-constrained] .notice > .notice-title[data-inherited]:has(~ span[role]) {
+  display: inline; font-size: inherit; line-height: inherit;
+}
+.recovery-layer[data-constrained] .notice-title + .notice-separator:has(+ span[role]) { display: inline; }
+
+/* A single validation line must also fit the symbol and collapse control. */
+.agent-panel .recovery-list .notice:has(> .notice-symbol) { min-height: calc(var(--h-sm) + 2 * var(--space-3)); }
+.recovery-layer[data-constrained] .notice > .actions > button {
+  min-height: var(--h-xs);
+  padding-block: 0;
+}
+
+/* On a short screen, fit two brief notices before scrolling the list. */
+@media (max-height: 440px) {
+  .recovery-list:has(> :nth-child(2)) .notice {
+    padding-block: var(--space-3); row-gap: var(--space-1); line-height: 1.35;
+  }
+  .recovery-list:has(> :nth-child(2)) .notice-symbol { top: var(--space-2); }
+  .recovery-list:has(> :nth-child(2)) .notice > .actions { margin-top: 0; }
+  .recovery-list:has(> :nth-child(2)) .notice > .actions > button { min-height: var(--h-xs); padding-block: 0; }
+}
+
+/* Keep the dialog title readable when the gap above a modal is short. */
+@media (max-height: 540px) {
+  .dialog > .recovery-layer .notice-symbol { top: var(--space-1); }
+  .dialog > .recovery-layer .recovery-list > :only-child .notice-title[data-inherited] { display: none; }
+  .dialog > .recovery-layer .notice {
+    padding-block: var(--space-2);
+    row-gap: var(--space-2);
+    line-height: 1.35;
+  }
+  .dialog > .recovery-layer .notice > .actions { margin-top: 0; }
+}
+
+@container recovery (width < 18rem) {
+  .recovery-layer[data-constrained] .notice > .actions {
+    column-gap: var(--space-2);
+    margin-inline-end: calc(-1 * (var(--h-sm) + var(--space-4)));
+  }
+  .recovery-layer[data-constrained] .notice > .actions > button {
+    padding-inline: var(--space-1);
+  }
+}

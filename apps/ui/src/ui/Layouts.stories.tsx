@@ -1,13 +1,102 @@
+import {UpdateActionIssue} from '../updates/UpdateActionIssue'
+import {UpdateCheckIssue} from '../updates/UpdateCheckIssue'
+import {ExportIssue} from '../settings/ExportIssue'
+import {ImportIssue} from '../settings/ImportIssue'
+import {ConflictIssue as SettingsConflictIssue} from '../settings/ConflictIssue'
+import {JsonIssue} from '../settings/JsonIssue'
+import {ArchiveDaysIssue} from '../settings/ArchiveDaysIssue'
+import {AppearanceIssue} from '../settings/AppearanceIssue'
+import {ShortcutIssue,RestoreIssue,PendingShortcutIssue} from '../settings/ShortcutIssue'
+import {SessionIssue} from '../settings/SessionIssue'
+import {FieldProblem} from '../settings/FieldProblem'
+import {SettingsIssue} from '../settings/SettingsIssue'
+import {McpToolIssue} from '../chat/panels/McpToolIssue'
+import {McpAccessIssue} from '../chat/panels/McpAccessIssue'
+import {McpIssue} from '../chat/panels/McpIssue'
+import {SkillsIssue} from '../chat/panels/SkillsIssue'
+import {StatusIssue} from '../chat/panels/StatusIssue'
+import {ResponseIssue} from '../chat/ResponseIssue'
+import {HandoffIssue} from '../chat/HandoffIssue'
+import {ModelIssue} from '../chat/ModelIssue'
+import {ModeIssue} from '../chat/ModeIssue'
+import {QueueIssue} from '../chat/QueueIssue'
+import {MenuIssue} from '../chat/MenuIssue'
+import {AttachmentIssue} from '../chat/AttachmentIssue'
+import {ComposerIssue} from '../chat/ComposerIssue'
+import {SubagentIssue} from '../chat/SubagentIssue'
+import {ToolIssue} from '../chat/rows/ToolIssue'
+import {HtmlPreview} from '../chat/RichBlocks'
+import {Markdown as RichMarkdown} from '../chat/Markdown'
+import {BlockIssue} from '../chat/BlockIssue'
+import {TurnEnd} from '../chat/TimelineView'
+import {HistoryIssue} from '../chat/HistoryIssue'
+import {ChecksIssue} from '../explorer/ChecksIssue'
+import {AdviceIssue} from '../chat/AdviceIssue'
+import {StashRecovery} from '../files/StashRecovery'
+import {ConflictIssue} from '../files/ConflictIssue'
+import {BaseIssue} from '../explorer/BaseIssue'
+import {DiffIssue} from '../diff/DiffIssue'
+import {ChangesIssue} from '../explorer/ChangesIssue'
+import {ContentFindIssue,useContentFind} from '../ContentFind'
+import {SnippetIssue} from '../files/SnippetIssue'
+import {DraftCopyIssue} from '../files/DraftRecovery'
+import {SaveAsConflict} from '../files/SaveUntitledDialog'
+import {SaveAsIssue} from '../files/SaveAsIssue'
+import {QueryIssue} from '../files/QueryIssue'
+import {ImageIssue} from '../files/ImageIssue'
+import {MarkdownIssue} from '../files/MarkdownIssue'
+import {FileIssue} from '../files/FileIssue'
+import {TerminalViewIssue} from '../worktrees/TerminalViewIssue'
+import {TerminalIssue} from '../worktrees/TerminalIssue'
+import {SearchIssue} from '../explorer/SearchIssue'
+import {TrashIssue} from '../explorer/TrashIssue'
+import {TransferIssue} from '../explorer/TransferIssue'
+import {NameIssue} from '../explorer/NameIssue'
+import {TreeIssue} from '../explorer/TreeIssue'
+import {RootIssue} from '../explorer/RootIssue'
+import {DeletionIssue} from '../lifecycle/DeletionIssue'
+import {CleanupIssue} from '../lifecycle/CleanupIssue'
+import {MemoryIssue} from '../lifecycle/MemoryIssue'
+import {ArchiveRecovery} from '../lifecycle/ArchiveRecovery'
+import {LifecycleIssue} from '../sessions/LifecycleIssue'
+import {ManagementIssue} from '../workspaces/ManagementIssue'
+import {ActivityRenameIssue} from '../workspaces/ActivityRename'
+import {DirectoryAccessIssue} from '../workspaces/DirectoryAccess'
+import {WorkspaceCreationIssue} from '../workspaces/WorkspaceCreationIssue'
+import {ProjectRemovalIssue} from '../projects/ProjectRemoval'
+import {ProjectPullsIssue} from '../projects/ProjectPulls'
+import {ProjectSyncIssue} from '../projects/ProjectSyncIssue'
+import {ProjectDetailIssue} from '../projects/ProjectDetailIssue'
+import {BranchPicker} from '../projects/BranchPicker'
+import {ProjectBranchIssue} from '../projects/ProjectReference'
+import {GuideFolderIssue} from '../projects/GuideFolderForm'
+import {ProjectCatalogIssue} from '../projects/ProjectCatalogIssue'
+import {LoginTerminalIssue} from '../settings/AgentSignIn'
+import {AgentLoginIssue} from '../settings/AgentLoginIssue'
+import {GuideCatalogError} from '../settings/GuideCatalogError'
+import {guideCatalogFailure} from '../settings/guideCatalog'
+import {GuideAccess} from '../settings/GuideAccess'
+import {CatalogFailure} from '../settings/CatalogFailure'
+import {catalogFailure} from '../settings/catalogRecovery'
+import {DefaultModelCatalog} from '../settings/DefaultModelCatalog'
+import {SubscriptionFooter} from '../SubscriptionFooter'
+import {ServiceRecoveryNotice} from '../ServiceRecoveryNotice'
+import {startupFailure} from '../startup'
+import {Home,StartupOffline} from '../Home'
+import {reportWindow,clearWindowIssue} from '../windowRecovery'
+import { NewTabMenu } from '../tabs/NewTabMenu'
+import {CloseDraftIssue,UnsavedDialog} from '../files/UnsavedDialog'
 import {ComposerAccess} from '../chat/Composer'
 import {tabKey, type AccessMode, type Event, type WorkspaceTab} from '@mirai/contracts'
 import {Timeline} from '../chat/TimelineView'
 import {WindowTitleBar} from '../WindowTitleBar'
+import {Details,TabRecoveryNotice} from '../tabs/TabRecoveryNotice'
 import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
-import {Fragment,useState} from 'react'
+import {Fragment,useEffect,useRef,useState} from 'react'
 import {Icon} from '../Icon'
 import {useSidebarOrder} from '../workspaces/OrderedSection'
 import {useActivitySwitch} from '../workspaces/useActivitySwitch'
-import { Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
+import { RecoveryLayer, Recovery, Dialog, DialogFooter, Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow,settingDescription} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
@@ -198,4 +287,974 @@ export function Atividades(){
       })}
     </nav></div></div>
   </div>
+}
+
+export function RecuperacaoDeAbas(){
+  const [step,change]=useState(0)
+  const key=tabKey(files[0])
+  const tabs=step===1 || step===3 ? files.slice(1) : files
+  return <div className="workspace-panes" style={{height:360}}>
+    <WorkspaceTabs group={{id:'primary',keys:tabs.map(tabKey),selected:tabKey(files[1])}} tabs={tabs}
+      area="auto" label={t('activityTabs')} focused focus={()=>{}} sessions={[]} editable={false}
+      open={()=>{}} close={()=>change(1)} saved={()=>{}} drag={()=>{}}
+    >
+      <TabRecoveryNotice actions={{connected:true,accept:()=>change(0),retry:async()=>{
+        await new Promise(resolve=>setTimeout(resolve,400))
+        change(step+1)
+      },
+        issues:step===1 || step===2 ? [{id:1,key,tab:files[0],intent:'closeTab',operation:'tabs.save',
+          cause:'serviceDisconnected',outcome:step===1?'unknown':'confirmedOpen',
+          attempts:[{operation:'tabs.read',result:'ok'},{operation:'tabs.save',result:'failed'},
+            {operation:'tabs.read',result:step===1?'failed':'ok'}]}] : []}}/>
+    </WorkspaceTabs>
+    <div className="workspace-pane-content">
+      <Button onClick={()=>change(1)}>{locale()==='en'?'Simulate close failure':'Simular falha ao fechar'}</Button>
+    </div>
+  </div>
+}
+
+export function EdicaoDeAbas(){
+  const [asking,ask]=useState(false)
+  const tab:WorkspaceTab={kind:'terminal',terminalId:'demo',name:'Build',path:'demo',target:files[0].target}
+  return <div className="workspace-panes" style={{height:400}}>
+    <WorkspaceTabs group={{id:'primary',keys:[tabKey(tab)],selected:tabKey(tab)}} tabs={[tab]}
+      area="auto" label={t('activityTabs')} focused focus={()=>{}} sessions={[]} editable
+      open={()=>{}} close={()=>{}} saved={()=>{}} drag={()=>{}}/>
+    <div className="workspace-pane-content">
+      <Button onClick={()=>ask(true)}>{locale()==='en'?'Simulate draft read failure':'Simular falha na leitura do rascunho'}</Button>
+    </div>
+    {asking&&<UnsavedDialog file={files[0]} onClose={()=>ask(false)} onSaved={()=>ask(false)} onDone={()=>ask(false)}/>}
+  </div>
+}
+
+export function RecuperacaoDePaineis(){
+  const [step,change]=useState(0)
+  const listing=step===3
+  return <div className="workspace-panes" style={{height:410}}>
+    <WorkspaceTabs group={{id:'primary',keys:files.map(tabKey),selected:tabKey(files[0])}} tabs={files}
+      area="auto" label={t('activityTabs')} focused focus={()=>{}} sessions={[]} editable={false}
+      open={()=>{}} close={()=>{}} saved={()=>{}} drag={()=>{}}
+      recovery={{connected:true,accept:()=>change(0),retry:async()=>change(step===1?2:0),
+        issues:step ? [{id:step,intent:listing?'loadDrafts':'moveTab',operation:listing?'draft.list':'tabs.save',
+          cause:'serviceDisconnected',outcome:step===2?'unchanged':'unknown',retryLayout:step===2,
+          attempts:listing?[{operation:'draft.list',result:'failed'}]:[{operation:'tabs.read',result:'ok'},
+            {operation:'tabs.save',result:'failed'},{operation:'tabs.read',result:step===1?'failed':'ok'}]}]:[]}}/>
+    <div className="workspace-pane-content">
+      <Button onClick={()=>change(1)}>{locale()==='en'?'Simulate move failure':'Simular falha ao mover'}</Button>
+      <Button onClick={()=>change(3)}>{locale()==='en'?'Simulate draft list failure':'Simular falha ao listar rascunhos'}</Button>
+    </div>
+  </div>
+}
+
+export function RecuperacaoNovaAba(){
+  const target={environmentId:'demo',workspaceId:'sample'}
+  const [pending,show]=useState<WorkspaceTab>()
+  return <div style={{position:"relative"}}><RecoveryLayer><div className="workspace-panes" style={{height:450}}>
+    <WorkspaceTabs group={{id:'primary',keys:files.map(tabKey),selected:tabKey(files[0])}} tabs={files}
+      area="auto" label={t('activityTabs')} focused focus={()=>{}} sessions={[]} editable={false}
+      open={()=>{}} close={()=>{}} saved={()=>{}} drag={()=>{}}
+      recovery={{connected:true,retry:async()=>show(undefined),accept:()=>show(undefined),
+        issues:pending?[{id:1,intent:'openTab',key:tabKey(pending),tab:pending,operation:'tabs.save',
+          outcome:'confirmedClosed',cause:'EBUSY',attempts:[{operation:'tabs.save',result:'failed'},{operation:'tabs.read',result:'ok'}]}]:[]}}>
+      <NewTabMenu activity={target} resourceTarget={target} tabs={files} open={show}/>
+    </WorkspaceTabs>
+    <div className="workspace-pane-content"/>
+  </div></RecoveryLayer></div>
+}
+
+export function RecuperacaoEmDialogo(){
+  const [open,setOpen]=useState(false)
+  const [failed,fail]=useState(false)
+  const [name,rename]=useState('summary.txt')
+  const [details,showDetails]=useState(false)
+  const [saved,setSaved]=useState('')
+  const close=()=>{showDetails(false);fail(false);setOpen(false)}
+  function save(){
+    if(!failed){fail(true);return}
+    setSaved(name)
+    close()
+  }
+  const title=t('newFileName')
+  return <>
+    <Button onClick={()=>setOpen(true)}>{title}</Button>
+    {saved&&<p role="status">{saved}</p>}
+    {open&&<Dialog label={title} onClose={close}>
+      <h2>{title}</h2>
+      <Input value={name} aria-label={title} onChange={event=>{rename(event.target.value);fail(false)}}/>
+      {failed&&<Recovery source={name}>
+        <Notice tone="warn" actions={<>
+          <Button onClick={save}>{t('tryAgain')}</Button>
+          <Button variant="ghost" onClick={()=>showDetails(true)}>{t('tabDetails')}</Button>
+        </>}>
+          <p role="alert">{t('settingsSaveDenied')}</p>
+        </Notice>
+        {details&&<Details issue={{intent:'saveAs',operation:'files.create',cause:'EACCES',outcome:'unchanged',
+          attempts:[{operation:'files.create',result:'failed'}]}} close={()=>showDetails(false)}/>}
+      </Recovery>}
+      <DialogFooter>
+        <Button onClick={close}>{t('cancel')}</Button>
+        <Button variant="primary" onClick={save}>{t('save')}</Button>
+      </DialogFooter>
+    </Dialog>}
+  </>
+}
+
+export function RecuperacaoDaJanela(){
+  const [navigation,toggle]=useState(true)
+  const [explorer,show]=useState(false)
+  useEffect(()=>()=>{clearWindowIssue('navigation.width');clearWindowIssue('explorer.width')},[])
+  function fail(side:'navigation.width'|'explorer.width'){
+    reportWindow(side,new Error(),()=>{})
+  }
+  return <div style={{height:400}}>
+    <WindowTitleBar navigationVisible={navigation} toggleNavigation={()=>toggle(!navigation)}
+      explorerVisible={explorer} toggleExplorer={()=>show(!explorer)} resetLayout={()=>{toggle(true);show(true)}}/>
+    <div className="stack">
+      <Button onClick={()=>fail('navigation.width')}>{locale()==='en'?'Simulate left sidebar failure':'Simular falha na lateral esquerda'}</Button>
+      <Button onClick={()=>fail('explorer.width')}>{locale()==='en'?'Simulate right sidebar failure':'Simular falha na lateral direita'}</Button>
+    </div>
+  </div>
+}
+
+export function RecuperacaoSimultanea(){
+  const [tabs,showTabs]=useState(true)
+  const [menu,showMenu]=useState(true)
+  return <main style={{height:'min(500px, 88dvh)',position:'relative'}}>
+    <RecoveryLayer>
+      <div className="actions">
+        <Button onClick={()=>showTabs(true)}>{t('tabIssueTitle')}</Button>
+        <Button onClick={()=>showMenu(true)}>{t('windowIssues')}</Button>
+      </div>
+      {tabs&&<Recovery source={t('tabIssueTitle')}>
+        <Notice tone="error" actions={<Button onClick={()=>showTabs(false)}>{t('tabCheck')}</Button>}>
+          <p role="status">{t('tabOpenUnknown')}</p>
+        </Notice>
+      </Recovery>}
+      {menu&&<Recovery source={t('windowIssues')}>
+        <Notice tone="warn" actions={<Button onClick={()=>showMenu(false)}>{t('tryAgain')}</Button>}>
+          <p role="status">{t('windowReadMenu')}</p>
+        </Notice>
+      </Recovery>}
+    </RecoveryLayer>
+  </main>
+}
+
+export function RecuperacaoDoInicio(){
+  const [state,change]=useState<'offline'|'checking'|'ready'>('offline')
+  useEffect(()=>{
+    if(state!=='checking')return
+    const timer=setTimeout(()=>change('ready'),600)
+    return ()=>clearTimeout(timer)
+  },[state])
+  return <main style={{height:500}}>
+    {state==='ready'?<Home onActivity={()=>change('offline')} onProjects={()=>change('offline')}/>:
+      <StartupOffline issue={startupFailure('desktop.environments',new Error())} retry={()=>change('checking')} busy={state==='checking'}/>}
+  </main>
+}
+
+export function RecuperacaoDoServico(){
+  const [other,showOther]=useState(false)
+  const [state,change]=useState<'offline'|'checking'|'ready'>('offline')
+  useEffect(()=>{
+    if(state!=='checking')return
+    const timer=setTimeout(()=>change('ready'),600)
+    return ()=>clearTimeout(timer)
+  },[state])
+  return <main style={{height:"min(500px, 88dvh)",position:"relative"}}><RecoveryLayer>
+    <Home onActivity={()=>change('offline')} onProjects={()=>showOther(true)}/>
+    {state!=='ready'&&<ServiceRecoveryNotice current environment={t('environmentLocal')} issue={{intent:'service',operation:'desktop.subscribe',outcome:'unavailable',
+        cause:'incompatibleServiceVersion',attempts:[{operation:'desktop.subscribe',result:'failed'}]}}
+        retry={()=>change('checking')} busy={state==='checking'}/>}
+    {other&&<ServiceRecoveryNotice environment="Build" issue={{intent:'service',operation:'desktop.subscribe',outcome:'unavailable',
+        cause:'serviceDisconnected',attempts:[{operation:'desktop.subscribe',result:'failed'}]}}
+        retry={()=>showOther(false)}/>}
+  </RecoveryLayer></main>
+}
+
+export const RecuperacaoDasAssinaturas={
+  beforeEach(){
+    const previous=window.mirai
+    let attempt=0
+    window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
+      const provider=request.payload.provider
+      const stale=provider==='codex'&&++attempt===1
+      const summary={label:'5h',percent:provider==='claude'?0:stale?81:22}
+      return {subscription:{provider,status:stale?'stale':'available',windows:[summary],balances:[],summary,
+        updatedAt:Date.now()-(stale?600000:0)}}
+    }}
+    return ()=>{window.mirai=previous}
+  },
+  render:()=> <div style={{display:'grid',alignItems:'end',height:'85dvh'}}>
+    <SubscriptionFooter target={{environmentId:'demo'}} checking={false}
+      inventory={{environmentId:'demo',generation:1,status:'checked',clients:[{id:'claude',status:'ready'},{id:'codex',status:'ready'}]}}/>
+  </div>,
+}
+
+export function RecuperacaoDoGuia(){
+  const [ready,setReady]=useState(false)
+  return <div style={{display:'grid',height:480}}>
+    <DefaultModelCatalog provider="copilot" models={[{provider:'copilot',value:'demo',displayName:'Demo',description:''}]}
+      model="demo" effort="default" levels={ready?['low','high']:[]} loading={false} disabled={false}
+      onModel={()=>setReady(false)} onEffort={()=>{}}
+      recovery={!ready&&<CatalogFailure effort issue={catalogFailure('copilot',new Error())} retry={()=>setReady(true)}/>}/>
+  </div>
+}
+
+export function RecuperacaoDoAcesso(){
+  const [current,setCurrent]=useState<AccessMode>('full-access')
+  const [requested,setRequested]=useState<AccessMode>()
+  function recover(mode:AccessMode){
+    setCurrent(mode)
+    setRequested(undefined)
+  }
+  return <section className="first-use-content" data-guide-step="2">
+    <GuideAccess current={current} requested={requested} choose={setRequested} accept={()=>recover(current)}
+      retry={()=>recover(requested??current)} issue={requested&&{intent:'guideAccess',operation:'preferences:save',
+        cause:'EACCES',outcome:'unchanged',attempts:[{operation:'preferences:save',result:'failed'}]}}/>
+  </section>
+}
+
+export function RecuperacaoDosProjetosDoGuia(){
+  const [ready,setReady]=useState(false)
+  return <section className="first-use-content" data-guide-step="3">
+    <p>{t(ready?'firstUseRegisteredHint':'firstUseProjectHint')}</p>
+    <div className="first-use-project-scroll">
+      {ready?<ul className="first-use-projects"><li><Icon name="check"/><strong>Portal</strong></li></ul>:
+        <GuideCatalogError issue={guideCatalogFailure(Object.assign(Error(),{code:'EACCES'}))} retry={()=>setReady(true)}/>}
+    </div>
+  </section>
+}
+
+export function RecuperacaoDosAgentes(){
+  const [blocked,setBlocked]=useState(true)
+  return <section style={{maxWidth:540}}>
+    <h2>Codex</h2>
+    {blocked?<AgentLoginIssue issue={{intent:'agentLogin',provider:'codex',operation:'providers.login',
+      outcome:'unavailable',cause:'operationInProgress',attempts:[{operation:'providers.login',result:'failed'}]}}
+      recover={()=>setBlocked(false)} dismiss={()=>setBlocked(false)}/>:
+      <Button data-sign-in onClick={()=>setBlocked(true)}>{t('agentSetupSignIn','Codex')}</Button>}
+  </section>
+}
+
+export function RecuperacaoDoLogin(){
+  const [complete,setComplete]=useState(false)
+  return <section style={{maxWidth:540}}>
+    <h2>Codex</h2>
+    {complete?<p data-complete role="status">{t('agentSetupSignedIn')}</p>:
+      <LoginTerminalIssue issue={{intent:'agentLogin',provider:'codex',operation:'providers.loginWrite',
+        outcome:'unknown',cause:'serviceDisconnected',attempts:[{operation:'providers.loginWrite',result:'failed'}]}}
+        recover={()=>setComplete(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoCatalogo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:640}}>
+    <h2>{t('projects')}</h2>
+    {!ready&&<ProjectCatalogIssue stage="stale" issue={{intent:'projectCatalog',operation:'catalog.list',
+      outcome:'unavailable',cause:'EACCES',attempts:[{operation:'catalog.list',result:'failed'}]}}
+      retry={()=>setReady(true)}/>}
+    <ul><li>Portal</li>{ready&&<li data-reloaded>API</li>}</ul>
+  </section>
+}
+
+export function RecuperacaoDePastas(){
+  const [saved,setSaved]=useState(false)
+  return <section style={{maxWidth:540}}>
+    <h2>Portal</h2>
+    {saved?<p data-confirmed role="status">{t('registeredCount',1)}</p>:
+      <GuideFolderIssue issue={{intent:'projectFolder',operation:'project.save',
+        outcome:'unknown',cause:'serviceDisconnected',attempts:[{operation:'project.save',result:'failed'},{operation:'catalog.list',result:'failed'}]}}
+        retry={()=>setSaved(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoClone(){
+  const [ready,setReady]=useState(false)
+  const [reference,select]=useState('')
+  return <section style={{maxWidth:540}}>
+    <h2>Portal</h2>
+    {ready?<div data-ready><BranchPicker name="Portal" branches={['main','release']} reference={reference} change={select}/></div>:
+      <ProjectBranchIssue issue={{intent:'projectBranch',operation:'project.branches',outcome:'unavailable',
+        cause:'projectBranchUnavailable',attempts:[{operation:'project.branches',result:'failed'}]}}
+        retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoProjeto(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:600}}>
+    <h2>Portal</h2>
+    {ready?<dl data-ready><dt>{t('currentBranch')}</dt><dd>main</dd></dl>:
+      <ProjectDetailIssue issue={{intent:'projectDetails',operation:'project.details',outcome:'unavailable',
+        cause:'notAGitRepository',attempts:[{operation:'project.details',result:'failed'}]}}
+        retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaSincronizacao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:600}}>
+    <h2>Portal</h2>
+    {ready?<p data-ready role="status">{t('upToDate')}</p>:
+      <ProjectSyncIssue issue={{intent:'projectSync',operation:'project.pull',outcome:'unknown',
+        cause:'serviceDisconnected',attempts:[{operation:'project.pull',result:'failed'},{operation:'project.details',result:'failed'}]}}
+        retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDePullRequests(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('recentPullRequests')}</h2>
+    {ready?<p data-ready role="status">{t('noOpenPullRequests')}</p>:
+      <ProjectPullsIssue issue={{intent:'projectPulls',operation:'project.pulls',outcome:'unavailable',
+        cause:'githubSignIn',attempts:[{operation:'project.pulls',result:'failed'}]}}
+        retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoDescadastro(){
+  const [ready,setReady]=useState(false)
+  return <section className="project-remove" style={{maxWidth:500}}>
+    <h2>{t('removeProject')}</h2>
+    {ready?<p data-ready role="status">{t('removeProjectFromActivitiesHint')}</p>:
+      <ProjectRemovalIssue issue={{intent:'projectRemoval',operation:'project.remove',outcome:'unknown',
+        cause:'serviceDisconnected',attempts:[{operation:'project.remove',result:'failed'},{operation:'catalog.list',result:'failed'}]}}
+        retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaAtividade(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('newActivity')}</h2>
+    {ready?<p data-ready role="status">{t('startTheConversation')}</p>:
+      <WorkspaceCreationIssue state="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaEscrita(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('probeWorktree')}</h2>
+    {ready?<p data-ready role="status">{t('writeChecked')}</p>:
+      <DirectoryAccessIssue scope="worktree" cause="removeProbeFailed" retry={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaLateral(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:280}}>
+    <h2>{t('activities')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ActivityRenameIssue outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoGerenciamento(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('activityProjects')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ManagementIssue operation="workspace.addProjects" outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDasSessoes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:280}}>
+    <h2>{t('sessionName')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ActivityRenameIssue session outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoEncerramento(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:280}}>
+    <h2>Portal</h2>
+    {ready?<p data-ready role="status">{t('endedSessions')}</p>:
+      <LifecycleIssue operation="session.end" outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoArquivo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('archiveActivity')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ArchiveRecovery operation="workspace.archive" outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaMemoria(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('activityMemory')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <MemoryIssue operation="memory.approve" outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaLimpeza(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('removalPreview')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <CleanupIssue operation="cleanup.confirm" outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaExclusao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:560}}>
+    <h2>{t('deleteActivity')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <DeletionIssue outcome="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDasRaizes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('activityProjects')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <RootIssue operation="workspace.projects" outcome="unavailable" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaArvore(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('drafts')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <TreeIssue operation="files.list" cause="EACCES" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeNomes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('newFile')}</h2>
+    {ready?<p data-ready role="status">guide.txt</p>:
+      <NameIssue operation="files.create" cause="anItemWithThatNameAlreadyExists" outcome="unchanged"
+        recover={()=>setReady(true)} cancel={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeTransferencias(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('paste')}</h2>
+    {ready?<p data-ready role="status">guide.txt</p>:
+      <TransferIssue operation="files.copy" cause="ENOSPC" outcome="changed" done={1} total={2}
+        recover={()=>setReady(true)} cancel={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaLixeira(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('moveToTrash')}</h2>
+    {ready?<p data-ready role="status">guide.txt</p>:
+      <TrashIssue operation="files.trash" cause="couldNotMoveToTrash" outcome="changed" done={1} total={2}
+        recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaBusca(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('fileSearch')}</h2>
+    {ready?<p data-ready role="status">guide.txt</p>:
+      <SearchIssue cause="EACCES" inaccessible={2} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeTerminais(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('terminalPrefix')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <TerminalIssue cause="serviceDisconnected" stale recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoTerminal(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('interactiveTerminal')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <TerminalViewIssue operation="terminal.read" cause="serviceDisconnected" state="unknown" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeDocumentos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('drafts')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <FileIssue operation="files.hold" cause="EACCES" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoCodigo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('untitledFileName',1)}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <FileIssue operation="draft.put" cause="EACCES" state="unknown" untitled hasText recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoMarkdown(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('markdownDocument')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <MarkdownIssue operation="markdown.load" cause="unknown" recover={()=>setReady(true)} source={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaImagem(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>Portal.png</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ImageIssue operation="files.readBinary" cause="EACCES" recover={()=>setReady(true)} reveal={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaConsulta(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>SQL</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <QueryIssue cause="querySyntax" line={2} stale recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeSalvarComo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('saveUntitledAs')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <SaveAsIssue issue={{intent:'saveAs',operation:'files.list',cause:'EACCES',outcome:'unavailable',
+        attempts:[{operation:'files.list',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export const DivergenciaAoSalvarComo={
+  beforeEach(){
+    const previous=window.mirai
+    const files=new Map([['docs/portal.txt','Portal 2']])
+    window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
+      const name=String(request.payload.path)
+      const path=`/demo/${name}`
+      if(request.action==='files.create'){
+        files.set(name,String(request.payload.content))
+        return {path,identities:['demo']}
+      }
+      return {path,content:files.get(name)}
+    }}
+    return ()=>{window.mirai=previous}
+  },
+  render:function Conflict(){
+    const [open,show]=useState(true)
+    return open?<SaveAsConflict file={{kind:'file',target:{environmentId:'demo',workspaceId:'demo'},path:'docs/portal.txt'}}
+      text="Portal 1" onClose={()=>show(false)} onDiscard={()=>show(false)}/>:
+      <Button onClick={()=>show(true)}>{t('saveAsReview')}</Button>
+  },
+}
+
+export function RecuperacaoDeAlteracoesPendentes(){
+  const [ready,setReady]=useState(false)
+  return <section className="pending-story" style={{maxWidth:320}}>
+    <h2>{t('saveChangesToFile','Portal.txt')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:<>
+      <CloseDraftIssue issue={{intent:'checkDraft',operation:'draft.read',cause:'EACCES',outcome:'unknown',
+        attempts:[{operation:'draft.read',result:'failed'}]}}/>
+      <Button onClick={()=>setReady(true)}>{t('closeDraftCheck')}</Button>
+    </>}
+  </section>
+}
+
+export function RecuperacaoDeCopia(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('saveCopy')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <DraftCopyIssue issue={{intent:'saveCopy',operation:'files.create',cause:'serviceDisconnected',outcome:'unknown',
+        attempts:[{operation:'files.create',result:'failed'},{operation:'files.nameStatus',result:'failed'}]}} recovery={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeTrecho(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('sendSelection')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <SnippetIssue issue={{intent:'sendSelection',operation:'composer.draft.write',cause:'ENOSPC',outcome:'unchanged',
+        attempts:[{operation:'composer.draft.write',result:'failed'}]}} recover={()=>setReady(true)} cancel={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaBuscaNoConteudo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    <h2>{t('findInContent')}</h2>
+    {ready?<p data-ready role="status">Portal</p>:
+      <ContentFindIssue operation="content.find" recover={()=>setReady(true)}/>}
+  </section>
+}
+
+function FindSample({name}:{name:string}){
+  const content=useRef<HTMLDivElement>(null)
+  const find=useContentFind(content,content)
+  return <section className="workspace-pane-content" style={{minHeight:180}}>
+    {find.bar}
+    <div ref={content} tabIndex={-1} data-find-sample>
+      <h2>{name}</h2>
+      <p>Mirai · <strong>Portal</strong></p>
+      <p>Portal</p>
+    </div>
+  </section>
+}
+
+export function BuscasIndependentes(){
+  return <div style={{display:'grid',gap:16,gridTemplateColumns:'1fr 1fr'}}>
+    <FindSample name="A"/><FindSample name="B"/>
+  </div>
+}
+
+export function RecuperacaoDoIndice(){
+  const [ready,setReady]=useState(false)
+  return <section className="changes" data-density="compact" style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <ChangesIssue issue={{operation:'git.stage',intent:'changes',cause:'gitStage',outcome:'unknown',
+        attempts:[{operation:'git.stage',result:'failed'},{operation:'git.status',result:'failed'}]}}
+        recover={()=>setReady(true)}/>}
+  </section>
+}
+export function RecuperacaoDoCommit(){
+  const [ready,setReady]=useState(false)
+  return <section className="changes" data-density="compact" style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <ChangesIssue issue={{operation:'git.commit',intent:'changes',cause:'gitCommit',outcome:'unknown',
+        attempts:[{operation:'git.commit',result:'failed'},{operation:'git.status',result:'failed'}]}}
+        recover={()=>setReady(true)}/>}
+  </section>
+}
+export function RecuperacaoDoRemotoDaAtividade(){
+  const [ready,setReady]=useState(false)
+  return <section className="changes" data-density="compact" style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <ChangesIssue issue={{operation:'git.push',intent:'changes',cause:'gitPush',outcome:'unknown',
+        attempts:[{operation:'git.push',result:'failed'},{operation:'git.status',result:'failed'}]}}
+        recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoDiff(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <DiffIssue stale issue={{operation:'worktree.diff',intent:'diff',cause:'gitRun',outcome:'unavailable',
+        attempts:[{operation:'worktree.diff',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaPreviaDaBase(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">main</p>:
+      <BaseIssue issue={{operation:'base.start',intent:'base',cause:'baseStale',outcome:'changed',
+        attempts:[{operation:'base.start',result:'failed'},{operation:'base.pending',result:'ok'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoConflito(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <ConflictIssue issue={{operation:'base.resolve',intent:'conflict',cause:'baseStale',outcome:'changed',
+        attempts:[{operation:'base.resolve',result:'failed'},{operation:'base.pending',result:'ok'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaIntegracao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <StashRecovery op={{id:'sample',head:'before',branch:'branch',commit:'tip',label:'origin/main',stage:'recovery',
+        stash:'f'.repeat(40),collisions:['src/config.ts'],stashAvailable:true}}
+        refresh={()=>setReady(true)} preserve={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaAssistenciaEmConflitos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <AdviceIssue issue={{operation:'base.guide',intent:'advice',provider:'codex',cause:'providerUnavailable',outcome:'unavailable',
+        attempts:[{operation:'base.guide',result:'failed'}]}} recover={()=>setReady(true)} manual={()=>setReady(true)}/>}
+  </section>
+}
+export function RecuperacaoDasVerificacoes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">README.md</p>:
+      <ChecksIssue issue={{operation:'github.pr',intent:'checks',cause:'githubSignIn',outcome:'unavailable',
+        attempts:[{operation:'github.pr',result:'failed'}]}} recover={()=>setReady(true)} project={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoHistoricoDaConversa(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <HistoryIssue issue={{operation:'chat.allowHistory',intent:'history',cause:'serviceDisconnected',outcome:'unknown',
+        attempts:[{operation:'chat.allowHistory',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoHistoricoDeMensagens(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <TurnEnd row={{kind:'turnEnd',key:'end',turnId:'demo',status:'failed',cause:'agentDisconnected'}} review={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoConteudoRico(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <BlockIssue issue={{intent:'chatBlock',operation:'terminal.languages',cause:'serviceDisconnected',outcome:'unavailable',
+        attempts:[{operation:'terminal.languages',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function PreviaHtmlEFormula(){
+  return <section style={{maxWidth:320}}>
+    <HtmlPreview code="<p>Mirai</p>"/>
+    <RichMarkdown text="$x^2$" languages={[]} runCommand={async()=>{}} onFile={async()=>{}}/>
+  </section>
+}
+
+export function RecuperacaoDeDetalhesDasFerramentas(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <ToolIssue issue={{intent:'toolDetail',operation:'chat.output',cause:'outputNotFound',outcome:'unavailable',
+        attempts:[{operation:'chat.output',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeSubagentes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<SubagentIssue state="failed" review={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoCompositor(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <ComposerIssue issue={{intent:'composer',operation:'chat.send',cause:'serviceDisconnected',outcome:'unknown',
+        attempts:[{operation:'chat.send',result:'failed'}]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeAnexos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<AttachmentIssue operation="chat.attachment" cause="imageNotFound" index={1} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeSugestoes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:
+      <MenuIssue operation="files.list" cause="EACCES" partial={true} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaFila(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<QueueIssue issue={{intent:'queue',operation:'chat.queue.edit',
+      cause:'deliveryStateChanged',outcome:'changed',attempts:[]}} recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoModo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<ModeIssue current="ask-for-approval" requested="full-access"
+      issue={{intent:'sessionMode',operation:'session.setAccessMode',cause:'serviceDisconnected',outcome:'unknown',attempts:[]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoModelo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<ModelIssue
+      issue={{intent:'modelPicker',operation:'chat.configure',cause:'serviceDisconnected',outcome:'unknown',attempts:[]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDaTroca(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<HandoffIssue
+      issue={{intent:'handoff',operation:'handoff.cancel',cause:'serviceDisconnected',outcome:'unknown',attempts:[]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeAprovacoes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<ResponseIssue
+      issue={{intent:'requestResponse',operation:'chat.respond',cause:'serviceDisconnected',outcome:'unknown',attempts:[]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDePerguntas(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<ResponseIssue question
+      issue={{intent:'requestResponse',operation:'chat.respond',cause:'invalidAnswer',outcome:'unchanged',attempts:[]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoStatus(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<StatusIssue
+      issue={{intent:'statusPanel',operation:'status.read',cause:'codexSessionUnavailable',outcome:'unavailable',
+        attempts:[{operation:'status.read',result:'failed'}]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDeHabilidades(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">Mirai</p>:<SkillsIssue partial={2}
+      issue={{intent:'skillsPanel',operation:'skills.list',provider:'codex',cause:'codexSkillUnavailable',outcome:'unavailable',
+        attempts:[{operation:'skills.list',result:'failed'}]}}
+      recover={()=>setReady(true)}/>}
+  </section>
+}
+
+export function RecuperacaoDoCatalogoMcp(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <McpIssue issue={{intent:'mcpPanel',operation:'mcp.list',cause:'agentMcpReadFailed',provider:'codex',outcome:'unavailable',attempts:[{operation:'mcp.list',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDoLoginMcp(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <McpAccessIssue issue={{intent:'mcpPanel',operation:'mcp.toggle',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'mcp.toggle',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaFerramentaMcp(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <McpToolIssue tool="lookup" issue={{intent:'mcpPanel',operation:'mcp.tool',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'mcp.tool',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDosAjustes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <SettingsIssue issue={{intent:'settings',operation:'preferences:save',cause:'EACCES',outcome:'unchanged',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDaFonte(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <FieldProblem title="Editor" kind="size" restore={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDosPadroesDeSessao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <SessionIssue field="mirai.sessions.accessMode" issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDeAtalhos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <ShortcutIssue issue={{intent:'settings',operation:'preferences:pair',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:pair',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDaAparencia(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <AppearanceIssue field="mirai.locale" requested="en" issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDoPrazo(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <ArchiveDaysIssue kind="invalid" days={15} restore={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDaConfiguracaoAvancada(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <JsonIssue issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDeEdicoesSimultaneas(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <SettingsConflictIssue issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaImportacao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <ImportIssue issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaExportacao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <ExportIssue issue={{intent:'settings',operation:'preferences:export',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:export',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDasAtualizacoes(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <UpdateCheckIssue issue={{intent:'updateCheck',operation:'mirai:updates:check',cause:'network',outcome:'unavailable',attempts:[{operation:'mirai:updates:check',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaInstalacao(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <UpdateActionIssue issue={{intent:'updateAction',operation:'mirai:updates:install',cause:'unknown',outcome:'unknown',attempts:[{operation:'mirai:updates:install',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaRevisaoDeComando(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <TerminalViewIssue operation="terminal.submitReview" cause="revisionUnavailable" state="review" consumed recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDoMenuDeBlocos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <MarkdownIssue operation="markdown.block" cause="unknown" recover={()=>setReady(true)} source={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaRestauracaoDeAtalhos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <RestoreIssue issue={{intent:'settings',operation:'preferences:pair',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:pair',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+export function RecuperacaoDaEdicaoDeAtalhos(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
+    <PendingShortcutIssue issue={{intent:'settings',operation:'preferences:pair',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:pair',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
 }

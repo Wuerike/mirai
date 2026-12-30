@@ -55,6 +55,6 @@ export async function readCodexUsage(launch:(cwd:string)=>ReturnType<AgentLaunch
     const resets=data.rateLimitResetCredits
     if(isRecord(resets)&&typeof resets.availableCount==='number')balances.push({label:'Resets',labelKind:'resets',unit:'credits',value:resets.availableCount,...renewal(resets.nextExpiresAt)})
     return reading(account,windows,balances)
-  }catch{return account?failed(account):null}
+  }catch{return failed(account??null)}
   finally{clearTimeout(timer);rpc.close()}
 }

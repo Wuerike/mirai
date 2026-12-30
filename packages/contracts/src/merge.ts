@@ -1,11 +1,35 @@
 import type {Settings} from './catalog'
 import {editConfig,readConfig} from './jsonc'
+const palette='mirai.colors'
+const theme='workbench.colorTheme'
+const colors=(value:unknown):value is Settings=>!!value&&typeof value==='object'&&!Array.isArray(value)
+
+// A preset replaces the palette. Only merge independent edits under the same preset.
+function mergePalette(base:Settings,local:Settings,disk:Settings){
+ if(base[theme]!==local[theme]||base[theme]!==disk[theme])return
+ const before=base[palette]??{},next=local[palette],current=disk[palette]
+ if(!colors(before)||!colors(next)||!colors(current))return
+ const result={...current}
+ for(const key of new Set([...Object.keys(before),...Object.keys(next)])){
+  if(before[key]===next[key]||next[key]===current[key])continue
+  if(current[key]!==before[key])return
+  if(!Object.hasOwn(next,key))delete result[key]
+  else Object.defineProperty(result,key,{value:next[key],writable:true,configurable:true,enumerable:true})
+ }
+ return result
+}
 export function mergeSettings(base:Settings,local:Settings,disk:Settings){
  const value={...disk},conflicts:string[]=[]
  for(const key of new Set([...Object.keys(base),...Object.keys(local)])){
   const before=JSON.stringify(base[key]),next=JSON.stringify(local[key]),current=JSON.stringify(disk[key])
   if(before===next||next===current)continue
-  if(current!==before){conflicts.push(key);continue}
+  if(key===palette&&base[theme]!==disk[theme]&&local[theme]!==disk[theme]){conflicts.push(key);continue}
+  if(current!==before){
+   const combined=key===palette&&mergePalette(base,local,disk)
+   if(combined)value[key]=combined
+   else conflicts.push(key)
+   continue
+  }
   if(Object.hasOwn(local,key))Object.defineProperty(value,key,{value:local[key],enumerable:true,writable:true,configurable:true})
   else delete value[key]
  }
@@ -138,7 +162,12 @@ export function mergeDocuments(doc:'settings'|'keys',base:string,local:string,di
  }
  let text=disk
  for(const key of new Set([...Object.keys(current),...Object.keys(value)])){
-  if(!equal(current[key],value[key]))text=editConfig(text,[key],value[key])
+  if(equal(current[key],value[key]))continue
+  const previous=current[key],updated=value[key]
+  if(key===palette&&colors(previous)&&colors(updated)){
+   for(const slot of new Set([...Object.keys(previous),...Object.keys(updated)]))
+    if(previous[slot]!==updated[slot])text=editConfig(text,[key,slot],updated[slot])
+  }else text=editConfig(text,[key],updated)
  }
  return {text,conflicts:pending}
 }

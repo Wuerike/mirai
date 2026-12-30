@@ -130,7 +130,7 @@ export function updateCache(profile: string, clock = systemClock) {
     get check() {
       const { signed, current, etag, retryAt } = read<CheckCache>('check.json', {})
       const saved: CheckCache = {}
-      if (Number.isSafeInteger(retryAt)) saved.retryAt = retryAt
+      if (typeof retryAt === 'number' && Number.isSafeInteger(retryAt) && retryAt <= 8_640_000_000_000_000) saved.retryAt = retryAt
       if (hasMetadata(signed)) {
         saved.signed = signed
         if (typeof etag === 'string') saved.etag = etag

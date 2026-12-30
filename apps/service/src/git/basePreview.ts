@@ -22,12 +22,13 @@ export async function forecast(path:string,head:string,commit:string){
 
 export async function workState(path:string){
  const status=await git(path,['status','--porcelain','-z','-uall','--no-renames'])
- const hash=createHash('sha256').update(status).update(await git(path,['ls-files','-s','-z']))
+ const hash=createHash('sha256').update(JSON.stringify([status,await git(path,['ls-files','-s','-z']),await git(path,['remote','-v'])]))
  for(const entry of status.split('\0').filter(Boolean)){
   const file=join(path,entry.slice(3))
-  const stat=await lstat(file).catch(()=>null)
+  const stat=await lstat(file).catch(error=>{if(error.code==='ENOENT'&&entry.slice(0,2).includes('D'))return null;throw appError('baseStale')})
+  hash.update(JSON.stringify([stat?.mode,stat?.size]))
   if(stat?.isFile())hash.update(await readFile(file))
-  if(stat?.isSymbolicLink())hash.update(await readlink(file))
+  if(stat?.isSymbolicLink())hash.update(await readlink(file,{encoding:'buffer'}))
  }
  return {dirty:!!status,revision:hash.digest('hex')}
 }

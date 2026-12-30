@@ -34,6 +34,7 @@ test('PACK A conexão sem credencial do desktop não pode configurar agentes',as
   t.after(()=>{unauthorized.close();authorized.close()})
   await assert.rejects(unauthorized.request(command('providers.login',scope,{provider:'claude'})),issue('invalidAccess'))
   await assert.rejects(unauthorized.request(command('providers.status',scope)),issue('invalidAccess'))
+  await assert.rejects(unauthorized.request(command('providers.loginStatus',scope,{provider:'codex',operationId:'check'})),issue('invalidAccess'))
   for(const action of ['providers.installPreview','providers.install','providers.cancelInstall']){
     await assert.rejects(authorized.request(command(action,scope,{provider:'claude'})),issue('unknownCommand'))
   }
@@ -43,7 +44,7 @@ test('PACK A conexão sem credencial do desktop não pode configurar agentes',as
   })
 })
 
-async function loginFixture(t:TestContext){
+async function loginFixture(t:TestContext,interactive=false){
   const root=await mkdtemp(join(tmpdir(),'mirai-login-'))
   const scope={environmentId:'test'},store=new Store(join(root,'db'),scope.environmentId),owner={}
   const script=join(process.cwd(),'apps/service/test/fixtures/inventory-cli.cjs')
@@ -53,7 +54,8 @@ async function loginFixture(t:TestContext){
     env:{...process.env,HOME:root,USERPROFILE:root},fromWindows:false,
   }
   const setup=providerSetupFor(store,{
-    resolveLogin:async id=>({...program,prefix:[script,id,'login-fixture',trace]}),
+    resolveLogin:async id=>({...program,prefix:interactive?
+      [join(process.cwd(),'apps/desktop/review/login-cli.cjs'),join(root,'state'),trace,'pt-BR']:[script,id,'login-fixture',trace]}),
     async inspect(id){
       const entries=await readFile(trace,'utf8').catch(()=>'')
       return {id,status:entries.trim().split('\n').some(row=>row.startsWith(id+' '))?'ready':'login'}
@@ -61,7 +63,7 @@ async function loginFixture(t:TestContext){
   })
   t.after(async()=>{await setup.close();store.close();await rm(root,{recursive:true,force:true})})
   const call=(action:string,payload={},caller=owner)=>dispatch(store,command(action,scope,payload),caller,true)
-  return {call,trace,store}
+  return {call,trace,store,owner,scope}
 }
 
 test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
@@ -96,4 +98,49 @@ test('PACK Login mantém a interação na conexão que o iniciou e fora do hist�
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM operations').get()?.n,0)
   await call('providers.loginClose',{operationId})
   await assert.rejects(call('providers.loginRead',{operationId,after:0}),issue('invalidAccess'))
+})
+
+test('Configuração de agentes · consulta de abertura não inicia login nem revela dados de outra conexão',async t=>{
+  const {call,store}=await loginFixture(t)
+  const provider='codex'
+  const lookup=(operationId:unknown,caller?:object)=>call('providers.loginStatus',{provider,operationId},caller)
+  await assert.rejects(lookup(null),issue('invalidAccess'))
+  assert.deepEqual(await lookup('missing'),{state:'none'})
+  const {operationId}=await call('providers.login',{provider})
+  assert.deepEqual(await lookup('other'),{state:'owned',operationId})
+  assert.deepEqual(await lookup(operationId,{}),{state:'busy'})
+  await t.waitFor(async()=>assert.equal((await call('providers.loginRead',{operationId,after:0})).status,'complete'),{timeout:12000})
+  assert.deepEqual(await lookup(operationId),{state:'owned',operationId})
+  assert.deepEqual(await lookup(operationId,{}),{state:'none'})
+  assert.deepEqual(await lookup('other'),{state:'none'})
+  await call('providers.loginClose',{operationId})
+  assert.deepEqual(await lookup(operationId),{state:'none'})
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM operations').get()?.n,0)
+})
+
+test('Terminal de login · consulta confirma entrada sem repeti-la nem enviá-la ao histórico',async t=>{
+  const {call,trace,store,owner,scope}=await loginFixture(t,true)
+  const {operationId}=await call('providers.login',{provider:'codex'})
+  const read=()=>call('providers.loginRead',{operationId,after:0})
+  await t.waitFor(async()=>{
+    const reply=await read()
+    assert.equal(reply.inputReady,true)
+    assert.match(String(reply.output),/Pressione/)
+  },{timeout:10000})
+  const write=command('providers.loginWrite',scope,{operationId,input:'h'})
+  await assert.rejects(dispatch(store,write,{},true),issue('invalidAccess'))
+  await assert.rejects(call('providers.loginWrite',{operationId,input:''}),issue('invalidAccess'))
+  for(let i=0;i<2;i++)assert.deepEqual(await dispatch(store,write,owner,true),{accepted:true})
+  await t.waitFor(async()=>assert.match(String((await read()).output),/Entrada recebida/))
+  const receipt=await read()
+  assert.equal(receipt.lastInputId,write.operationId)
+  assert.equal((await call('providers.loginRead',{operationId,after:receipt.cursor})).output,'')
+  await assert.rejects(call('providers.loginRead',{operationId,after:-1}),issue('invalidCursor'))
+  await assert.rejects(call('providers.loginClose',{operationId},{}),issue('invalidAccess'))
+  await call('providers.loginWrite',{operationId,input:'f'})
+  await t.waitFor(async()=>assert.equal((await read()).status,'failed'))
+  assert.equal((await read()).inputReady,false)
+  assert.equal(await readFile(trace,'utf8'),'started\ninput\n')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM operations').get()?.n,0)
+  assert.deepEqual(await call('providers.loginClose',{operationId}),{closed:true})
 })

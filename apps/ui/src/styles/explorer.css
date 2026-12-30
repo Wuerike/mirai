@@ -47,15 +47,26 @@
 .explorer-count { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
 /* One scroll area for every root, so the roots read as one tree */
-.explorer-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* Keep sticky group headers below the recovery controls. */
+.explorer-scroll { position: relative; isolation: isolate; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .explorer-column { position: relative; display: flex; flex-direction: column; padding-bottom: 24px; }
+.trash-paths { max-height: 22vh; overflow:auto; overflow-wrap:anywhere; }
+.trash-paths code { white-space:pre-wrap; overflow-wrap:anywhere; }
+.tree-root > .trash-issue, .tree-issue, .root-issue { min-width: 0; padding: 6px; overflow-wrap: anywhere; scroll-margin-top: 32px; }
+.trash-issue .actions, .tree-issue .actions, .root-issue .actions { flex-wrap: wrap; }
 .explorer-add { margin: var(--space-4) var(--space-3) 0; }
+.right-sidebar > .transfer-issue { min-width:0; padding:6px; overflow-wrap:anywhere; max-height:60%; overflow:auto; }
+.transfer-issue .actions { flex-wrap:wrap; }
 .explorer-notice {
   position: absolute; z-index: 5; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
 }
-.explorer-notice > span { flex: 1; }
-.explorer-notice.error { border-color: var(--danger-line); color: var(--danger); }
+.explorer-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.explorer-notice.error {
+  border-color: var(--danger-line); color: var(--text);
+  background: color-mix(in srgb, var(--danger) 4%, var(--raised));
+}
+.explorer-notice.error > .icon { color: var(--danger); }
 
 /* A root: a heading that stays on top while its rows scroll, then the rows */
 .tree-root { position: relative; }
@@ -141,21 +152,19 @@ code.tree-head-detail { font-family: var(--mono); }
 .git-R { --git-color: var(--git-renamed); }
 :is(.tree-row, .change-row)[class*=" git-"] :is(.tree-name, .tree-git, .change-letter) { color: var(--git-color); }
 .git-D .tree-name { text-decoration: line-through; }
-.tree-error { color: var(--danger); cursor: default; }
+.tree-error { color: var(--text); background: var(--danger-soft); cursor: default; }
 .tree-error > .icon { color: var(--danger); }
 .tree-input { height: auto; min-height: var(--h-xs); align-items: flex-start; padding-block: 0; z-index: 2; cursor: default; }
 .tree-input:hover { background: none; }
 .tree-field { position: relative; flex: 1; min-width: 0; }
 .tree-field input { min-height: var(--h-xs); padding: 1px var(--space-3); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .tree-field input[aria-invalid=true] { border-color: var(--danger); }
-.tree-field-error {
-  display: block; margin-top: 2px; overflow-wrap: anywhere; padding: 4px 8px; border: 1px solid var(--danger-line);
-  border-radius: var(--r-sm); background: color-mix(in oklch, var(--danger) 10%, var(--raised)); font-size: var(--fs-xs); white-space: normal;
-}
+.tree-name-pending { padding: var(--space-2); }
+.tree-name-issue .actions { display:flex; flex-wrap:wrap; margin-top:var(--space-2); }
 .tree-note { padding: 6px 12px; color: var(--muted); }
 .tree-search { padding-bottom: 6px; }
 .tree-search ul { margin: 0; padding: 0 6px 0 20px; list-style: none; }
-.tree-search .tree-note { padding-left: 26px; font-size: var(--fs-xs); }
+.tree-search .tree-note { overflow-wrap: anywhere; padding-left: 26px; font-size: var(--fs-xs); }
 .tree-result { display: flex; justify-content: flex-start; gap: 6px; width: 100%; min-height: var(--h-xs); padding: 2px 8px; border-color: transparent; background: transparent; color: var(--text-soft); text-align: left; }
 .tree-result:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .tree-result .icon { width: 14px; height: 14px; color: var(--faint); }
@@ -257,3 +266,10 @@ code.tree-head-detail { font-family: var(--mono); }
   font-weight: normal;
   font-style: normal;
 }
+.changes-issue { margin: 4px 8px; overflow-wrap: anywhere; }
+.base-issue { min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+
+.group-body > div > .checks-issue { margin: 6px 10px 10px 26px; }
+.checks-issue, .checks-link-issue { overflow-wrap: anywhere; min-width: 0; }
+.checks-link-issue { margin-top: 6px; }
+.pr-head .icon-button + .icon-button { margin-left: 0; }

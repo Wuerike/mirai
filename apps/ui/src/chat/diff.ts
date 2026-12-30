@@ -113,7 +113,10 @@ export function projectPatch(blocks: PatchBlock[], mode: DiffMode): PatchRow[] {
 
 /** Whether mirai_file answered that the write replaced an existing file. */
 function replacedFile(output: unknown) {
-  try { return record(JSON.parse(text(output))).replaced === true } catch { return false }
+  try {
+    const response=record(JSON.parse(text(output)))
+    return response.replaced===true||response.previousUnavailable===true
+  }catch{return true}
 }
 
 const tokens = (line: string) => line.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []

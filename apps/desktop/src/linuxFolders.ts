@@ -1,3 +1,4 @@
+import { appError } from '@mirai/contracts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -45,4 +46,24 @@ print(json.dumps(response[1]["uris"] if response[0] == 0 else []))
 export async function portalFolders(title: string): Promise<string[]> {
   const { stdout } = await run('/usr/bin/python3', ['-I', '-c', chooser, title])
   return JSON.parse(stdout).map((uri: string) => fileURLToPath(uri))
+}
+
+async function zenity(title:string){
+  const {stdout}=await run('zenity',['--file-selection','--directory','--multiple','--separator=\n',`--title=${title}`])
+  return stdout
+}
+
+export async function linuxFolders(title:string,portal=portalFolders,fallback=zenity):Promise<string[]>{
+  try{
+    return await portal(title)
+  }catch{
+    // Older portals and desktops without PyGObject can still use Zenity.
+    try{
+      return (await fallback(title)).split('\n').filter(Boolean)
+    }catch(error){
+      const code=(error as NodeJS.ErrnoException|{code:number})?.code
+      if(code===1)return []
+      throw appError(code==='ENOENT'?'installZenityToSelectFolders':'invalidFolders')
+    }
+  }
 }

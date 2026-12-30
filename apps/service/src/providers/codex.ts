@@ -203,7 +203,7 @@ export class Codex implements ChatProvider {
       this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'&&!missingBoundary?'completed':turn.status==='interrupted'?'interrupted':'failed',
         durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{
           text:String(turn.error.message),rejection:codexRejection(turn.error)??'other',
-        }:missingBoundary?{text:appError('codexCompactionUnconfirmed').message}:{}})
+        }:missingBoundary?{text:appError('codexCompactionUnconfirmed').message,issue:appError('codexCompactionUnconfirmed').issue}:{}})
     }else if(method==='item/completed'&&isRecord(p.item)&&p.item.type==='contextCompaction'){
       if(this.compaction&&turnId===this.compaction.turnId)this.compaction.completedItem=true
     }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
@@ -346,7 +346,12 @@ export class CodexAcpx extends AcpxConversation {
     if(method==='mcpServer/startupStatus/updated'){
       this.emit({kind:'codexComposerChanged',threadId:this.thread,panel:'mcp'})
     }else if(method==='mcpServer/oauthLogin/completed'){
-      const notify=(login:'complete'|'failed')=>this.emit({kind:'codexComposerChanged',threadId:this.thread,panel:'mcp',login})
+      const threadId=this.thread, serverName=params.name
+      if(typeof serverName!=='string'||!serverName)return
+      const environmentId=typeof params.environmentId==='string'?params.environmentId:undefined
+      const notify=(login:'complete'|'failed')=>{
+        if(threadId===this.thread)this.emit({kind:'codexComposerChanged',threadId,panel:'mcp',login,serverName,environmentId})
+      }
       if(params.success===true)void reload().then(()=>notify('complete'),()=>notify('failed'))
       else notify('failed')
     }

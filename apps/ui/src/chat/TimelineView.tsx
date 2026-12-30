@@ -1,6 +1,6 @@
 import { Button } from '../ui'
 import { flushSync } from 'react-dom'
-import { useContentFind } from '../ui'
+import { useContentFind } from '../ContentFind'
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
@@ -17,11 +17,13 @@ import { Thinking, Working } from './rows/Activity'
 import { Receipt } from './RequestCard'
 import { HandoffSummaryReceipt } from './HandoffStatus'
 import { UserMessage } from './UserMessage'
-import { clock } from '../ui/format'
+import { iso,moment } from '../ui/format'
+import {Details} from '../tabs/TabRecoveryNotice'
+import {timelineReport,turnGuidance} from './timelineRecovery'
 
 export interface MarkdownActions {
   outgoing?:(event:Event)=>ReactNode
-  languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string, worktreeId?:string) => Promise<void>
+  commands?:import('./BlockActions').BlockCommands; languages?: string[]; runCommand?: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string, worktreeId?:string) => Promise<void>
 }
 
 /** Where the person left each conversation, kept while the window lives. */
@@ -29,25 +31,37 @@ const positions = new Map<string, { offset: number; end: boolean; measurements: 
 const followPx = 48
 
 
-function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
-  if (row.status === 'interrupted') return <p className="turn-end">{t('interrupted')}</p>
-  if (row.resetsAt) return <p className="turn-end failed" role="alert">{t('usageLimitResetPrefix')} {clock(row.resetsAt)}</p>
-  return <div className="turn-end failed" role="alert"><strong>{t('turnFailed')}</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
+export function TurnEnd({row,review}:{row:Extract<Row,{kind:'turnEnd'}>;review?:()=>void}){
+  const [details,show]=useState(false)
+  const stopped=row.status==='interrupted'
+  const cause=stopped?'interrupted':row.resetsAt?'turnQuotaExhausted':row.cause??'unknown'
+  const limit=cause==='turnQuotaExhausted'
+  return <div className={stopped?'turn-end':'turn-end failed'} data-state={stopped?'interrupted':limit?'limit':'failed'} data-cause={cause} data-density="compact">
+    <p role="status" aria-atomic="true">
+      <strong>{!stopped&&<Icon name={limit?'alert':'errorOctagon'}/>}{t(stopped?'interrupted':limit?'timelineLimit':'turnFailed')}</strong>{' '}
+      {row.resetsAt&&!stopped?<>{t('timelineReset')} <time dateTime={iso(row.resetsAt)}>{moment(row.resetsAt)}</time></>:t(turnGuidance(cause))}
+    </p>
+    <div className="actions">
+      {review&&<Button size="sm" data-turn-review="" onClick={review}>{t('timelineReview')}</Button>}
+      {!stopped&&<Button variant="ghost" size="sm" data-turn-details="" onClick={()=>show(true)}>{t('tabDetails')}</Button>}
+    </div>
+    {details&&<Details issue={timelineReport('turn.completed',cause)} close={()=>show(false)}/>}
+  </div>
 }
 
-interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void }
+interface RowContext { review?:()=>void; expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void }
 
 function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle } = context
   switch (row.kind) {
     case 'history': return <HandoffSummaryReceipt receipt={row.receipt}/>
     case 'outgoing': return markdown.outgoing?.(row.event)
-    case 'user': return <UserMessage handoff={row.handoff} event={row.event} target={target}/>
+    case 'user': return <UserMessage review={context.review} handoff={row.handoff} event={row.event} target={target}/>
     case 'text': {
       const provider = row.item.provider ?? 'claude'
       return <div className="assistant-bubble">
         <small className="assistant-author" data-provider={provider}>{providerNames[provider]}</small>
-        <Markdown messageKey={row.key} text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+        <Markdown messageKey={JSON.stringify([target.conversationId,row.key])} text={row.item.text} streaming={row.item.streaming} {...markdown}/>
       </div>
     }
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
@@ -57,7 +71,7 @@ function renderRow(row: Row, context: RowContext): ReactNode {
     case 'receipt': return <Receipt event={row.event} cwd={cwd}/>
     case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>
     case 'fold': return <TurnFold row={row} toggle={toggle}/>
-    case 'turnEnd': return <TurnEnd row={row}/>
+    case 'turnEnd': return <TurnEnd row={row} review={context.review}/>
     case 'working': return <Working startedAt={row.startedAt}/>
     default: return null
   }
@@ -87,8 +101,8 @@ export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', mar
 }
 
 /** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
-export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
-  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
+export function Timeline({ conversation, review, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
+  conversation: string; review?:()=>void; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
 }) {
   const saved = positions.get(conversation)
   const [expanded, toggle] = useExpanded(saved?.expanded)
@@ -186,7 +200,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
             {row.key === fresh && <div className="new-divider"><span>{t('newMessages')}</span></div>}
-            {renderRow(row, { cwd, target, markdown, toggle, expanded })}
+            {renderRow(row, { cwd, target, markdown, toggle, expanded, review })}
           </div>
         })}
       </div> : empty}

@@ -1,12 +1,14 @@
+import {confirmWindowClose} from './closeWindow'
 import { iconPath, updateWindowIcon } from './windowIcon'
+import {PreferenceExports} from './preferenceExports'
 import {Preferences} from "./preferences"
-import { appError, translate } from "@mirai/contracts"
+import { ApplicationError, appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { pathToFileURL } from 'node:url'
-import { parseClipboardFiles } from './clipboardFiles'
+import { readClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
 import { desktopLocale,menuBindings,runMenuCommand } from './menu'
@@ -61,13 +63,18 @@ function openWindow() {
     event.preventDefault()
     if(flushing)return
     flushing=true
-    void contents.executeJavaScript('window.miraiFlushEdits?.()').then(()=>preferences.drain()).then(()=>{
+    void confirmWindowClose(window,dialog,clipboard,language.value,()=>preferences.drain()).then(confirmed=>{
+      if(!confirmed || window.isDestroyed() || contents.getURL()!==origin || updates?.controller.snapshot().preparing){
+        quitting=false
+        return
+      }
       readyToClose=true
       if (quitting) app.quit()
       else window.close()
-    }).catch(error=>{
+    }).catch(()=>{
+      readyToClose=false
       quitting=false
-      dialog.showErrorBox(translate(language.value, 'couldNotSaveDraft'),String(error))
+      if(!window.isDestroyed())dialog.showErrorBox(translate(language.value,'closeBlocked'),translate(language.value,'closeWindowHint'))
     }).finally(()=>{flushing=false})
   })
   const id = contents.id
@@ -147,12 +154,30 @@ app.whenReady().then(async () => {
   language=desktopLocale(profile)
   preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   app.once("will-quit",()=>preferences.close())
+  const exportsByWindow=new WeakMap<Electron.WebContents,PreferenceExports>()
+  function exportsFor(event:IpcMainInvokeEvent){
+    verified(event)
+    const sender=event.sender
+    const existing=exportsByWindow.get(sender)
+    if(existing)return existing
+    const manager=new PreferenceExports(profile,async defaultPath=>{
+      const owner=BrowserWindow.fromWebContents(sender)
+      if(!owner)throw appError('unknownWindow')
+      const result=await dialog.showSaveDialog(owner,{defaultPath,filters:[{name:'JSON',extensions:['json','jsonc']}],
+        properties:['showOverwriteConfirmation','createDirectory']})
+      return result.canceled?undefined:result.filePath
+    })
+    exportsByWindow.set(sender,manager)
+    return manager
+  }
+  ipcMain.handle('preferences:export',(event,doc,text,id)=>exportsFor(event).save(doc,text,id))
+  ipcMain.handle('preferences:exportStatus',(event,id)=>exportsFor(event).status(id))
   ipcMain.handle('preferences:defaults',(event,settings,keys)=>{verified(event);return preferences.writeDefaults(settings,keys)})
   ipcMain.handle("preferences:firstUse",(event,legacy)=>{verified(event);return preferences.firstUse(legacy===true)})
   ipcMain.handle("preferences:finishFirstUse",(event,status)=>{verified(event);return preferences.finishFirstUse(status)})
   ipcMain.handle("preferences:open",(event,settings,keys,initialize)=>{verified(event);return preferences.open(settings,keys,initialize)})
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
-  ipcMain.handle("preferences:pair",(event,base,next)=>{verified(event);return preferences.savePair(base,next)})
+  ipcMain.handle("preferences:pair",(event,base,next,strict)=>{verified(event);return preferences.savePair(base,next,strict===true)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
   if (process.platform !== 'darwin') ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor, accent) => {
     verified(event)
@@ -168,32 +193,29 @@ app.whenReady().then(async () => {
   ipcMain.handle('mirai:menuBindings',event=>{verified(event);return menuBindings()})
   ipcMain.handle('mirai:runMenuCommand',(event,role)=>{verified(event);runMenuCommand(role,event.sender)})
   ipcMain.handle('mirai:setLocale',(event,value)=>{ verified(event);language.set(value) })
-  ipcMain.handle('mirai:pickFolders', event => {
+  ipcMain.handle('mirai:pickFolders', async event => {
     verified(event)
     const owner = BrowserWindow.fromWebContents(event.sender)
-    if (!owner) throw appError('unknownWindow')
-    return pickFolders(owner, language.value)
+    if (!owner) return appError('unknownWindow').issue
+    try { return await pickFolders(owner, language.value) }
+    catch (error) {
+      return error instanceof ApplicationError ? error.issue : appError('invalidFolders').issue
+    }
   })
   ipcMain.handle('mirai:clipboardFiles', async event => {
     verified(event)
-    // PLATFORM(linux): GNOME's file manager puts `x-special/gnome-copied-files`; KDE and others put `text/uri-list`.
-    // Windows: the `CF_HDROP` format (`FileNameW`). macOS: `public.file-url` (NSFilenamesPboardType).
-    // A platform format with no MIME mapping comes as `electron application/osclipboard;format="<name>"`.
-    const items = await clipboard.read().catch(() => [])
-    const read = async (format: string) => {
-      for (const item of items) {
-        const type = item.types.find(t => t === format || t === `electron application/osclipboard;format="${format}"`)
-        if (type) return (await item.getType(type) as Blob).text()
-      }
-      return ''
-    }
-    return parseClipboardFiles(await read('x-special/gnome-copied-files'), await read('text/uri-list'))
+    return readClipboardFiles(()=>clipboard.read())
   })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
-    const subscriptions = verified(event)
-    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw appError('invalidSubscription')
-    const stop = gateway.subscribe(env, after, update => { if (!event.sender.isDestroyed()) event.sender.send(`mirai:stream:${id}`, update) })
-    subscriptions.set(id, stop)
+    try {
+      const subscriptions = verified(event)
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw appError('invalidSubscription')
+      const stop = gateway.subscribe(env, after, update => { if (!event.sender.isDestroyed()) event.sender.send(`mirai:stream:${id}`, update) })
+      subscriptions.set(id, stop)
+    } catch(error) {
+      // Electron discards custom Error fields at the IPC boundary.
+      return error instanceof ApplicationError ? error.issue : appError('invalidSubscription').issue
+    }
   })
   ipcMain.handle('mirai:unsubscribe', (event, id) => {
     const subscriptions = verified(event)

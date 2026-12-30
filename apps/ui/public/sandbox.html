@@ -8,6 +8,7 @@ addEventListener('message', e => {
   document.open()
   document.write(typeof state === 'string' ? state : String(state.code))
   document.close()
+  if (typeof state === "string") parent.postMessage({ previewLoaded: true }, "*")
   if (state.scroll) {
     const report = () => parent.postMessage({ position: [scrollX, scrollY] }, '*')
     const restore = () => {

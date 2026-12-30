@@ -1,9 +1,9 @@
-import { appError, blockedError, type SimpleMessage } from "@mirai/contracts"
+import { command, isRecord, sessionKey, appError, blockedError, type SimpleMessage } from "@mirai/contracts"
 import type { Command } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
 import { removeSessionTab } from '../workspaces/tabs'
-import {pendingTitleOffer} from './titles'
+import {activitySessionTitles,pendingTitleOffer} from './titles'
 import { clearGrants } from './permissions'
 import { type Chats, type ChatSession, textField } from './chats'
 
@@ -31,6 +31,23 @@ export function pendingActions(store: Store, session: ChatSession) {
   return reasons
 }
 
+function displayedName(chats:Chats,req:Command,s:ChatSession) {
+  if(!s.title_is_default)return s.title
+  const language=req.payload.language==='en'?'en':'pt-BR'
+  return activitySessionTitles(chats.store,s.workspace,language).get(sessionKey(req.target))??s.title
+}
+
+export function sessionName(chats:Chats,req:Command) {
+  const s=chats.session(req.target)
+  const {operationId,payload}=req.payload
+  let decided=false
+  if(operationId!==undefined||payload!==undefined){
+    if(typeof operationId!=='string'||!operationId||!isRecord(payload))throw appError('invalidTitleDecision')
+    decided=!!chats.store.receipt(command('session.decideTitle',req.target,payload,operationId))
+  }
+  return {title:displayedName(chats,req,s),offerId:pendingTitleOffer(s)?.id??null,decided}
+}
+
 export function changeSession(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const s=chats.session(req.target,req.action==='session.resume')
@@ -52,6 +69,7 @@ export function changeSession(chats:Chats,req:Command) {
       if (decision !== 'dismiss') chats.store.append(req,'session.renamed',{title})
     } else if(req.action==='session.rename') {
       const title=textField(req.payload.title,'Nome').trim()
+      if(req.payload.previousTitle!==undefined&&req.payload.previousTitle!==displayedName(chats,req,s))throw appError('invalidTitle')
       const offer = pendingTitleOffer(s)
       sql.prepare("UPDATE chat_sessions SET title=?, title_is_default=0, title_suggestion='' WHERE id=?").run(title,s.id)
       if (s.title_suggestion !== '') chats.store.append(req,'session.titleDecided',{...offer&&{offerId:offer.id},decision:'renamed'})

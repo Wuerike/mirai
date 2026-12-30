@@ -1,14 +1,15 @@
 import { t } from '../settings/text'
 import { useId, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { command, composerCommand, composerPanels, isRecord, resourceMention, mentionNameKey, type ComposerPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
+import { composerCommand, composerPanels, mentionNameKey, type ComposerPanel, type CodexSkill } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
-import { workspacePath } from './mentions'
-import { errorText } from '../ui/useAction'
+import {menuSources,resourceItem,type Suggestion,type Source} from './suggestionRecovery'
+import {Recovery} from '../ui'
+import {MenuIssue} from './MenuIssue'
 import { SkillOriginIcon } from './SkillOrigin'
 import { agentCommands, commandRevision, panelHint } from './agentCommands'
 
-interface Item { key: string; label: string; description?: string; argumentHint?:string; insert: string; group?: 'file'|MentionResource; panel?:ComposerPanel; skill?:CodexSkill }
+interface Item extends Suggestion {panel?:ComposerPanel;skill?:CodexSkill}
 /** What the text before the caret asks for: "/" at the start of the message, "@" at the start of a word. */
 interface Trigger { kind: '/' | '@'; start: number; query: string; end?:number; inline?:boolean }
 
@@ -37,55 +38,14 @@ function providerCatalogKey(session: Session, kind?:Trigger['kind']) {
 
 async function loadCommands(session:Session,connect:boolean,refresh:boolean) {
   const {commands,pending}=await agentCommands(session,connect,refresh)
-  return {pending,items:commands.map(({name,description,argumentHint})=>({
+  return {...pending&&{cause:'agentNativeCommandUnavailable'},items:commands.map(({name,description,argumentHint})=>({
     key:name,label:'/'+name,description,argumentHint,insert:'/'+name+' ',
   }))}
 }
 
-/**
- * The activity's files and those of its ready projects, read again each time the "@" menu opens.
- * The inserted path is relative to the activity folder; a project's files show under the project's name.
- */
-async function loadFiles(session: Session) {
-  const { environmentId, workspaceId } = session.target
-  const own = { environmentId, ...(workspaceId ? { workspaceId } : {}) }
-  const listing = (target: typeof own & { projectId?: string; worktreeId?: string }, name?: string) =>
-    window.mirai!.command(command('files.list', target, { recursive: true })).then(result => ({ result, name }))
-  const projects = workspaceId
-    ? ((await window.mirai!.command(command('workspace.projects', own)).catch(() => ({ projects: [] }))).projects as Record<string, unknown>[] ?? [])
-      .filter(p => p.state === 'Pronta' && typeof p.worktreeId === 'string' && typeof p.projectId === 'string')
-    : []
-  const [first, ...rest] = await Promise.allSettled([listing(own),
-    ...projects.map(p => listing({ ...own, projectId: String(p.projectId), worktreeId: String(p.worktreeId) }, String(p.name)))])
-  if (first.status === 'rejected') throw first.reason
-  const cwd = String(first.value.result.path)
-  return projects.map(p=>resourceItem('project',String(p.projectId),String(p.name))).concat([first, ...rest].flatMap(entry => {
-    if (entry.status !== 'fulfilled') return []
-    const { result, name } = entry.value, root = String(result.path).replace(/[/\\]+$/, '')
-    return (Array.isArray(result.files) ? result.files : []).map((file):Item => {
-      const path = workspacePath(`${root}/${String(file)}`, cwd)
-      return { group:'file', key: path, label: path, description: name, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
-    })
-  }))
-}
-
-function resourceItem(kind:MentionResource,id:string,label:string):Item {
-  return {key:`${kind}:${id}`,label,group:kind,insert:resourceMention(kind,id,label)+' ',
-    description:kind==='terminal' ? t('mentionTerminalHistory') : undefined}
-}
-
-async function loadTerminals(session:Session) {
-  const {environmentId,workspaceId}=session.target
-  if(!workspaceId)return []
-  const {terminals}=await window.mirai!.command(command('terminal.list',{environmentId,workspaceId}))
-  return (Array.isArray(terminals) ? terminals.filter(isRecord) : [])
-    .filter(item=>typeof item.id==='string' && typeof item.name==='string')
-    .map(item=>resourceItem('terminal',String(item.id),/^\d+$/.test(String(item.name)) ? t('terminalNumber',String(item.name)) : String(item.name)))
-}
-
 const mentionGroups=[{id:'project',label:'projects',icon:'project'},{id:'file',label:'files',icon:'file'},{id:'terminal',label:'terminals',icon:'terminal'},
   {id:'session',label:'sessions',icon:'chat'}] as const
-type CodexMenu = {skills:readonly CodexSkill[]; insert:(skill:CodexSkill,start:number,end:number)=>void}
+type CodexMenu = {cause?:string;loading:boolean;errors?:number;refresh:()=>Promise<void>;skills:readonly CodexSkill[]; insert:(skill:CodexSkill,start:number,end:number)=>void}
 
 /**
  * The "/" and "@" menus of the composer: arrows move, Enter, Tab or a click inserts, Esc closes.
@@ -100,7 +60,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const inline=found?.inline===true
   const connect=kind==='/' && allowProvider&&!inline
   const catalog = providerCatalogKey(session,kind)
-  const [loaded, setSource] = useState<{ catalog: string; revision?:number; kind: '/' | '@'; items: Item[]; pending: number; error?: string }>()
+  const [loaded, setSource] = useState<{ catalog: string; revision?:number; kind: '/' | '@'; lists: Source[] }>()
   const revision=kind==='/' ? commandRevision(session) : undefined
   const source=loaded?.catalog===catalog&&loaded.kind===kind&&loaded.revision===revision ? loaded : undefined
   // The highlighted item, back to the first whenever the query changes.
@@ -116,21 +76,21 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   useEffect(()=>{
     if(!open||kind!=='/')refreshing.current=undefined
     if(!open||!kind||inline){setSource(undefined);return}
-    let live=true
     const current=latest.current
     const refresh=connect&&refreshing.current!==catalog
     if(kind==='/')refreshing.current=catalog
-    const lists=kind==='/'
-      ? [loadCommands(current,connect,refresh)]
-      : [loadFiles(current),loadTerminals(current)].map(list=>list.then(items=>({items,pending:0})))
-    setSource({catalog,revision,kind,items:[],pending:lists.length})
-    for(const list of lists)void list.then(result=>{
-      if(live)setSource(previous=>previous&&{...previous,items:[...previous.items,...result.items],pending:previous.pending-1+result.pending})
-    },error=>{
-      if(live)setSource(previous=>previous&&{...previous,error:errorText(error),pending:previous.pending-1})
-    })
-    return ()=>{live=false}
+    const reader=menuSources(current.target,current.cwd,req=>window.mirai!.command(req),
+      lists=>setSource({catalog,revision,kind,lists}))
+    if(kind==='@')reader.mentions()
+    else if(connect)reader.commands(retry=>loadCommands(current,connect,refresh||retry))
+    else setSource({catalog,revision,kind,lists:[]})
+    return reader.dispose
   },[open,kind,connect,catalog,revision,inline])
+  const sources=source?.lists??[]
+  const failures=sources.filter(list=>list.cause)
+  const skillsIssue=kind==='/'&&codex&&!codex.loading&&(codex.cause||codex.errors)?codex:undefined
+  const blocked=!!(failures.length||skillsIssue)
+  const pending=(!source&&!inline)||sources.some(list=>list.pending)||(kind==='/'&&!!codex?.loading)
   const query = kind==='@' ? mentionNameKey(found?.query??'') : found?.query.toLowerCase() ?? ''
   if (pick && (!open || pick.query !== query)) setPick(undefined)
   const setActive = (index: number) => setPick({ query, index })
@@ -148,7 +108,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   }
   const skills:Item[]=codex&&kind==='/'?codex.skills.map(skill=>({key:skill.path,label:'/'+skill.name,
     description:skill.description,insert:'',skill})):[]
-  const matches=panels.concat(inline?[]:(source?.kind===kind ? source?.items ?? [] : []).filter(item=>!panels.some(panel=>panel.key===item.key)))
+  const matches=panels.concat(inline?[]:sources.flatMap(list=>list.items).filter(item=>!panels.some(panel=>panel.key===item.key)))
     .concat(skills)
     .concat(sessions)
     .filter(() => kind!=='/' || allowProvider)
@@ -158,6 +118,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const active = pick?.query===query && items.length ? Math.min(pick.index,items.length-1) :
     kind==='/' ? Math.max(0,items.findIndex(item=>item.label.slice(1).toLowerCase()===query)) : 0
   const menu=useRef<HTMLDivElement>(null)
+  const errors=useRef<HTMLDivElement>(null)
   function choose(item: Item) {
     if (!found) return
     if(item.panel){apply('',0);openPanel(item.panel);return}
@@ -169,6 +130,11 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   function keyDown(event: KeyboardEvent) {
     if (!open || !id) return false
     if (event.key === 'Escape') { setClosed(id); return true }
+    if(event.key==='F6'&&blocked){
+      errors.current?.querySelector<HTMLButtonElement>('.suggestion-issue button')?.focus()
+      return true
+    }
+    if(!items.length&&event.key==='Enter'&&!event.shiftKey&&(blocked||pending))return true
     if(event.key==='Enter'&&local==='blocked')return false
     if (!items.length) return event.key === 'ArrowDown' || event.key === 'ArrowUp'
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -181,9 +147,14 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') { choose(items[Math.min(active, items.length - 1)]); return true }
     return false
   }
-  const pending = !source || source.pending > 0
-  const commandsLoading = connect && pending
-  const note = !items.length && !commandsLoading && (inline?t('codexSkillEmpty'):pending ? t('loading') : source.error ?? (kind==='/' ? t('noCommands') : t('noMentionMatches')))
+  const commandsLoading = kind==='/'&&pending
+  const truncated=sources.some(list=>list.truncated)
+  const note=!items.length&&!commandsLoading&&!blocked&&!truncated&&
+    (pending?t('loading'):inline?t('codexSkillEmpty'):kind==='/'?t('noCommands'):t('noMentionMatches'))
+  function recover(run:()=>void){
+    menu.current?.closest('form')?.querySelector<HTMLTextAreaElement>('.composer-field textarea')?.focus({preventScroll:true})
+    run()
+  }
   function option(item:Item,icon?:'file'|'terminal'|'chat'|'project') {
     const index=items.indexOf(item)
     const folder=item.group==='file' ? item.label.slice(0,item.label.lastIndexOf('/')+1) : ''
@@ -198,13 +169,23 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
         {detail && <small>{detail}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
     </button>
   }
-  const node = open && <div id={menuId} className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>
-    {note && <p className="composer-menu-note">{note}</p>}
+  const node = open && <div className="composer-menu mention" ref={menu}>
+    {blocked&&<Recovery><div ref={errors}>
+    {failures.map(list=><MenuIssue key={list.key} operation={list.operation} cause={list.cause!} project={list.project}
+      partial={list.partial} attempts={list.attempts} recover={()=>recover(list.recover)}/>)}
+    {skillsIssue&&<MenuIssue operation="chat.codexComposer" cause={skillsIssue.cause??'codexSkillUnavailable'}
+      partial={!!skillsIssue.errors} recover={()=>recover(()=>void skillsIssue.refresh())}/>}
+    </div></Recovery>}
+    {blocked&&<p className="composer-menu-note">{t('suggestKeys')}</p>}
+    {truncated&&<p className="composer-menu-note" role="status" data-suggestion-limit>{t('suggestFilesLimit')}</p>}
+    {groups.some(group=>group.items.length===20&&matches.filter(i=>i.group===group.id).length>20)&&
+      <p className="composer-menu-note" role="status">{t('suggestGroupLimit')}</p>}
+    <div id={menuId} className="menu-group" role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>
+    {note && <p className="composer-menu-note" data-empty={pending?undefined:true}>{note}</p>}
     {kind==='/' ? <>{items.some(item=>item.panel)&&<p className="composer-menu-note">{t('sessionPanels')}</p>}
     {items.filter(item=>item.panel).map(item=>option(item))}
     {items.some(item=>!item.skill&&!item.panel)&&<p className="composer-menu-note">{t('agentCommands')}</p>}
     {items.filter(item=>!item.skill&&!item.panel).map(item=>option(item))}
-    {kind==='/' && !inline && source?.error && items.length>0 && <p className="composer-menu-note" role="alert">{source.error}</p>}
     {commandsLoading && <p className="composer-menu-note" role="status">{t('loading')}</p>}
     {items.some(item=>item.skill)&&<fieldset className="menu-group mention-group" key="skills">
       <legend className="composer-menu-note">{t('codexSkills')}</legend>{items.filter(item=>item.skill).map(item=>option(item))}
@@ -213,6 +194,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
         <legend className="composer-menu-note">{t(group.label)}</legend>
         {group.items.map(item=>option(item,group.icon))}
       </fieldset>)}
+    </div>
   </div>
   return { node, keyDown, fieldProps: open ? {
     'aria-controls': menuId,

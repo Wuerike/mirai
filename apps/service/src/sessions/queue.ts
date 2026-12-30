@@ -1,5 +1,5 @@
 import { validateCommand } from './commandRoute'
-import { appError } from "@mirai/contracts"
+import { appError, command } from "@mirai/contracts"
 import { createHash, randomUUID } from 'node:crypto'
 import type { AccessMode, Command, Data, ProviderName, SessionMessageSender, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -41,10 +41,10 @@ export function recordRouteDecision(store: Store, id: string, approved: boolean)
 }
 
 /** Appends queue.updated with the whole list. */
-function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>) {
+function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>,cause?:string) {
   const items = queued(store, request.target)
   store.append(request, 'queue.updated', { items: items.map(({ id, text, attachments, sender }) =>
-    ({ id, text, attachments, ...(sender && { sender }) })), paused: items.some(i => i.paused) })
+    ({ id, text, attachments, ...(sender && { sender }) })), paused: items.some(i => i.paused),...(cause&&{cause}) })
 }
 
 /** Puts a message behind the others, inside the caller's operation so a repeated send enqueues once. A paused queue stays paused. */
@@ -59,8 +59,39 @@ export function enqueue(store: Store, request: Command, text: string, composed: 
   return { accepted: true, queued: true }
 }
 
+function queueState(store:Store,request:Command){
+  const items=queued(store,request.target)
+  const {expectedIds,expectedText,id}=request.payload
+  if(request.action==='chat.queue.resume'){
+    if(!items.length)return 'gone'
+    return Array.isArray(expectedIds)&&expectedIds.length===items.length&&
+      items.every((item,index)=>item.paused&&item.id===expectedIds[index])?'waiting':'changed'
+  }
+  const item=items.find(item=>item.id===id)
+  if(!item)return 'gone'
+  return item.text===expectedText?'waiting':'changed'
+}
+
+export function checkQueueVersion(store:Store,request:Command){
+  const field=request.action==='chat.queue.resume'?'expectedIds':'expectedText'
+  if(field in request.payload&&queueState(store,request)!=='waiting')throw appError('thisMessageIsNoLongerQueued')
+}
+
+/** Report only the exact receipt or whether the same selection is still waiting. */
+export function queueStatus(store:Store,request:Command):Data{
+  const {operationId,action,...payload}=request.payload
+  if(typeof operationId!=='string'||typeof action!=='string'||
+    !['chat.queue.resume','chat.queue.remove','chat.queue.edit','chat.queue.sendNow'].includes(action))return {status:'unknown'}
+  const original=command(action,request.target,payload,operationId)
+  try{
+    if(store.receipt(original))return {status:'applied'}
+  }catch{return {status:'unknown'}}
+  return {status:queueState(store,original)}
+}
+
 export function remove(store: Store, request: Command): Data {
   return store.once(request, () => {
+    checkQueueVersion(store,request)
     const removed = store.sql.prepare('DELETE FROM chat_queue WHERE id=? AND session=? AND conversation=?')
       .run(String(request.payload.id), request.target.sessionId ?? '', request.target.conversationId ?? '')
     if (!removed.changes) throw appError('thisMessageIsNoLongerQueued')
@@ -72,6 +103,7 @@ export function remove(store: Store, request: Command): Data {
 /** Replaces the text of a waiting message; one with images may be left without text. */
 export function edit(store: Store, request: Command, provider:ProviderName|undefined): Data {
   return store.once(request, () => {
+    checkQueueVersion(store,request)
     const text = typeof request.payload.text === 'string' ? request.payload.text : ''
     const item = queued(store, request.target).find(i => i.id === String(request.payload.id))
     if (!item) throw appError('thisMessageWasAlreadySent')
@@ -86,6 +118,7 @@ export function edit(store: Store, request: Command, provider:ProviderName|undef
 
 export function resume(store: Store, request: Command): Data {
   return store.once(request, () => {
+    checkQueueVersion(store,request)
     store.sql.prepare('UPDATE chat_queue SET paused=0 WHERE session=? AND conversation=?').run(request.target.sessionId ?? '', request.target.conversationId ?? '')
     publish(store, request)
     return { resumed: true }
@@ -93,11 +126,11 @@ export function resume(store: Store, request: Command): Data {
 }
 
 /** An interrupted or failed turn holds the queue until the person resumes it. */
-export function pause(store: Store, request: Pick<Command, 'operationId' | 'target'>) {
+export function pause(store: Store, request: Pick<Command, 'operationId' | 'target'>,cause?:string) {
   const items = queued(store, request.target)
   if (!items.length || items.every(i => i.paused)) return
   store.sql.prepare('UPDATE chat_queue SET paused=1 WHERE session=? AND conversation=?').run(request.target.sessionId ?? '', request.target.conversationId ?? '')
-  publish(store, request)
+  publish(store, request,cause)
 }
 
 /**

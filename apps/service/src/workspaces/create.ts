@@ -1,4 +1,6 @@
-import { appError } from "@mirai/contracts"
+import { isDeepStrictEqual } from 'node:util'
+import { archived } from '../lifecycle/archive'
+import { ApplicationError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,7 +69,48 @@ export function recoverWorkspaces(chats: Chats) {
   }
 }
 
-export async function createWorkspace(chats: Chats, req: Command) {
+const active=new WeakMap<Store,Map<string,Command>>()
+
+// Read the original operation without trying to finish a partially created folder.
+export function workspaceCreation(store:Store,original:Command){
+  const running=active.get(store)?.get(original.operationId)
+  if(running){
+    if(!isDeepStrictEqual(running,original))throw appError('operationKeyAlreadyUsedForADifferentRequest')
+    return {status:'running'}
+  }
+  let result:ReturnType<Store["receipt"]>
+  try{result=store.receipt(original)}
+  catch(error){
+    if(error instanceof ApplicationError&&error.issue.code==='theActivityForThisOperationWasDeleted')return {status:'closed'}
+    throw error
+  }
+  if(!result)return {status:'missing'}
+  const workspaceId=String(result.id)
+  const row=store.sql.prepare('SELECT ready,path FROM workspaces WHERE id=? AND operation=?').get(workspaceId,original.operationId)
+  if(!row||archived(store,workspaceId))return {status:'closed'}
+  if(!row.ready)return {status:'pending'}
+  return {status:'created',result:{target:{environmentId:store.environmentId,workspaceId},path:String(row.path)}}
+}
+
+export function creationError(error:unknown){
+  if(error instanceof ApplicationError)return error
+  const code=(error as NodeJS.ErrnoException)?.code
+  if(code==='ENOSPC')return appError('draftStorageFull')
+  if(code&&['EACCES','EPERM','EEXIST','ENOTDIR','ENOENT','EROFS'].includes(code))return appError('activityFolderUnavailable')
+  return error
+}
+
+export async function createWorkspace(chats:Chats,req:Command){
+  const running=active.get(chats.store)??new Map<string,Command>()
+  if(running.has(req.operationId))throw appError('operationInProgress')
+  active.set(chats.store,running)
+  running.set(req.operationId,req)
+  try{return await reserveWorkspace(chats,req)}
+  catch(error){throw creationError(error)}
+  finally{running.delete(req.operationId)}
+}
+
+async function reserveWorkspace(chats: Chats, req: Command) {
   const {store}=chats
   initWorkspaces(store)
   const previous=store.receipt(req)
@@ -86,10 +129,18 @@ export async function createWorkspace(chats: Chats, req: Command) {
   return finishCreation(chats,String(id),req)
 }
 
+export function workspaceName(store:Store,request:Command){
+  const id=textField(request.target.workspaceId,'Atividade')
+  const row=store.sql.prepare('SELECT title FROM workspaces WHERE id=? AND ready=1').get(id)
+  if(!row)throw appError('unknownActivity')
+  return {title:String(row.title)}
+}
+
 export function renameWorkspace(store: Store, req: Command) {
   return store.once(req,() => {
     const id = textField(req.target.workspaceId,'Atividade')
     const title = textField(req.payload.title,'Título')
+    if(req.payload.previousTitle!==undefined&&workspaceName(store,req).title!==req.payload.previousTitle)throw appError('invalidTitle')
     const updated = store.sql.prepare('UPDATE workspaces SET title=? WHERE id=? AND ready=1').run(title,id)
     if (!updated.changes) throw appError('unknownActivity')
     store.append(req,'workspace.renamed',{title})

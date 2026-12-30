@@ -53,20 +53,36 @@ export function pasted(call: Call, sources: string[], to: string, copies: string
   return { label: t('paste'),
     undo: async () => {
       const result = await call('files.trash', { paths: current })
-      closed(result.trashed as string[])
-      if (result.error) throw Error(String(result.error))
+      const gone=result.trashed as string[]
+      closed(gone)
+      if(result.error){
+        current=current.slice(gone.length)
+        throw appError('treeTransferStopped')
+      }
     },
-    redo: async () => { current = (await call('files.copy', { sources, to })).paths as string[] } }
+    redo: async () => {
+      current = (await call('files.copy', { sources, to })).paths as string[]
+      sources=sources.slice(0,current.length)
+    } }
 }
 
 /** Undo moves each item back to the folder it came from, and the tabs follow both ways. */
 export function moved(call: Call, items: string[], destinations: string[], to: string, retarget: Retarget): Operation {
+  let restored=0
   return { label: t('move'),
     undo: async () => {
-      for (const [i, path] of destinations.entries()) { await call('files.move', { paths: [path], to: parentPath(items[i]) }); retarget(path, items[i]) }
+      while(restored<destinations.length){
+        const path=destinations[restored],original=items[restored]
+        await call('files.move',{paths:[path],to:parentPath(original)})
+        restored++
+        retarget(path,original)
+      }
+      restored=0
     },
     redo: async () => {
-      await call('files.move', { paths: items, to })
+      const result=await call('files.move', { paths: items, to })
+      destinations=result.paths as string[]
+      items=items.slice(0,destinations.length)
       for (const [i, from] of items.entries()) retarget(from, destinations[i])
     } }
 }
