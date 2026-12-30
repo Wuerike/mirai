@@ -96,7 +96,7 @@ import {Fragment,useEffect,useRef,useState} from 'react'
 import {Icon} from '../Icon'
 import {useSidebarOrder} from '../workspaces/OrderedSection'
 import {useActivitySwitch} from '../workspaces/useActivitySwitch'
-import { RecoveryLayer, Recovery, Dialog, DialogFooter, Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
+import { RecoveryLayer, Recovery, RecoverySource, Dialog, DialogFooter, Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow,settingDescription} from '../settings/SettingsRow'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
@@ -1188,6 +1188,18 @@ export function RecuperacaoDosPadroesDeSessao(){
   const [ready,setReady]=useState(false)
   return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
     <SessionIssue field="mirai.sessions.accessMode" issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',attempts:[{operation:'preferences:save',result:'failed'}]}} recover={()=>setReady(true)}/>}</section>
+}
+
+export function RecuperacaoDaExibicaoDeFerramentas(){
+  const [ready,setReady]=useState(false)
+  return <section style={{maxWidth:320}}>
+    {ready?<p data-ready role="status">{t('toolCalls')} · {t('hidden')}</p>:
+      <RecoverySource.Provider value={t('toolCalls')}>
+        <SessionIssue field="mirai.sessions.toolCalls" label={t('hidden')} recover={()=>setReady(true)}
+          issue={{intent:'settings',operation:'preferences:save',cause:'serviceDisconnected',outcome:'unknown',
+            attempts:[{operation:'preferences:save',result:'failed'}]}}/>
+      </RecoverySource.Provider>}
+  </section>
 }
 
 export function RecuperacaoDeAtalhos(){

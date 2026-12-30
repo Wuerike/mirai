@@ -1542,7 +1542,9 @@ salvos por outro modelo ou nível de esforço.
 Identifique no aviso o agente, modelo ou esforço cuja gravação falhou.
 Mantenha os avisos de acesso e de exibição de ferramentas junto a cada
 campo. Se o resultado for incerto, consulte o perfil sem repetir a
-gravação. Antes de oferecer outra tentativa, confira a disponibilidade
+gravação. Mantenha o campo, o valor e as ações **Conferir** e **Ver
+detalhes** visíveis juntos no aviso de exibição de ferramentas.
+Antes de oferecer outra tentativa, confira a disponibilidade
 da escolha para o agente atual.
 
 ### Recuperação de atalhos

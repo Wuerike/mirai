@@ -18,7 +18,8 @@ export function SessionIssue({field,issue,recover,dismiss,label,busy=false,block
 }){
  const [details,show]=useState(false)
  const verify=issue.outcome==='unknown'
- const text=verify?'settingsSaveCheck':blocked?'sessionChoiceUnavailable':issue.outcome==='changed'?'settingsSaveChanged':
+ const checkTools=verify&&field===toolsField
+ const text=checkTools?'sessionToolsUnconfirmed':verify?'settingsSaveCheck':blocked?'sessionChoiceUnavailable':issue.outcome==='changed'?'settingsSaveChanged':
    issue.operation==='providers.models'?'defaultModelCatalogError':issue.cause==='EACCES'?'settingsSaveDenied':
    issue.cause==='ENOSPC'?'settingsSaveFull':'settingsSaveRetry'
  function run(action:()=>void){
@@ -33,7 +34,7 @@ export function SessionIssue({field,issue,recover,dismiss,label,busy=false,block
  return <Recovery><div className="session-issue" data-field={field}>
   <div className="save-failure settings-issue" data-place="field" data-operation={issue.operation} data-outcome={issue.outcome}>
    <Notice tone="warn" actions={<>
-     <Button size="sm" aria-disabled={busy} onClick={()=>run(recover)}>{t(busy?'loading':verify?'composerCheck':blocked?'refresh':'tryAgain')}</Button>
+     <Button size="sm" aria-disabled={busy} onClick={()=>run(recover)}>{t(busy?'loading':checkTools?'sessionCheck':verify?'composerCheck':blocked?'refresh':'tryAgain')}</Button>
      <Button variant="ghost" size="sm" onClick={()=>show(true)}>{t('tabDetails')}</Button>
      {dismiss&&!verify&&<Button size="sm" disabled={busy} onClick={()=>run(dismiss)}>{t('cancel')}</Button>}
    </>}>

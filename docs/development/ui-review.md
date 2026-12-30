@@ -910,7 +910,11 @@ avisos em PT e EN a 320 px com cores forçadas. Execute
 gráfica isolada. Recuse a detecção e a atualização do catálogo. Retire
 o modelo salvo e depois o nível de esforço das opções disponíveis.
 Confira as demais preferências e atualize a lista. Recuse a gravação
-e a restauração. Confira o perfil ao reiniciar.
+e a restauração. Em 500 × 620 px, interrompa a confirmação ao ocultar
+as chamadas de ferramentas. Confira se o nome do campo, o valor e as
+duas ações aparecem juntos, sem rolar o aviso. Use **Conferir** e
+verifique se o Mirai lê o resultado sem repetir a gravação. Confira
+o perfil ao reiniciar.
 
 Em **Composições → Recuperação de atalhos**, confira os avisos em PT
 e EN a 320 px com cores forçadas. Execute

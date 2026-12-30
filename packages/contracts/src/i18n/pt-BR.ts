@@ -2615,6 +2615,8 @@ export const ptBR = {
     sessionDetectAgain: "A detecção de agentes falhou e o padrão salvo não mudou. Repita a detecção para atualizar a lista.",
     sessionChoiceUnavailable: "A escolha está indisponível. Atualize a lista ou cancele a alteração.",
     sessionModeUnknown: "Confira o acesso padrão antes de iniciar outra sessão.",
+    sessionCheck: "Conferir",
+    sessionToolsUnconfirmed: "Sem confirmação.",
     appearanceRequested: "Escolha solicitada · {0}",
     appearanceColorRead: "Não foi possível exibir todas as cores. Tente carregar as amostras novamente.",
     appearanceUnknownTheme: "O tema salvo está indisponível. Escolha outro tema ou confirme o tema temporário para manter as cores personalizadas.",

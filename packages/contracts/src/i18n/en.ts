@@ -2613,6 +2613,8 @@ export const en = {
     sessionDetectAgain: "Agent detection failed without changing your default. Try again to refresh the list.",
     sessionChoiceUnavailable: "This choice is unavailable. Refresh the list or cancel the change.",
     sessionModeUnknown: "Check the default access mode before starting another session.",
+    sessionCheck: "Check",
+    sessionToolsUnconfirmed: "Save not confirmed.",
     appearanceRequested: "Requested change · {0}",
     appearanceColorRead: "Some colors could not be displayed. Try loading the swatches again.",
     appearanceUnknownTheme: "The saved theme is unavailable. Choose a new theme or confirm the temporary theme to keep your custom colors.",
