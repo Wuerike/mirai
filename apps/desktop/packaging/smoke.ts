@@ -47,7 +47,9 @@ async function check(signal:AbortSignal) {
       servicePid=info.pid
       assert.equal(info.apiRevision,SERVICE_API_REVISION)
       const usage=await client.request(command('usage.read',{environmentId:'local'},{provider:'codex'}))
-      assert.equal(usage.subscription,null)
+      assert.deepEqual(usage.subscription,{
+        provider:'codex',status:'unavailable',updatedAt:null,windows:[],balances:[],summary:null,
+      })
       if(measurement&&installer&&revision&&values.out){
         assert.equal(typeof info.build,'string')
         const product=await productEvidence(resolve(executable),platform,arch)
