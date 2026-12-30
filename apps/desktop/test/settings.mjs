@@ -52,7 +52,10 @@ for(const locale of ['pt-BR','en-US'])test(`Configurações em ${locale}`,async 
       await enter(selector,'0')
       await app.eval(s=>document.querySelector(s).dispatchEvent(new FocusEvent('focusout',{bubbles:true})),selector)
       await waitFor(selector+'[aria-invalid=true]')
-      assert.equal(await app.eval(s=>document.querySelector(s).ariaDescribedByElements.some(e=>e.querySelector('[role=alert]')!==null),selector),true)
+      assert.equal(await app.eval(s=>document.querySelector(s).ariaDescribedByElements.some(description=>{
+        const alert=description.matches('[role=alert]')?description:description.querySelector('[role=alert]')
+        return !!alert?.textContent.trim()
+      }),selector),true)
       await enter(selector,original)
       await waitFor(selector+'[aria-invalid=false]')
       assert.equal(await app.eval(()=>document.querySelectorAll('.settings-row-error').length),0)
