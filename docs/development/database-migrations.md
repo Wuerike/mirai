@@ -12,7 +12,7 @@ compartilhar a mesma migração.
 | Instalação limpa | Banco vazio | Inicializa o banco no esquema `5`. |
 | v0.5.1, v0.6.0, v0.7.0 | `2` | Faz backup e migra de `2` para `3` e `5`. |
 | v0.8.0, v0.9.0, v0.10.0 | `3` | Faz backup e migra para `5`. |
-| Perfil já migrado | `5` | Abre o banco existente sem migração ou novo backup. |
+| v0.11.0 ou perfil já migrado | `5` | Abre o banco existente sem migração ou novo backup. |
 
 ### Perfil de desenvolvimento anterior à v0.6.0
 
@@ -33,7 +33,7 @@ antigos, depois de testar esse caminho.
 | Arquivo | Onde mexer |
 | --- | --- |
 | [`database.ts`](../../apps/service/src/storage/database.ts) | `Store` lê `user_version`, valida o ambiente, inicia a transação e grava a versão do esquema. |
-| [`migrateProfile.ts`](../../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as transformações `1 → 2` e `2 → 3` das tabelas e dos dados persistidos. |
+| [`migrateProfile.ts`](../../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as transformações de tabelas e dados nas etapas `1 → 2`, `2 → 3` e `3 → 5`. |
 | [`server.ts`](../../apps/service/src/server.ts) e [`environments.ts`](../../apps/desktop/src/environments.ts) | O desktop escolhe a pasta do serviço e solicita o reinício de um serviço antigo quando necessário. O serviço abre o banco antes de publicar a conexão. |
 | [`chats.ts`](../../apps/service/src/sessions/chats.ts), [`restore.ts`](../../apps/service/src/sessions/restore.ts) e [`tabs.ts`](../../apps/service/src/workspaces/tabs.ts) | Inicializam tabelas e colunas conforme cada área é carregada. Confira esses pontos ao alterar sessões, histórico ou abas. |
 | [`defaults.ts`](../../apps/ui/src/sessions/defaults.ts) | Traduz os valores antigos da preferência de acesso guardada no `localStorage` do desktop. |
@@ -54,6 +54,11 @@ metadados de origem do título.
 A migração `3 → 5` remove a tabela `navigation`. O Mirai restaura a atividade
 pelos eventos `navigation.selected`. A versão `4` é reservada ao perfil de
 desenvolvimento descrito acima.
+
+Na atualização para o esquema `5`, o serviço também completa colunas
+ausentes em perfis antigos, atribui identificadores aos arquivamentos que
+ainda não os têm e recupera dos registros de operações os comandos de
+reinício de sessão que faltam nos eventos `session.reset`.
 
 Na mesma transação, se `chat_outputs` usa apenas `item_id` como chave,
 o Mirai copia as saídas para a chave composta por sessão e item. Caso haja
