@@ -285,7 +285,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   content: ""; position: absolute; top: 50%; left: -6px; width: 1px; height: 18px; transform: translateY(-50%);
   background: var(--line); pointer-events: none;
 }
-.workspace-tab { padding-inline-end: 3px; min-width: 0; max-width: min(230px,100%); }
+/* Cap the intrinsic width before the strip measures its contents, even with truncated titles. */
+.workspace-tab { padding-inline-end: 3px; min-width: 0; width: calc-size(max-content, min(size, 230px)); max-width: 100%; }
 .workspace-tab[data-selected=false]:not(:has(.session-rename)) { flex: 0 1 auto; min-width: min(84px,100%); }
 .workspace-tab + .workspace-tab[data-selected=false]::before { left: -3px; }
 .workspace-tab [role=tab], .explorer-tab { gap: 6px; min-height: 0; user-select: none; }

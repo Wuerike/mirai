@@ -48,7 +48,6 @@ export interface TreeHead {
 }
 
 const rowHeight = 24 // Estimate for --h-xs. The virtualizer measures expanded inline editors.
-const indent = 14
 const headHeight = 32
 type Names=ReturnType<typeof nameController>
 const trashManagers=new Map<string,ReturnType<typeof trashController>>()
@@ -653,7 +652,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
         {items.map(item => {
           const row = rows[item.index]
           const depth = row.depth + 1
-          const style = { transform: `translateY(${item.start - margin}px)`, paddingLeft: 6 + depth * indent, '--depth': depth } as CSSProperties
+          const style = { transform: `translateY(${item.start - margin}px)`, '--depth': depth } as CSSProperties
           if (row.kind === 'error') return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-disabled className="tree-row tree-error" style={style}>
             <Icon name="errorOctagon"/><span className="tree-name" title={row.message}>{row.message}</span></div>
           if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" data-index={item.index} ref={virtualizer.measureElement} style={style}>

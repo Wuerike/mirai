@@ -15,9 +15,9 @@ export function providerRegistry():ProviderRegistry {
       antigravity:{mcp:mcpReader('antigravity')},
       opencode:{mcp:mcpReader('opencode')},
     },
-    copilot:(cwd,emit,p)=>new CopilotAcpx(cwd,emit,p),
-    antigravity:(cwd,emit,p)=>new AntigravityAcpx(cwd,emit,p),
-    opencode:(cwd,emit,p)=>new OpenCodeAcpx(cwd,emit,p),
-    codex:(cwd,emit,p)=>new CodexAcpx(cwd,emit,p),
-    claude:(cwd,emit,p)=>new ClaudeAcpx(cwd,emit,p)}
+    copilot:(cwd,emit,p,source)=>new CopilotAcpx(cwd,emit,p,source),
+    antigravity:(cwd,emit,p,source)=>new AntigravityAcpx(cwd,emit,p,source),
+    opencode:(cwd,emit,p,source)=>new OpenCodeAcpx(cwd,emit,p,source),
+    codex:(cwd,emit,p,source)=>new CodexAcpx(cwd,emit,p,source),
+    claude:(cwd,emit,p,source)=>new ClaudeAcpx(cwd,emit,p,source)}
 }

@@ -164,17 +164,25 @@ export function Conversa(){
     if(!draft.trim()||sending)return
     setSending(true)
     const text=draft
+    const operationId=crypto.randomUUID()
+    const message:Event={operationId,target,sequence:events.length,kind:'chat.message',payload:{role:'user',text,at:Date.now()}}
+    setDraft('')
+    setEvents([...events,{...message,payload:{...message.payload,pending:true}}])
+    // Simulate the receipt arriving before the conversation catches up.
+    if(events.length||failed)setTimeout(()=>setEvents([...events,message]),350)
     setTimeout(()=>{
       setSending(false)
-      if(!events.length&&!failed){setFailed(true);return}
+      if(!events.length&&!failed){
+        setFailed(true)
+        setEvents([])
+        setDraft(current=>current||text)
+        return
+      }
       setFailed(false)
-      const operationId=crypto.randomUUID()
       const reply=en?'The tests passed. **All 12 checks** are green.':'Os testes passaram. **Todas as 12 verificações** foram concluídas.'
-      setEvents(items=>[...items,
-        {operationId,target,sequence:items.length,kind:'chat.message',payload:{role:'user',text,at:Date.now()}},
-        {operationId,target,sequence:items.length+1,kind:'chat.item',payload:{kind:'text',itemId:operationId,provider:'claude',text:reply}},
+      setEvents([...events,message,
+        {operationId,target,sequence:events.length+1,kind:'chat.item',payload:{kind:'text',itemId:operationId,provider:'claude',text:reply}},
       ])
-      setDraft('')
     },700)
   }
   return <div className="conversation-body" style={{height:'70vh',maxWidth:760,margin:'auto'}}>
@@ -184,7 +192,7 @@ export function Conversa(){
         {en?'Your draft is still here. Try again.':'Seu rascunho foi mantido. Tente novamente.'}
       </Notice>:<EmptyState title={en?'Start a conversation':'Comece a conversa'}/>}/>
     <form className="chat-composer" onSubmit={e=>{e.preventDefault();submit()}}>
-      <Textarea readOnly={sending} rows={3} aria-label={prompt} placeholder={prompt} value={draft} onChange={e=>setDraft(e.target.value)}/>
+      <Textarea rows={3} aria-label={prompt} placeholder={prompt} value={draft} onChange={e=>setDraft(e.target.value)}/>
       <div className="composer-bar"><span>Claude Code</span><ComposerAccess current={access} disabled={sending} onChange={setAccess}/><Button type="submit" loading={sending} disabled={!draft.trim()} variant="primary">{t('send')}</Button></div>
     </form>
   </div>
@@ -221,6 +229,9 @@ export function Trabalho(){
   <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
     <nav id="workspace-navigation" hidden={!navigation} className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>
       {files.map(file=><Button key={file.path} variant="ghost" aria-pressed={file===current} onClick={()=>open(file)}>{file.path}</Button>)}
+      <Button variant="ghost" onClick={()=>open({...files[0],path:en?'workspace-navigation-and-keyboard-shortcuts.md':'navegacao-e-atalhos-da-area-de-trabalho.md'})}>
+        {en?'Long file name':'Nome longo'}
+      </Button>
       <Button data-open-many onClick={()=>{setTabs(manyFiles);select(tabKey(manyFiles[9]))}}>
         {en?'Open 20 tabs':'Abrir 20 abas'}
       </Button>

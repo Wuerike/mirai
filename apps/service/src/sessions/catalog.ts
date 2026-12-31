@@ -222,11 +222,13 @@ export async function sessionCatalog(chats:Chats,request:Command) {
 /** Check inherited choices before the first prompt enters the execution queue. */
 export async function validateInitialAvailability(chats:Chats,session:ChatSession){
   const {store}=chats,target=chats.target(session),provider=session.provider??'claude'
-  if(store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started') LIMIT 1").get(session.conversation))return
+  if(store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=?
+    AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.id,session.conversation))return
   const status=providerSetupFor(store).agentStatus(providerEnvironment(store,target),provider)
   if(unavailableConfiguration({},undefined,status)==='agent')throw appError('providerUnavailable',providerNames[provider])
   if((!session.model||session.model==='default')&&(!session.effort||session.effort==='default'))return
-  const inherited=store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind='session.opened' AND (json_extract(payload,'$.model') IS NOT NULL OR json_extract(payload,'$.effort') IS NOT NULL)").get(session.conversation)
+  const inherited=store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=?
+    AND kind='session.opened' AND (json_extract(payload,'$.model') IS NOT NULL OR json_extract(payload,'$.effort') IS NOT NULL)`).get(session.id,session.conversation)
   if(!inherited)return
   const request=command('chat.models',target,{provider,catalogPolicy:'refresh'})
   let catalog=await cachedCatalog(chats,request,session.cwd,provider,'refresh',session).catch(()=>undefined)

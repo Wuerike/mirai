@@ -74,7 +74,7 @@ export function UserMessage({ event, handoff, target, review }: {
   return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>
     {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {received && <strong>{sender ? t('sessionMessageFrom', sender.title) : t('sessionMessageUnknownSender')}</strong>}
-      {outgoing&&!text&&t(event.payload.restored?'composerPrevious':'composerOnlyImages')}
+      {event.sequence<0&&!text&&t(event.payload.restored?'composerPrevious':'composerOnlyImages')}
       {mentionParts(text, mention => !!readResourceMention(mention) || (!resourceMentionSyntax(mention) && mention.includes('/'))).map(part => {
         const start=offset
         offset+=part.text.length

@@ -18,6 +18,49 @@ const rejected=sendIssue+'[data-outcome=unchanged]'
 const unknown=sendIssue+'[data-outcome=unknown]'
 const panel='dialog:has(> .dialog-body > .tab-diagnostics)'
 await buildFixtures()
+test('First message stays visible between acceptance and the history update',async t=>{
+  const app=await desktop(t,'picker-composer',{visible:true})
+  await app.resize([1100,720])
+  async function wait(predicate){
+    for(let i=0;i<150;i++){
+      if(await app.eval(predicate))return
+      await delay(50)
+    }
+    assert.fail(String(predicate))
+  }
+  await wait(()=>!!document.querySelector('.chat-start'))
+  await app.eval(()=>{
+    const api=window.mirai
+    window.mirai={...api,command:async request=>{
+      if(request.action!=='chat.send')return api.command(request)
+      // Return the receipt first. Send the same operation through the fixture only when the test releases it.
+      window.deliverMessage=()=>api.command(request)
+      await new Promise(resolve=>{window.acceptMessage=resolve})
+      return {accepted:true}
+    }}
+    document.querySelector('.composer-field textarea').focus()
+  })
+  const prompt='Organize os documentos da atividade'
+  await app.type(prompt)
+  await wait(()=>!!document.querySelector('.composer-send:enabled'))
+  await app.key('Enter')
+  await wait(()=>!!window.acceptMessage&&!!document.querySelector('.user-message[data-pending]'))
+  await app.eval(()=>{
+    window.firstBubble=document.querySelector('.user-bubble')
+    window.acceptMessage()
+  })
+  await wait(()=>!Object.keys(localStorage).some(key=>key.startsWith('mirai.sending.')))
+  const check=async()=>assert.deepEqual(await app.eval(()=>({
+    initial:!!document.querySelector('.chat-start'),
+    same:window.firstBubble===document.querySelector('.user-bubble'),
+    messages:Array.from(document.querySelectorAll('.user-bubble'),node=>node.textContent),
+  })),{initial:false,same:true,messages:[prompt]})
+  await check()
+  await app.eval(()=>window.deliverMessage())
+  await wait(()=>!!document.querySelector('.timeline-row.working'))
+  await check()
+})
+
 for(const locale of ['pt-BR','en-US'])test(`Composer recovery · ${locale}`,async t=>{
   const app=await desktop(t,'picker-composer',{locale,visible:true})
   await app.resize([1100,720])
@@ -100,6 +143,8 @@ for(const locale of ['pt-BR','en-US'])test(`Composer recovery · ${locale}`,asyn
       if(action==='chat.send'||action==='chat.stop'){
         const calls=action==='chat.send'?state.sends:state.stops
         calls.push({operationId,target,payload})
+        if(action==='chat.send'&&state.mode==='denied')
+          await new Promise(resolve=>{window.releaseSend=resolve})
         if(state.mode==='lost'&&calls.length<=(action==='chat.send'?3:2)){
           await api.command(request)
           fail('serviceDisconnected')
@@ -142,6 +187,11 @@ for(const locale of ['pt-BR','en-US'])test(`Composer recovery · ${locale}`,asyn
   await value(draft)
   assert.ok(await app.eval(v=>Object.keys(localStorage).some(k=>k.startsWith('mirai.draft.')&&localStorage.getItem(k)===v),draft))
   await enter(send)
+  await visible('.user-message[data-pending]')
+  await value('')
+  assert.ok(await app.eval(v=>Object.keys(localStorage).some(k=>k.startsWith('mirai.draft.')&&localStorage.getItem(k)===v),draft))
+  await wait(()=>!!window.releaseSend)
+  await app.eval(()=>window.releaseSend())
   await snap('denied',rejected)
   await diagnostics(rejected,'chat.send')
   assert.ok(!messages.details.includes(draft))
@@ -237,4 +287,25 @@ for(const locale of ['pt-BR','en-US'])test(`Composer recovery · ${locale}`,asyn
   await gone(sendIssue)
   await value(next)
   assert.deepEqual((await trace()).filter(r=>r.action==='send').map(r=>r.text),[final])
+
+  // A slow acceptance must leave the next draft intact, even if Enter is pressed again.
+  await app.eval(()=>{
+    const api=window.mirai
+    window.mirai={...api,command:async request=>{
+      if(request.action==='chat.send')await new Promise(resolve=>{window.releaseSend=resolve})
+      return api.command(request)
+    }}
+  })
+  await enter(field)
+  await wait(()=>!!window.releaseSend)
+  await visible('.user-message[data-pending]')
+  await value('')
+  await type(draft)
+  await app.key('Enter')
+  await gone(send)
+  await app.eval(()=>window.releaseSend())
+  await gone('.user-message[data-pending]')
+  await visible(send)
+  await value(draft)
+  assert.deepEqual((await trace()).filter(r=>r.action==='send').map(r=>r.text),[final,next])
 })

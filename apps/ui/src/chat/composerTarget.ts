@@ -6,6 +6,23 @@ export const composerFieldId = (key: string) => 'chat-message-' + encodeURICompo
 const draftKey = (key: string) => `mirai.draft.${key}`
 
 export const composerFills = new EventTarget()
+const sending=new Set<string>()
+
+function displayDraft(key:string,text:string,focus:boolean){
+  composerFills.dispatchEvent(new CustomEvent(key,{detail:{text,focus}}))
+}
+
+// Keep the persisted draft for recovery until a receipt arrives. A new edit owns the field immediately.
+export function takeComposerDraft(target:Target,text:string){
+  const key=composerKey(target)
+  sending.add(key)
+  displayDraft(key,'',false)
+  return (accepted:boolean)=>{
+    if(!sending.delete(key))return
+    if(!accepted)displayDraft(key,text,false)
+    else if(readComposerDraft(target)===text)writeComposerDraft(key,'')
+  }
+}
 
 const unsaved=new Map<string,{text:string;issue:ActionReport}>()
 const listeners=new Set<()=>void>()
@@ -17,11 +34,12 @@ export function draftFailure(target:Target){return unsaved.get(composerKey(targe
 export function retryDraft(target:Target){
   const key=composerKey(target)
   const draft=unsaved.get(key)
-  if(draft)writeComposerDraft(key,draft.text)
+  if(draft)saveDraft(key,draft.text)
 }
 
 export function readComposerDraft(target: Target) {
   const id=composerKey(target)
+  if(sending.has(id))return ''
   const pending=unsaved.get(id)
   if(pending)return pending.text
   const current=localStorage.getItem(draftKey(id))
@@ -38,6 +56,11 @@ function persistDraft(key:string,text:string){
 }
 
 export function writeComposerDraft(key: string, text: string) {
+  sending.delete(key)
+  saveDraft(key,text)
+}
+
+function saveDraft(key:string,text:string){
   const previous=unsaved.get(key)
   let cause='invalidResponse'
   try{persistDraft(key,text)}catch(error){cause=storageCause(error)}
@@ -62,7 +85,7 @@ export function writeComposerDraft(key: string, text: string) {
 export function fillComposer(target: Target, text: string, focus = true) {
   const key = composerKey(target)
   writeComposerDraft(key, text)
-  composerFills.dispatchEvent(new CustomEvent(key, { detail: { text, focus } }))
+  displayDraft(key,text,focus)
 }
 
 /** Adds a mention to the end of the targeted session's draft. */
@@ -105,7 +128,7 @@ export function insertSnippet(target:Target,block:string,previous?:SnippetAttemp
   if(!previous){
     try{attempt.before=peekDraft(target)}
     catch(error){return result('failed',storageCause(error),'composer.draft.read')}
-    attempt.after=attempt.before+(attempt.before?'\n\n':'')+block
+    attempt.after=sending.has(key)||!attempt.before?block:`${attempt.before}\n\n${block}`
     try{persistDraft(key,attempt.after)}
     catch(error){cause=storageCause(error)}
   }
@@ -114,7 +137,8 @@ export function insertSnippet(target:Target,block:string,previous?:SnippetAttemp
   try{current=peekDraft(target)}
   catch(error){return result('unknown',storageCause(error),'composer.draft.write')}
   if(current===attempt.after){
-    composerFills.dispatchEvent(new CustomEvent(key,{detail:{text:current,focus:true}}))
+    sending.delete(key)
+    displayDraft(key,current,true)
     return result('confirmed','ok','composer.draft.write')
   }
   if(current===attempt.before)return result('failed',cause,'composer.draft.write')

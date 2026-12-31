@@ -5030,7 +5030,7 @@ test('Subagentes · isola ambientes, atividades, sessões e conversas com a mesm
   assert.deepEqual(result.rooted.map(e=>[e.payload.text,e.payload.parentId]),[['own',undefined],['own','a']])
 })
 
-import {composerKey,draftFailure,readComposerDraft,retryDraft,writeComposerDraft,insertSnippet} from '../../ui/src/chat/composerTarget'
+import {composerKey,draftFailure,readComposerDraft,retryDraft,writeComposerDraft,insertSnippet,takeComposerDraft} from '../../ui/src/chat/composerTarget'
 
 test('Compositor mantém edição, migração e limpeza pendentes isoladas durante falha do armazenamento',t=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
@@ -5063,11 +5063,19 @@ test('Compositor mantém edição, migração e limpeza pendentes isoladas duran
   assert.equal(readComposerDraft({...target,conversationId:'other'}),'')
   assert.doesNotMatch(JSON.stringify(draftFailure(target)),/SECRET/)
   assert.equal(insertSnippet(target,'trecho').status,'failed')
+  const settle=takeComposerDraft(target,'SECRET editado')
   fail='lost'
   retryDraft(target)
   assert.equal(draftFailure(target),undefined)
   assert.equal(values.has('mirai.draft.draft-test'),false)
   assert.equal(values.get('mirai.draft.'+key),'SECRET editado')
+  assert.equal(readComposerDraft(target),'')
+  settle(false)
+  assert.equal(readComposerDraft(target),'SECRET editado')
+  const accepted=takeComposerDraft(target,'SECRET editado')
+  assert.equal(insertSnippet(target,'trecho').status,'confirmed')
+  accepted(true)
+  assert.equal(readComposerDraft(target),'trecho')
   fail='quota'
   writeComposerDraft(key,'')
   assert.equal(draftFailure(target)?.cause,'EACCES')

@@ -3,14 +3,17 @@ import {command,type Command,type Event,type Target} from '@mirai/contracts'
 import type {ActionReport} from '../tabs/tabRecovery'
 import {encodeImages,type DraftImage} from './Attachments'
 import {finishComposerImages,takeComposerImages} from './composerImages'
-import {composerKey,readComposerDraft,fillComposer,draftFailure,subscribeDraft} from './composerTarget'
+import {composerKey,readComposerDraft,fillComposer,draftFailure,subscribeDraft,takeComposerDraft} from './composerTarget'
 import {submissionIssue,submitCommand,verifySubmission} from './submission'
 
 type Pending={
   request:Command;event:Event;issue?:ActionReport;busy:boolean;images?:DraftImage[]
-  marker?:string;recorded?:boolean
+  marker?:string;recorded?:boolean;settleDraft?:ReturnType<typeof takeComposerDraft>
 }
 const conversations=new Map<string,Pending>()
+// The command receipt and the history stream arrive independently. A receipt frees
+// the composer, but only the matching message or queue event replaces the bubble.
+const awaitingHistory=new Map<string,Event[]>()
 const listeners=new Set<()=>void>()
 const subscribe=(notify:()=>void)=>{listeners.add(notify);return ()=>{listeners.delete(notify)}}
 const markerKey=(key:string)=>'mirai.sending.'+key
@@ -41,14 +44,20 @@ function release(key:string,entry:Pending){
   }
 }
 
-async function finish(key:string,entry:Pending,issue?:ActionReport){
+async function finish(key:string,entry:Pending,issue?:ActionReport,fromHistory=false){
   if(conversations.get(key)!==entry)return
   const {target,operationId}=entry.request
+  const keepVisible=!issue&&!fromHistory&&!entry.recorded&&!entry.event.payload.restored
+  if(issue)entry.settleDraft?.(false)
   if(!issue&&entry.marker){
     try{
-      const current=readComposerDraft(target)
-      if(current&&await marker(operationId,current)===entry.marker&&conversations.get(key)===entry&&readComposerDraft(target)===current)
-        fillComposer(target,'',false)
+      if(entry.settleDraft)entry.settleDraft(true)
+      else {
+        // After a restart or an inconclusive send only the stored fingerprint identifies the draft.
+        const current=readComposerDraft(target)
+        if(current&&await marker(operationId,current)===entry.marker&&conversations.get(key)===entry&&readComposerDraft(target)===current)
+          fillComposer(target,'',false)
+      }
       if(draftFailure(target))throw Error()
     }catch{
       // Keep the marker until storage can be read, otherwise an accepted draft could be sent twice.
@@ -66,9 +75,13 @@ async function finish(key:string,entry:Pending,issue?:ActionReport){
     if(entry.images)finishComposerImages(target,entry.images,!issue)
     release(key,entry)
   }
+  if(keepVisible){
+    const event={...entry.event,payload:{...entry.event.payload,pending:false,failed:false}}
+    awaitingHistory.set(key,[...awaitingHistory.get(key)??[],event])
+  }
   if(!issue){publish(key);return}
   const event={...entry.event,payload:{...entry.event.payload,pending:false,failed:true}}
-  publish(key,{...entry,event,issue,busy:false})
+  publish(key,{...entry,event,issue,busy:false,settleDraft:undefined})
 }
 
 export function messageEntry(event:Event){
@@ -85,7 +98,7 @@ export async function sendMessage(request:Command,submitted:string){
   const previous=conversations.get(key)
   if(previous?.busy||previous?.issue?.outcome==='unknown')return
   const images=takeComposerImages(request.target)
-  const entry:Pending={request,event:outgoing(request),images,busy:true}
+  const entry:Pending={request,event:outgoing(request),images,busy:true,settleDraft:takeComposerDraft(request.target,submitted)}
   publish(key,entry)
   try{
     if(images.length)request.payload.images=await encodeImages(images)
@@ -94,6 +107,7 @@ export async function sendMessage(request:Command,submitted:string){
     entry.marker=await marker(request.operationId,submitted)
     const saved=localStorage.getItem(markerKey(key))
     if(saved){
+      entry.settleDraft?.(false)
       finishComposerImages(request.target,images,false)
       publish(key)
       restore(request.target)
@@ -144,7 +158,10 @@ export function reviewMessage(event:Event,focus?:()=>void){
 export function usePendingMessages(target:Target,events:Event[]){
   const key=composerKey(target)
   const entry=useSubmission(key)
-  const received=entry&&!entry.recorded&&events.some(e=>(e.kind==='queue.updated'||e.kind==='chat.message')&&e.operationId===entry.request.operationId)
+  const accepted=useSyncExternalStore(subscribe,()=>awaitingHistory.get(key))
+  const inHistory=(event:Event)=>events.some(e=>(e.kind==='queue.updated'||e.kind==='chat.message')&&e.operationId===event.operationId)
+  const received=entry&&!entry.recorded&&inHistory(entry.event)
+  const waiting=accepted?.filter(event=>!inHistory(event))
   useEffect(()=>{restore(target)},[target])
   useEffect(()=>{
     if(!entry?.recorded||!draftFailure(target))return
@@ -153,7 +170,14 @@ export function usePendingMessages(target:Target,events:Event[]){
     })
   },[key,target,entry])
   useEffect(()=>{
-    if(received&&entry)void finish(key,entry)
+    if(received&&entry)void finish(key,entry,undefined,true)
   },[key,entry,received])
-  return entry&&!entry.recorded&&!received?[...events,entry.event]:events
+  useEffect(()=>{
+    if(!accepted||!waiting||accepted.length===waiting.length||awaitingHistory.get(key)!==accepted)return
+    if(waiting.length)awaitingHistory.set(key,waiting)
+    else awaitingHistory.delete(key)
+    for(const notify of listeners)notify()
+  },[key,accepted,waiting])
+  const visible=waiting?.length?[...events,...waiting]:events
+  return entry&&!entry.recorded&&!received?[...visible,entry.event]:visible
 }

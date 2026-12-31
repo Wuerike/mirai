@@ -1,6 +1,7 @@
 import type { AccessMode, ChatModel, CodexSkill, McpServer, SessionCommandCatalog, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
+import type { AgentProgram } from './program'
 
 export type ProviderRejection = 'quota' | 'context' | 'other'
 export class ProviderRejected extends Error {
@@ -101,7 +102,7 @@ export interface ChatProvider {
   setEffort?(effort?:EffortLevel):Promise<void>
 }
 
-export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
+export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,source?:()=>Promise<AgentProgram>)=>ChatProvider
 export interface OfflineCatalog {
   skills?:(cwd:string,refresh:boolean)=>Promise<{skills:CodexSkill[];errors:number}>
   mcp?:(cwd:string,mode:AccessMode)=>Promise<{servers:McpServer[];profileOnly:boolean}>
@@ -110,5 +111,5 @@ export interface OfflineCatalog {
 
 export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>> & {
   offline?:Partial<Record<ProviderId,OfflineCatalog>>
-  checkInstallation?: (provider:ProviderId,cwd:string)=>Promise<unknown>
+  checkInstallation?: (provider:ProviderId,cwd:string)=>Promise<AgentProgram|undefined>
 }

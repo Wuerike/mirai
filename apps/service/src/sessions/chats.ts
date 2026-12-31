@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { accessModes, command, sessionAccessMode, sessionKey, sessionNameOptions, type TitleOffer, type AccessMode, type Command, type Data,
   type EffortLevel, type Target } from '@mirai/contracts'
 import { accessUnchanged, providerMessageText, ProviderRejected,
-  type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+  type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderFactory, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import { SessionComposer } from './composer'
 import type { ChatItem } from '../providers/translate'
@@ -349,12 +349,14 @@ export class Chats {
     }finally{clearTimeout(timer);await app.close()}
   }
 
-  async requireInstalled(session:Pick<ChatSession,'provider'|'cwd'>){
+  async requireInstalled(session:Pick<ChatSession,'provider'|'cwd'>):Promise<ProviderFactory>{
     const provider=session.provider??'claude'
     const factory=this.providers[provider]
     if(!factory)throw appError('providerUnavailable',provider)
-    if(this.providers.checkInstallation)await this.providers.checkInstallation(provider,session.cwd)
-    return factory
+    const program=await this.providers.checkInstallation?.(provider,session.cwd)
+    if(!program)return factory
+    // Reuse this check for the launch, including WSL path resolution. The next send checks again.
+    return (cwd,emit,permissions)=>factory(cwd,emit,permissions,cwd===program.processCwd?async()=>program:undefined)
   }
 
   stageDestination(session:ChatSession, receive:(event:ProviderEvent)=>void) {

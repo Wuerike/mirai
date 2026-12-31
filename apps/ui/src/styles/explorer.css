@@ -69,7 +69,7 @@
 .explorer-notice.error > .icon { color: var(--danger); }
 
 /* A root: a heading that stays on top while its rows scroll, then the rows */
-.tree-root { position: relative; }
+.tree-root { position: relative; --tree-indent: 14px; --tree-inset: 6px; }
 .tree-root + .tree-root, [data-root] + [data-root] .tree-root, [data-root] + .tree-root { border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
 .tree-head {
   position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 0;
@@ -78,7 +78,7 @@
 .tree-head.drop { background: color-mix(in oklch, var(--accent) 12%, var(--explorer-bg)); box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-head-title { flex: 1; min-width: 0; margin: 0; font-size: inherit; }
 .tree-head-toggle {
-  justify-content: flex-start; gap: 5px; width: 100%; min-height: 32px; padding: 0 4px 0 6px; border: 0; border-radius: 0; background: none;
+  justify-content: flex-start; gap: 5px; width: 100%; min-height: 32px; padding: 0 4px 0 var(--tree-inset); border: 0; border-radius: 0; background: none;
   color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-align: left;
 }
 .tree-head-toggle:not(:disabled):hover { background: none; }
@@ -113,13 +113,17 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-rows:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-rows.drop { background: var(--accent-soft); }
 .tree-row {
+  --guides-width: calc(var(--depth, 0) * var(--tree-indent));
+  padding-left: calc(var(--tree-inset) + var(--guides-width));
   position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: var(--space-2); height: var(--h-xs); padding-right: var(--space-4);
   color: var(--text-soft); cursor: pointer; user-select: none; white-space: nowrap;
 }
-/* Indent guides: one hairline per level, under the twisty of each ancestor; brighter while the pointer is on the tree. */
+/* Center each guide in its own indent. A fractional pixel at the edge must never paint over the next arrow. */
 .tree-row::before {
-  content: ""; position: absolute; inset: 0 auto 0 13px; width: calc(var(--depth, 0) * 14px); pointer-events: none;
-  background: repeating-linear-gradient(to right, var(--line-strong) 0 1px, transparent 1px 14px);
+  --center: calc(var(--tree-indent) / 2);
+  content: ""; position: absolute; inset: 0 auto 0 var(--tree-inset); width: var(--guides-width); pointer-events: none;
+  background: repeating-linear-gradient(to right, transparent 0 var(--center),
+    var(--line-strong) var(--center) calc(var(--center) + 1px), transparent 0 var(--tree-indent));
   transition: opacity .15s var(--ease-out); opacity: .5;
 }
 .explorer-scroll:is(:hover, :focus-within) .tree-row::before { opacity: 1; }
@@ -137,7 +141,7 @@ code.tree-head-detail { font-family: var(--mono); }
 :is(.tree-row, .change-file).kind-text > .icon { color: var(--muted); }
 :is(.tree-row, .change-file).kind-data > .icon { color: var(--syntax-number); }
 :is(.tree-row, .change-file).kind-image > .icon { color: var(--syntax-keyword); }
-.tree-twisty { flex: none; display: inline-grid; place-items: center; width: 14px; }
+.tree-twisty { flex: none; display: inline-grid; place-items: center; width: var(--tree-indent); }
 .tree-twisty .icon { width: 12px; height: 12px; color: var(--faint); transition: transform .12s var(--ease-out); }
 .tree-row[aria-expanded=true] .tree-twisty .icon { transform: rotate(90deg); }
 .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

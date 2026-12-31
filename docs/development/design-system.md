@@ -1373,6 +1373,14 @@ revisar a conversa não deve iniciar outra tarefa nem enviar mensagens.
 
 ### Recuperação do compositor
 
+Ao enviar, mostre a mensagem na conversa e libere o campo para o próximo
+rascunho no mesmo momento. Bloqueie um novo envio até a confirmação.
+Se o recibo chegar antes do histórico, retire o estado de envio e mantenha
+a mensagem visível até chegar a mensagem ou a atualização da fila com o
+mesmo identificador de operação. A tela inicial não deve reaparecer.
+Mantenha o rascunho salvo até o recibo ou a próxima edição. Se o envio
+falhar, devolva o texto ao campo somente se não houve outra edição.
+
 Em **Composições → Recuperação do compositor**, diferencie uma falha
 ao guardar o rascunho de uma falha ao enviar. Se a gravação local
 falhar, mantenha o texto no campo e ofereça tentar guardá-lo de novo.
@@ -2019,7 +2027,8 @@ usa o fluxo do editor.
 - Em [Trabalho](../../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
   abas por aria-owns. Fechar e renomear têm controles próprios na mesma
   faixa de rolagem. O botão Nova aba fica logo após a última aba e permanece
-  visível fora da área rolável. Verifique a ordem após arrastar e ao editar o nome.
+  visível fora da área rolável. Um título truncado ocupa somente a largura
+  visível da aba. Verifique a ordem após arrastar e ao editar o nome.
   Use **Abrir 20 abas** para conferir a prioridade de largura da ativa.
   As demais encolhem antes de a faixa rolar. A roda percorre a faixa sem
   trocar a seleção. Cada painel lista as abas ocultas ou cortadas, agrupadas
@@ -2027,6 +2036,9 @@ usa o fluxo do editor.
   confirmação de alterações pendentes da faixa. Na lista, ↑ e ↓ percorrem
   as linhas, ← e → alternam entre título e X e Escape volta ao acionador.
   Quando todas as abas cabem, o acionador desaparece.
+- Na [árvore de arquivos](../../apps/ui/src/explorer/FileTree.tsx), cada guia
+  fica no centro do recuo do ancestral, alinhada à seta da pasta pai.
+  A coluna da seta da própria linha fica livre mesmo com escala fracionária.
 - As [abas do explorador](../../apps/ui/src/explorer/ExplorerTabs.tsx) compartilham
   o contorno das centrais. A aba ativa se une ao fundo do explorador.
   As três abas são fixas. O botão na barra de título recolhe a lateral inteira e

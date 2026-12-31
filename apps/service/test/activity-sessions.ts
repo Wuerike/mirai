@@ -346,14 +346,19 @@ test('PACK-058 Cliente removido não provoca troca silenciosa',async t=>{
   const other=t.mock.fn(()=>{throw Error('selected another client')})
   const providers=fixtureProviders()
   providers.codex=other
+  assert.ok(providers.claude)
+  const launch=t.mock.fn(providers.claude)
   const paths:NodeJS.ProcessEnv={MIRAI_CODEX_PATH:process.execPath}
   const {call,chats,first,store,dir,sent}=await fixture(t,{providers:{
-    ...providers,checkInstallation:(id,cwd)=>resolveAgentProgram(id,cwd,paths),
+    ...providers,claude:launch,checkInstallation:(id,cwd)=>resolveAgentProgram(id,cwd,paths),
   }})
   const binary=join(dir,process.platform==='win32'?'claude.exe':'claude')
   writeFileSync(binary,'fixture',{mode:0o700})
   paths.MIRAI_CLAUDE_PATH=binary
   await call('chat.send',first,{text:'histórico preservado'})
+  const source=launch.mock.calls[0].arguments[3]
+  assert.ok(source)
+  assert.equal((await source()).binary,binary)
   const thread=chats.session(first).thread_id
   rmSync(binary)
   const action=command('chat.send',first,{text:'texto que o compositor retém'})

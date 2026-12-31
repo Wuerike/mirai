@@ -124,6 +124,10 @@ entre um descarte recusado e outro sem recibo. Repetir a consulta deve
 preservar o arquivo e o contador de operações. Exija uma decisão explícita
 para encerrar a verificação inconclusiva.
 
+Em **Composições → Trabalho**, abra **Nome longo** em largura ampla e
+confira se o botão Nova aba acompanha o fim do título truncado. A 320 px,
+abra 20 abas e confira se a ativa e o botão permanecem acessíveis.
+
 Em **Composições → Recuperação de abas**, simule a falha. Durante composição,
 Escape deve manter o aviso aberto. Fora da composição, confira o retorno ao
 indicador. Reabra, acione **Verificar abas** e confira o foco durante a espera
@@ -469,6 +473,9 @@ criação, consulte o pedido e confira que o terminal só abriu uma vez.
 Recuse a gravação da visualização e confira a recuperação após salvar
 de novo e reiniciar o aplicativo.
 
+Em Arquivos, expanda duas pastas aninhadas no Electron. A 100%, 125% e
+150%, confira uma guia por ancestral e nenhuma sobre a seta da pasta atual.
+
 Em **Composições → Recuperação da árvore**, confira as ações em PT e
 EN a 320 px com cores forçadas. Execute
 `node --test apps/desktop/test/tree-recovery.mjs` em sessão gráfica
@@ -794,6 +801,14 @@ falha e sem conclusão. Confira a tarefa sem vínculo na lateral e a
 delegação no histórico. Abra uma aba cuja tarefa esteja indisponível.
 Confira o diagnóstico e volte à conversa de origem. Verifique o
 rascunho e o histórico após reiniciar.
+
+Em **Composições → Conversa**, envie um texto longo. Confira o campo vazio
+durante o envio e a volta do texto na primeira recusa. Envie de novo e
+comece outro rascunho antes da confirmação. Confira se a edição permanece
+e se a mensagem continua visível entre o fim de **Enviando** e a resposta.
+No Electron, atrase o histórico da primeira mensagem até depois do recibo.
+Confira se a mesma mensagem permanece uma única vez, sem voltar à tela de
+comandos, até o agente começar a trabalhar.
 
 Em **Composições → Recuperação do compositor**, confira os avisos em PT
 e EN a 320 px com cores forçadas. Execute
