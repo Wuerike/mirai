@@ -13,7 +13,7 @@ import {classify} from '../tabs/tabRecovery'
 import {WorkspaceCreationIssue} from './WorkspaceCreationIssue'
 import {previewPath,resolveCreation,type CreationFailure} from './creationRecovery'
 
-export interface Activity { identifier?:string; archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
+export interface Activity { identifier?:string; archived?:boolean; preserveFiles?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
 export function projectActivities(events:Event[]) {
   const activities = new Map<string,Activity>()
   for (const event of events) {
@@ -22,11 +22,15 @@ export function projectActivities(events:Event[]) {
     if (event.kind === 'workspace.created') activities.set(id,{id,title:String(event.payload.title),path:String(event.payload.path),target:{environmentId:event.target.environmentId,workspaceId:id}})
     if (event.kind==='workspace.archived') {
       const a=activities.get(id)
-      if (a){a.archived=true;a.expiresAt=typeof event.payload.expiresAt==='number'?event.payload.expiresAt:undefined}
+      if (a){
+        a.archived=true
+        a.preserveFiles=event.payload.preserveFiles===true
+        a.expiresAt=typeof event.payload.expiresAt==='number'?event.payload.expiresAt:undefined
+      }
     }
     if(event.kind==='workspace.restored'){
       const a=activities.get(id)
-      if(a){a.archived=false;a.expiresAt=undefined}
+      if(a){a.archived=false;a.expiresAt=undefined;a.preserveFiles=false}
     }
     if(event.kind==='workspace.deleted')activities.delete(id)
     if (event.kind === 'workspace.renamed') {
@@ -175,9 +179,9 @@ function CreationForm({environmentId,onOpen}:FormProps) {
   </Page>
 }
 
-export function RenameActivity({activity,disabled,children,onContextMenu}: {activity:Activity;disabled?:boolean;children:(pencil:ReactNode)=>ReactNode;onContextMenu?:MouseEventHandler<HTMLDivElement>}) {
+export function RenameActivity({activity,disabled,suspended,children,onContextMenu}: {activity:Activity;disabled?:boolean;suspended?:boolean;children:(pencil:ReactNode)=>ReactNode;onContextMenu?:MouseEventHandler<HTMLDivElement>}) {
   const {edit,update}=useActivityEdit(activity.target)
-  const renaming=!!edit
+  const renaming=!!edit&&!suspended
   const [focus,setFocus]=useState(false)
   const row=useRef<HTMLDivElement>(null),restore=useRef(edit?.restore??'[data-rename-item]'),restorePending=useRef(false)
   useLayoutEffect(()=>{
@@ -191,6 +195,6 @@ export function RenameActivity({activity,disabled,children,onContextMenu}: {acti
   function finish(restoreFocus:boolean){restorePending.current=restoreFocus;update()}
   const pencil=<IconButton icon="edit" data-rename-item disabled={disabled} label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')} onClick={start}/>
   // biome-ignore lint/a11y/noStaticElementInteractions: the activity row opens the same context menu as its link.
-  return <div className="nav-activity-row" ref={row} onContextMenu={onContextMenu}>{edit?
+  return <div className="nav-activity-row" ref={row} onContextMenu={onContextMenu}>{renaming?
     <ActivityRename edit={edit} update={update} focus={focus} target={activity.target} disabled={disabled} finish={finish}/>:children(pencil)}</div>
 }

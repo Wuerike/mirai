@@ -9,6 +9,7 @@ const safe=(code?:string)=>classify(Object.assign(Error(),{code}))
 const obsolete=(code:string)=>['sessionUnavailable','sessionEnded','activityArchived','invalidConversationTarget','unknownActivity'].includes(code)
 export function connectionHint(cause:string){
   switch(cause){
+    case 'activityFolderUnavailable':return 'connectionFolder'
     case 'codexRequiresSignInRunCodexLoginIn':case 'githubCopilotRequiresSignInAuthenticateTheCopilot':return 'connectionAuth'
     case 'agentAcpIncompatible':case 'incompatibleOpencodeAcpVersion':case 'codexAdapterStartup':return 'connectionVersion'
     case 'claudeTranscriptRejected':case 'claudeConversationUnavailableForResume':case 'agentAcpResumeUnsupported':

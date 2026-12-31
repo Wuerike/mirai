@@ -1,6 +1,6 @@
 import { appError, command, eventErrorFields, type AccessMode, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
-import { usableWorkingDirectory } from '../workspaces/folder'
+import { requireActivityFolder, usableWorkingDirectory } from '../workspaces/folder'
 import type { ChatProvider, OpenOptions, ProviderAccess, ProviderEvent } from '../providers/provider'
 import type { Chats, ChatSession } from './chats'
 import { draftsInstructions } from './files'
@@ -65,7 +65,8 @@ export class SessionConnections {
     this.sessions.session(this.sessions.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     if(persist && this.hooks.preparing(session.id))throw appError('agentSwitchInProgress')
-    if(!await usableWorkingDirectory(session.cwd))throw appError('activityFolderUnavailable')
+    const root=await requireActivityFolder(this.store,session.workspace)
+    if(session.cwd!==root&&!await usableWorkingDirectory(session.cwd))throw appError('activityFolderUnavailable')
     const factory=await this.sessions.requireInstalled(session)
     if(this.closed)throw appError('connectionClosed')
     const latest = this.sessions.session(this.sessions.target(session))

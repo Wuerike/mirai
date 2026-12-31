@@ -1,3 +1,4 @@
+import { requireActivityFolder } from '../workspaces/folder'
 import { appError } from "@mirai/contracts"
 import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -21,9 +22,11 @@ export function readyCheckout(store: Store, target: Target) {
 }
 
 export async function activityFiles(store:Store,req:Command,sessionRoot?:string) {
-  if(req.target.workspaceId && ['files.create','files.replace','files.save'].includes(req.action) &&
-    store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get() &&
-    store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(req.target.workspaceId)) throw appError('activityArchived')
+  if(req.target.workspaceId && ['files.create','files.replace','files.save'].includes(req.action)){
+    if(store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get() &&
+      store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(req.target.workspaceId)) throw appError('activityArchived')
+    await requireActivityFolder(store,req.target.workspaceId)
+  }
   if (!req.target.worktreeId) return accessFile(store,req,sessionRoot)
   const editorId=randomUUID()
   const payload={editorId,path:req.payload.path ?? ''}

@@ -1,3 +1,4 @@
+import {requireActivityFolder} from '../workspaces/folder'
 import {createHash} from 'node:crypto'
 import {lstat} from 'node:fs/promises'
 import {checkVersions,transferFailure,transferVersion} from './transferVersions'
@@ -88,6 +89,9 @@ export async function treeStatus(store:Store,query:Command){
 }
 
 async function applyChange(store:Store,request:Command){
+  // Register the pending operation before awaiting access. File creation checks at the write itself.
+  if(request.action!=='files.create'&&request.target.workspaceId)
+    await requireActivityFolder(store,request.target.workspaceId)
   const execute=()=>request.action==='files.create'?activityFiles(store,request):manageFiles(store,request)
   const {action,payload}=request
   const naming=names.includes(action)

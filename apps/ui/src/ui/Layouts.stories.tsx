@@ -61,6 +61,8 @@ import {ArchiveRecovery} from '../lifecycle/ArchiveRecovery'
 import {LifecycleIssue} from '../sessions/LifecycleIssue'
 import {ManagementIssue} from '../workspaces/ManagementIssue'
 import {ActivityRenameIssue} from '../workspaces/ActivityRename'
+import {ActivityFolderState,useFolderRetryFocus} from '../workspaces/ActivityFolderState'
+import {folderIssue} from '../workspaces/useActivityFolder'
 import {DirectoryAccessIssue} from '../workspaces/DirectoryAccess'
 import {WorkspaceCreationIssue} from '../workspaces/WorkspaceCreationIssue'
 import {ProjectRemovalIssue} from '../projects/ProjectRemoval'
@@ -649,6 +651,38 @@ export function RecuperacaoDaAtividade(){
     {ready?<p data-ready role="status">{t('startTheConversation')}</p>:
       <WorkspaceCreationIssue state="unknown" cause="serviceDisconnected" recover={()=>setReady(true)}/>}
   </section>
+}
+
+export function PastaDaAtividade(){
+  const [busy,setBusy]=useState(false)
+  const [archived,setArchived]=useState(false)
+  useEffect(()=>{
+    const previous=window.mirai
+    let saved=false
+    window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
+      if(request.action==='archive.preview')return {token:'preview',preserveFiles:true,
+        projectNames:{portal:'portal-de-atendimento-ao-cliente'},issues:[
+          {kind:'draft',name:'src/detalhes-do-cadastro/gerenciar-pagamento.ts'},
+          {kind:'inspection',project:'portal',name:'portal-de-atendimento-ao-cliente'}
+        ]}
+      if(request.action==='workspace.archive'||request.action==='workspace.restore'){
+        await new Promise(resolve=>setTimeout(resolve,1200))
+        saved=request.action==='workspace.archive'
+        setArchived(saved)
+      }
+      return {archived:saved,generation:saved?'example':undefined,stopping:false,processes:false,applied:true,superseded:false}
+    }}
+    return ()=>{window.mirai=previous}
+  },[])
+  useEffect(()=>{
+    if(!busy)return
+    const timer=setTimeout(()=>setBusy(false),1200)
+    return ()=>clearTimeout(timer)
+  },[busy])
+  const activity={target:{environmentId:'demo',workspaceId:'sample'},id:'sample',title:'Portal',archived,
+    path:String.raw`C:\Users\Ana\mirai\workspaces\portal-de-atendimento-ao-cliente`}
+  const retryFocus=useFolderRetryFocus(activity)
+  return <ActivityFolderState activity={activity} retryFocus={retryFocus} busy={busy} issue={folderIssue('ENOENT')} retry={()=>setBusy(true)}/>
 }
 
 export function RecuperacaoDaEscrita(){

@@ -73,7 +73,9 @@ export class CleanupScheduler {
       if (days===null) return
       const now=Date.now()
       const expired=this.store.sql.prepare(`SELECT DISTINCT a.workspace_id,a.archived_at FROM archived_workspaces a
-        JOIN inclusions i USING(workspace_id) WHERE i.state<>'Recolhida' AND NOT EXISTS (SELECT 1 FROM workspace_deletions d WHERE d.workspace=a.workspace_id)`).all()
+        JOIN inclusions i USING(workspace_id) WHERE i.state<>'Recolhida' AND NOT EXISTS (SELECT 1 FROM workspace_deletions d WHERE d.workspace=a.workspace_id)
+        AND (a.expires_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM events e WHERE e.kind='workspace.archived'
+          AND json_extract(e.payload,'$.generation')=a.generation AND json_extract(e.payload,'$.preserveFiles')=1))`).all()
       for(const row of expired) {
         const left=Number(row.archived_at)+days*day-now
         if (left>0) {wait=Math.min(wait,left);continue}

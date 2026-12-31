@@ -203,11 +203,34 @@ a rolagem e a remoção independente de cada aviso. **Iniciar atividade**
 simula uma nova interrupção do primeiro ambiente.
 Execute `node --test apps/desktop/test/service-recovery.mjs` em uma sessão
 gráfica isolada. Interrompa um dos dois serviços de teste, troque de
-atividade e volte. Confira se a conversa e o gerenciamento exibem um único
-aviso para o ambiente afetado. Compare os retângulos de abas, painel e
-compositor antes e depois da falha. Confira também o rodapé e o foco.
-Verifique a recuperação no início e a
-preservação do texto do compositor ao restabelecer a conexão.
+atividade e volte. No ambiente afetado, confira a tela de recuperação
+e a volta do texto do compositor após reconectar. No outro, compare os
+retângulos de abas, painel e compositor antes e depois da falha. Confira
+também o rodapé, o foco e a recuperação no início.
+
+Em **Composições → Pasta da atividade**, confira a quebra de um caminho
+longo a 320 px nos dois idiomas e em alto contraste. Abra **Ver detalhes**
+pelo teclado, confira que o diagnóstico omite o caminho, feche com Escape e
+ative **Verificar novamente**. Compare os retângulos dos botões antes,
+durante e após a consulta lenta. Confira o indicador junto ao caminho.
+Abra **Arquivar atividade** com rascunhos e projetos sem inspeção.
+Confira se o título e os botões continuam visíveis ao rolar as pendências
+em 320 × 480 px. Cancele com Escape e confira o retorno de foco. Confirme
+e verifique o foco no título, o indicador de espera e o bloqueio de Escape
+e de novo envio. Compare as posições dos botões nas duas etapas.
+Em **Ações → Confirmação**, repita a remoção de projeto após a recusa
+simulada para conferir a variante padrão. No Electron, execute
+`node --test apps/desktop/test/activity-folder.mjs` em uma sessão gráfica
+isolada. Mova a pasta temporária com um rascunho e uma edição em memória.
+Confira a tela única, os atalhos, o menu de contexto, a troca durante uma
+consulta lenta e o retorno à aba após restaurar a pasta. Repita com acesso
+negado e com outra pasta no mesmo caminho. A falta de um arquivo isolado
+deve manter a atividade acessível. Arquive sem a pasta, reabra o app e
+confira que a atividade só aparece no **Arquivo**, sem prazo de exclusão.
+Com a resposta de arquivamento pendente, simule uma troca de atividade
+e volte. Confira que só um pedido foi enviado. Desarquive antes de
+devolver a pasta. Confira o foco em **Verificar novamente**, devolva a
+pasta e pressione Enter. Confira o rascunho após a recuperação.
 
 Para revisar o fechamento no Linux com X11, execute em uma sessão gráfica
 isolada com GTK 3 e um diretório temporário para as capturas.

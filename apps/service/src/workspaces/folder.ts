@@ -1,12 +1,46 @@
 import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import { access, constants, stat } from 'node:fs/promises'
+import { access, constants, lstat, opendir, realpath, stat } from 'node:fs/promises'
 import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import type { BigIntStats } from 'node:fs'
+import type { Store } from '../storage/database'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 export function workspaceRoot() {
   return process.env.MIRAI_WORKSPACE_ROOT ? resolve(process.env.MIRAI_WORKSPACE_ROOT) : join(homedir(),'mirai','workspaces')
+}
+
+export function folderIdentity(stat:BigIntStats){
+  return [stat.dev,stat.ino,stat.birthtimeNs].join('/')
+}
+
+// Inspect only the registered root. Never adopt a legacy folder or run a write probe here.
+export async function checkActivityFolder(store:Store,id:string){
+  const path=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(id)?.path
+  if(typeof path!=='string')throw appError('activityUnavailable')
+  const identity=store.sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='workspace_ownership'").get()
+    ?store.sql.prepare('SELECT identity FROM workspace_ownership WHERE workspace=?').get(id)?.identity:undefined
+  try{
+    const info=await lstat(path,{bigint:true})
+    if(!info.isDirectory() || identity!==undefined && identity!==folderIdentity(info) || await realpath(path)!==resolve(path))
+      return {path,status:'changed'}
+    await access(path,constants.R_OK|constants.X_OK)
+    // access() alone does not check Windows directory ACLs.
+    const directory=await opendir(path)
+    await directory.close()
+    return {path,status:'available'}
+  }catch(error){
+    const code=(error as NodeJS.ErrnoException).code
+    return {path,status:code==='ENOENT'||code==='ENOTDIR'?'missing':
+      code==='EACCES'||code==='EPERM'?'denied':code==='ELOOP'?'changed':'unknown'}
+  }
+}
+
+export async function requireActivityFolder(store:Store,id:string){
+  const {path,status}=await checkActivityFolder(store,id)
+  if(status!=='available')throw appError('activityFolderUnavailable')
+  return path
 }
 
 export async function usableWorkingDirectory(path:string){

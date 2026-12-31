@@ -1,3 +1,4 @@
+import { folderIdentity } from '../workspaces/folder'
 import { appError } from "@mirai/contracts"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
@@ -15,7 +16,7 @@ export function initDeletion(store:Store){
 function identity(path:string) {
   const stat=lstatSync(path,{bigint:true})
   if(!stat.isDirectory() || realpathSync(path)!==resolve(path))throw appError('theActivityPathChanged')
-  return [stat.dev,stat.ino,stat.birthtimeNs].join('/')
+  return folderIdentity(stat)
 }
 export function recordOwnership(store:Store,id:string,path:string) {
   initDeletion(store)

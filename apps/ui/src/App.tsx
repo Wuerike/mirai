@@ -2,13 +2,15 @@ import { PendingDeletions } from './lifecycle/DeletionIssue'
 import { MenuItem, RailAction, IconButton, ContextMenu, EmptyState, RecoveryLayer, RecoveryScope } from './ui'
 import { orderedItems } from './workspaces/sidebarOrder'
 import { OrderedSection, useSidebarOrder, visibleOrder } from './workspaces/OrderedSection'
+import { ActivityFolderState, useFolderRetryFocus } from './workspaces/ActivityFolderState'
+import { useActivityFolder } from './workspaces/useActivityFolder'
 import { useActivitySwitch } from './workspaces/useActivitySwitch'
 import { registerSidebarToggle } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
 import { profile, ProfileSnapshot, useProfile } from './settings/profile'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
-import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
+import { tabButtonId, tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { usePaneSize } from './tabs/paneSize'
 import { tabGuidance,type RecoveryPanel } from './tabs/tabRecovery'
 import { TabRecoveryNotice, type RecoveryActions } from './tabs/TabRecoveryNotice'
@@ -117,9 +119,15 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const wanted = selected ?? (restored && stripKey(restored.target))
-  function navigate(target:Target, page?:'manage', group?:TabGroupId) {
+  const pendingOpen=useRef<{open:WorkspaceTab;group?:TabGroupId}>(undefined)
+  function navigate(target:Target, page?:'manage', group?:TabGroupId, item?:WorkspaceTab) {
     const destination=stripKey(target)
-    if(target.sessionId)void update(target,{open:{kind:'session',target},group})
+    const open=item??(target.sessionId?{kind:'session' as const,target}:undefined)
+    pendingOpen.current=undefined
+    if(open){
+      if(workspace&&destination===scopeId)void update(target,{open,group})
+      else pendingOpen.current={open,group}
+    }
     if(!target.sessionId || wanted!==destination)setCollapsedActivity(undefined)
     setDrawer(undefined);select(destination);setPanel(undefined)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
@@ -133,7 +141,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     return all
   },[environments])
   useEffect(()=>{
-    const archived = new Set(activities.filter(activity=>activity.archived).map(activity=>stripKey(activity.target)))
+    const archived = new Set(activities.filter(activity=>activity.archived&&!activity.preserveFiles).map(activity=>stripKey(activity.target)))
     const current = new Map(sessions.map(session=>[session.key,session]))
     discardComposerImages(target=>{
       const session=current.get(sessionKey(target))
@@ -145,7 +153,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     focusComposer.current=sessionKey(target)
     navigate(target,undefined,group)
   }
-  const activity = activities.find(a=>stripKey(a.target)===wanted)
+  const selection = activities.find(a=>stripKey(a.target)===wanted)
+  const activity = section==='activities'&&!selected&&selection?.preserveFiles?undefined:selection
   const managing = section==='manage' && !!activity
   const view = section==='manage' ? (activity && !activity.archived ? 'activities' : 'archive') :
     section==='projects' && !chosen ? 'activities' : section
@@ -158,13 +167,30 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   useEffect(()=>{
     setCollapsedActivity(current=>current===scopeId ? current : undefined)
   },[scopeId])
-  const strip=scopeId ? strips[scopeId] : undefined
-  const switchActivity=useActivitySwitch(scopeId,!!strip)
-  const layout=strip && layoutFor(strip)
-  const workspace=!!activity && !activityFormVisible && !managing && (view==='activities'||view==='archive')
-  const size=usePaneSize(workspace ? layout : undefined,windowWidth)
+  const currentEnv=environments.find(e=>e.id===scope?.environmentId)
+  const scopeConnected=currentEnv?.connected
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
-  const visibleActivity=browsing && !activityFormVisible && !guideOpen ? scopeId : undefined
+  const visiting=!!activity && !activityFormVisible && (browsing||managing)
+  const folder=useActivityFolder(visiting?activity:undefined,currentEnv)
+  const blocked=visiting&&!folder.ready
+  const workspace=visiting && folder.ready && !managing
+  const blockedSelection=useRef<{id:string;archived:boolean}>(undefined)
+  const retryFocus=useFolderRetryFocus(activity)
+  useLayoutEffect(()=>{
+    const previous=blockedSelection.current
+    const archived=!!selection?.archived
+    blockedSelection.current=blocked&&wanted?{id:wanted,archived}:undefined
+    if(previous&&previous.id===wanted&&previous.archived!==archived&&(section==='activities'||section==='archive'))
+      setSection(archived?'archive':'activities')
+  },[blocked,wanted,selection?.archived,section])
+  useEffect(()=>{
+    if(blocked)setActivityMenu(menu=>menu?.key===scopeId?undefined:menu)
+  },[blocked,scopeId])
+  const strip=workspace && scopeId ? strips[scopeId] : undefined
+  const switchActivity=useActivitySwitch(scopeId,!!strip||!!folder.issue)
+  const layout=strip && layoutFor(strip)
+  const size=usePaneSize(layout,windowWidth)
+  const visibleActivity=workspace && !guideOpen ? scopeId : undefined
   const {alerts,openActivity}=useSessionNotifications(environments,sessions,activities,
     notificationMode(settingsValues[notificationField]),visibleActivity,visibleActivity?strip:undefined,size.allowSplit,target=>{
       const group=sessionGroups.get(stripKey(target))
@@ -231,10 +257,26 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     return ()=>window.removeEventListener('resize',resize)
   },[])
   useEffect(()=>{
-    if(drawer==='navigation' && !navCollapsed || drawer==='explorer' && !explorerCollapsed)setDrawer(undefined)
-  },[drawer,navCollapsed,explorerCollapsed])
+    if(drawer==='navigation' && !navCollapsed || drawer==='explorer' && (!workspace||!explorerCollapsed))setDrawer(undefined)
+  },[drawer,navCollapsed,explorerCollapsed,workspace])
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
   const panelId=tab && tabPanelId(tabKey(tab))
+  const restoreAfterCheck=useRef<string>(undefined)
+  function retryFolder(){
+    restoreAfterCheck.current=scopeId
+    if(!scope)return
+    if(folder.issue?.intent==='service')reconnect(scope.environmentId)
+    else folder.retry()
+  }
+  useLayoutEffect(()=>{
+    if(!visiting||restoreAfterCheck.current!==scopeId){restoreAfterCheck.current=undefined;return}
+    if(!folder.ready||!managing&&!strip)return
+    restoreAfterCheck.current=undefined
+    if(document.activeElement!==document.body)return
+    const destination=tab?document.getElementById(tabButtonId(tabKey(tab))):
+      document.querySelector<HTMLElement>('.activity-management .page-header button,.workspace-tabs button:has(+ .new-tab-menu)')
+    destination?.focus({preventScroll:true})
+  },[scopeId,visiting,folder.ready,managing,strip,tab])
   const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target) && !s.ended) : undefined
   useEffect(() => {
     if (!resolution || resolution !== current?.key) return
@@ -248,8 +290,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }, [resolution, current?.key,panelId])
   const activeDocument=tab && tab.kind!=='session' ? tab : undefined
   const noTab=!!activity && (!tab || (tab.kind==='session' && !current))
-  const currentEnv=environments.find(e=>e.id===scope?.environmentId)
-  const scopeConnected=currentEnv?.connected
   const [explorerControl,setExplorerControl]=useState<ExplorerControl>()
   const recovery:RecoveryActions|undefined=scope && scopeId ? {
     issues:issues[scopeId] ?? [],connected:!!scopeConnected,
@@ -257,8 +297,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     retry:issue=>retryTab(scope,issue),
   } : undefined
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
-  const agentEnvironment=environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
   const distribution=activity && wslPath(activity.path)?.[1].toLowerCase()
+  const agentEnvironment=blocked&&distribution&&!guideOpen?undefined:environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
   // Only WSL needs a workspace to route commands. The workspace itself does not own the account.
   const agentWorkspace=distribution ? workspaceId : undefined
   const setupTarget=useMemo(()=>agentEnvironment?{environmentId:agentEnvironment,...agentWorkspace&&{workspaceId:agentWorkspace}}:undefined,
@@ -313,7 +353,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   },[activeSessionKey,activeProvider,scopeConnected,activity?.archived,inventory,catalogRevisions])
   const inventoryId=agents.inventory?.environmentId
   useEffect(()=>{
-    if(guideOpen||settingsView||!setupKey||agents.checking||(!inventoryId&&!agents.error))return
+    if(blocked||guideOpen||settingsView||!setupKey||agents.checking||(!inventoryId&&!agents.error))return
     const id=inventoryId??setupKey
     if(suppressNextSetup.current){
       suppressNextSetup.current=false
@@ -324,7 +364,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if(assessedSetups.current.has(id))return
     if(agents.inventory?.clients.some(client=>client.status==='ready') || localStorage.getItem('mirai:agent-setup:'+id))assessedSetups.current.add(id)
     else setOpenSetup(setupKey)
-  },[guideOpen,settingsView,setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
+  },[blocked,guideOpen,settingsView,setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
   function dismissAgentSetup(){
     const id=inventoryId??setupKey
     if(id){
@@ -357,8 +397,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind.startsWith('worktree.')||e.kind.startsWith('project.')))?.sequence ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessions can end and terminals can be renamed in another window.
   useEffect(()=>{
-    if(environmentId && workspaceId && scopeConnected)void update({environmentId,workspaceId})
-  },[environmentId,workspaceId,scopeConnected,lastTabChange,update])
+    if(!visiting||folder.issue)pendingOpen.current=undefined
+    if(!workspace||!environmentId||!workspaceId)return
+    const pending=pendingOpen.current
+    pendingOpen.current=undefined
+    void update({environmentId,workspaceId},pending&&stripKey(pending.open.target)===scopeId?pending:undefined)
+  },[environmentId,workspaceId,scopeId,visiting,workspace,folder.issue,lastTabChange,update])
   function focusTerminal(item:WorkspaceTab){
     if(item.kind==='terminal')
       document.getElementById(tabPanelId(tabKey(item)))?.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
@@ -412,7 +456,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     const currentActivity=activity===a
     const selected=currentActivity && !activityFormVisible && !managing
     const key=stripKey(a.target)
-    const expanded=currentActivity && collapsedActivity!==key
+    const unavailable=folder.blocked.has(key)||currentActivity&&blocked
+    const expanded=currentActivity && folder.ready && collapsedActivity!==key
     const group=sessionGroups.get(key)
     const alert=group?.open.find(session=>alerts.get(session.key)?.activity)
     function setExpanded(value:boolean) {
@@ -429,16 +474,16 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     const runningLabel=running===1?t('oneSubagentRunning'):t('runningSubagentCount',running)
     function openActivityTab(item:WorkspaceTab){
       if(activity===a){openTab(item);return}
-      navigate(a.target)
-      void update(a.target,{open:item})
+      navigate(a.target,undefined,undefined,item)
     }
     function showMenu(origin:HTMLElement,x:number,y:number){
+      if(unavailable)return
       origin.focus({preventScroll:true})
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
-    const reorder=a.archived ? {} : controls(key)
+    const reorder=a.archived||unavailable ? {} : controls(key)
     return <div key={sessionKey(a.target)} className="nav-activity" data-current={currentActivity && !a.archived ? true : undefined} data-drop={reorder['data-drop']}>
-      <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
+      <RenameActivity activity={a} disabled={!env?.connected||unavailable} suspended={unavailable} onContextMenu={event=>{
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
       }}>{pencil=><>
@@ -462,17 +507,17 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}
           </span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools" data-density="compact">
-          {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} activeSessions={group.open} connected={!!env?.connected} open={navigate}/>}
+          {!unavailable&&!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} activeSessions={group.open} connected={!!env?.connected} open={navigate}/>}
           {pencil}
-          <IconButton icon="settings" data-activity-manage disabled={!env?.connected} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>
+          <IconButton icon="settings" data-activity-manage disabled={!env?.connected||unavailable} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>
         </div>
       </>}</RenameActivity>
-      <ActivityContextMenu activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
+      {!unavailable&&<ActivityContextMenu activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
         position={activityMenu?.key===key?activityMenu:undefined} close={()=>setActivityMenu(current=>current===activityMenu?undefined:current)}
         open={item=>{
           if(item.kind==='session'){focusComposer.current=sessionKey(item.target);navigate(item.target)}
-          else {navigate(a.target);void update(a.target,{open:item})}
-        }}/>
+          else navigate(a.target,undefined,undefined,item)
+        }}/>}
       {expanded && <div className="nav-sessions" id={groupId}>
         {group && <OrderedSection scope={key} kind="sessions" items={group.open} identify={session=>session.key}>
           {(session,props)=>{
@@ -494,7 +539,10 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   const attention = sessions.some(s=>s.pendingRequests.length)
   const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive'|'settings';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
-    {id:'activities',label:attention ? t('activitiesNeedAttention') : t('activities'),icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
+    {id:'activities',label:attention ? t('activitiesNeedAttention') : t('activities'),icon:'tasks',badge:attention,open:()=>{
+      if(activity?.preserveFiles)select('')
+      setDrawer(undefined);setSection('activities')
+    }},
     {id:'projects',label:t('projects'),icon:'project',disabled:!connected,open:()=>openProjects()},
     {id:'archive',label:t('archiveSection'),icon:'archive',open:()=>{setDrawer(undefined);setSection('archive')}},
     {id:'settings',label:t('settings'),icon:'settings',open:()=>{setDrawer(undefined);setSection('settings')}},
@@ -502,14 +550,14 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const archiveEmpty = view==='archive' && !activity?.archived
   const exploring = workspace
   const explorerVisible = exploring && (explorerCollapsed ? drawer === 'explorer' : explorerPinned)
-  const showChat = !activityFormVisible && browsing && !activeDocument && !noTab && !!current
+  const showChat = workspace && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   useEffect(()=>{
     if(showSession && showSession===focusComposer.current){document.getElementById(composerFieldId(showSession))?.focus();focusComposer.current=undefined}
   },[showSession])
   // The page's h1 for a session, file or terminal; management pages and the home bring their own.
   useUnsaved()
-  const viewTitle = !settingsView && !projectsView && !activityFormVisible && !archiveEmpty && activity && !managing && !noTab
+  const viewTitle = workspace && !noTab
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
   function resetLayout(){
     setDrawer(undefined)
@@ -706,10 +754,10 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     {navigationPanel.expanded && !floatingExplorer && <SidebarResizer width={visibleNavWidth} available={floatingNav?navLimit:sideWidth+spare}
       preview={floatingNav?setDrawerPreview:undefined} resize={resizeNavigation}/>}
     <main id="workspace-main" inert={!!drawer}>
-      <PendingDeletions active={managing&&!activityFormVisible&&!settingsView&&!projectsView&&activity.archived?activity.target:undefined}/>
+      <PendingDeletions active={blocked||managing&&activity.archived?activity.target:undefined}/>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {(connected||managing||archiveEmpty||settingsView||browsing&&!!(strip||recovery?.issues.length))&&
-        environments.toSorted((a,b)=>Number(b===currentEnv)-Number(a===currentEnv)).map(env=>env.failure&&<ServiceRecoveryNotice key={env.id} issue={env.failure}
+        environments.toSorted((a,b)=>Number(b===currentEnv)-Number(a===currentEnv)).map(env=>env.failure&&!(blocked&&env===currentEnv)&&<ServiceRecoveryNotice key={env.id} issue={env.failure}
             current={env===currentEnv&&(workspace||managing)} environment={env.id==='local'?t('environmentLocal'):env.id} retry={()=>reconnect(env.id)} busy={env.busy}/>)}
       {catalogFailure&&!guideOpen&&(projectsView||catalogFailure.stage==='registered')&&<ProjectCatalogIssue {...catalogFailure}/>}
       {projectsView&&!loaded&&!catalogFailure&&<p className="main-notice" role="status">{t('loadingProjects')}</p>}
@@ -727,7 +775,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           }}/> :
           <ProjectDetail key={JSON.stringify([chosen.id,project.id,project.path])} project={project} reviewRemoval={reviewRemoval} refresh={refreshCatalog} activities={activities}
              openActivity={a=>navigate(a.target)}/>) :
-       activityFormVisible ? null : managing ? <ActivityManagement key={scopeId} activity={activity}
+       activityFormVisible ? null : blocked ? <ActivityFolderState key={scopeId} activity={activity} issue={folder.issue}
+         busy={folder.busy} retry={retryFolder} retryFocus={retryFocus}/> : managing ? <ActivityManagement key={scopeId} activity={activity}
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
@@ -763,10 +812,10 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       preview={floatingExplorer?setDrawerPreview:undefined} resize={resizeExplorer}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
     </RecoveryLayer>
-  </div><SubscriptionFooter configure={setupKey?()=>setOpenSetup(setupKey):undefined}
+  </div><SubscriptionFooter configure={!blocked&&setupKey?()=>setOpenSetup(setupKey):undefined}
     detect={()=>void agents.detect()} detectionFailed={!!agents.error} updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={inventory?.status==='checking'?undefined:inventory} checking={agents.checking}/>
     {guideOpen&&<FirstUseGuide defaults={defaults} agents={preferenceAgents} onRetryEnvironment={retryEnvironments} environmentBusy={waiting} environmentIssue={startupIssue} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={paths=>{if(chosen&&chosen.id===setupTarget?.environmentId)void refreshCatalog({paths})}}/>}
-    {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
+    {!blocked&&!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider></SessionSettingsAction.Provider>
 }
 

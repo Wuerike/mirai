@@ -6,9 +6,24 @@ export type ArchiveAction='workspace.archive'|'memory.dismiss'|'memory.generate'
 export type ArchiveIssue={kind:string;name:string;project?:string}
 type Preview={token:string;issues:ArchiveIssue[];names:Record<string,string>}
 export type MemoryGuard={expectedMemoryId:string|null;expectedState:string}
-type Intent={action:ArchiveAction;days:number;text?:string;guard?:MemoryGuard}
+type Intent={action:ArchiveAction;days:number;text?:string;guard?:MemoryGuard}|{action:'workspace.archive';preserveFiles:true}
 type Snapshot={busy:boolean;deleting?:boolean;deletionFailed?:boolean;generation?:string;pending?:Preview;issue?:ActionReport;retention:string;invalid?:boolean}
 type Send=(request:Command)=>Promise<Data>
+
+// Keep the original operation and its receipt across navigation or a reconnect.
+// A preview that hasn't been confirmed belongs only to the current visit.
+const folderWrites=new Map<string,ReturnType<typeof archiveController>>()
+export function folderArchiveFor(target:Target,send:Send){
+  const key=JSON.stringify([target.environmentId,target.workspaceId])
+  const active=folderWrites.get(key)
+  if(active)return active
+  const manager=archiveController(target,'',send)
+  manager.subscribe(()=>{
+    if(manager.awaitingReceipt())folderWrites.set(key,manager)
+    else if(folderWrites.get(key)===manager)folderWrites.delete(key)
+  })
+  return manager
+}
 
 export function checkedPreview(result:Data):Preview{
   const {issues,token,projectNames={}}=result
@@ -32,6 +47,7 @@ export function archiveController(target:Target,initial:string,send:Send){
   const listeners=new Set<()=>void>()
   function update(next:Partial<Snapshot>){
     state={...state,...next}
+    if(next.issue)state.pending=undefined
     for(const listener of listeners)listener()
   }
   function clear(generation?:string,deleting=false,deletionFailed=false){
@@ -81,7 +97,7 @@ export function archiveController(target:Target,initial:string,send:Send){
   async function write(action:ArchiveAction|'workspace.restore',payload:Data){
     request=command(action,target,payload)
     report={intent:'activityArchive',operation:action,outcome:'unknown',cause:'unknown',attempts:[]}
-    update({busy:true,pending:undefined,issue:undefined})
+    update({busy:true,pending:payload.preserveFiles?state.pending:undefined,issue:undefined})
     try{
       await detailCall(send,request)
       report.attempts.push({operation:action,result:'ok'})
@@ -93,15 +109,19 @@ export function archiveController(target:Target,initial:string,send:Send){
   }
   function confirm(preview:Preview){
     if(!intent)return
+    if('preserveFiles' in intent)return write(intent.action,{token:preview.token,preserveFiles:true})
     const {action,days,text,guard}=intent
     return write(action,{token:preview.token,days,...guard,...action==='memory.generate'&&{authorized:true},...action==='memory.approve'&&{text}})
   }
   async function preview(first=false){
     if(!intent||state.busy)return
     const operation='archive.preview'
-    update({busy:true,pending:undefined})
+    const preserveFiles='preserveFiles' in intent
+    update({busy:true,pending:preserveFiles?state.pending:undefined})
     try{
-      const result=checkedPreview(await detailCall(send,command(operation,target)))
+      const data=await detailCall(send,command(operation,target,preserveFiles?{preserveFiles}:{}))
+      if(preserveFiles&&data.preserveFiles!==true)throw appError('invalidResponse')
+      const result=checkedPreview(data)
       if(first&&!result.issues.length){await confirm(result);return}
       update({busy:false,pending:result,issue:undefined})
     }catch(error){
@@ -112,6 +132,7 @@ export function archiveController(target:Target,initial:string,send:Send){
   }
   return {
     get:()=>state,
+    awaitingReceipt:()=>!!request,
     subscribe:(listener:()=>void)=>{listeners.add(listener);return ()=>{listeners.delete(listener)}},
     enter(archived:boolean){
       if(state.busy||request)return
@@ -119,6 +140,11 @@ export function archiveController(target:Target,initial:string,send:Send){
       else if(state.generation)clear()
     },
     retention(value:string){if(!state.busy&&!state.pending&&!state.issue)update({retention:value,invalid:false})},
+    startPreserved(){
+      if(state.busy||state.pending||state.issue||state.generation)return
+      intent={action:'workspace.archive',preserveFiles:true}
+      return preview()
+    },
     start(action:ArchiveAction,text?:string,guard?:MemoryGuard){
       if(state.busy||state.pending||state.issue||state.generation)return
       if(!validRetention(state.retention)){update({invalid:true});return}

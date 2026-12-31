@@ -140,7 +140,8 @@ p[role=alert]:where(:not(.notice, .notice *, .sr-only, .explorer-notice, :empty)
 
 /* Dialog */
 .dialog {
-  width: min(440px, calc(100vw - 32px)); max-height: min(80dvh, 640px); padding: 0;
+  --dialog-limit: min(80dvh, 640px);
+  width: min(440px, calc(100vw - 32px)); max-height: var(--dialog-limit); padding: 0;
   border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); overscroll-behavior: contain;
 }
@@ -153,6 +154,20 @@ p[role=alert]:where(:not(.notice, .notice *, .sr-only, .explorer-notice, :empty)
 .dialog p.attention-text { color: var(--warn); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--control-gap); margin-top: var(--space-2); }
 .dialog .form { gap: 12px; }
+.scrollable-confirm > .dialog-body {
+  max-height: calc(var(--dialog-limit) - 2px); grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.scrollable-confirm .dialog-body > header {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--control-icon); gap: var(--space-5); align-items: center;
+}
+.scrollable-confirm header h2 { max-height: min(4lh, 25dvh); overflow: auto; }
+.scrollable-confirm header .loading-status { min-height: 0; }
+.confirm-content { overflow: auto; overscroll-behavior: contain; padding: var(--space-2); margin: calc(-1 * var(--space-2)); }
+.confirm-content > * + * { margin-block-start: var(--space-5); }
+@media (max-width: 480px), (max-height: 480px) {
+  .scrollable-confirm > .dialog-body { padding: var(--space-5); gap: var(--space-4); }
+}
 .picker-items { display: grid; gap: 2px; max-height: 50dvh; overflow: auto; }
 .picker-items > button { justify-content: space-between; border-color: transparent; background: transparent; text-align: left; }
 .picker-items > button:not(:disabled):hover { border-color: transparent; background: var(--hover); }
@@ -264,12 +279,29 @@ p[role=alert]:where(:not(.notice, .notice *, .sr-only, .explorer-notice, :empty)
 .empty-state p { color: var(--muted); }
 .empty-state .actions { margin-top: 8px; }
 
-.startup-offline { flex: 1; display: flex; min-width: 0; overflow: auto; }
-.startup-offline .empty-state {
+.activity-folder-check { flex: 1; display: grid; place-content: center; gap: var(--space-2); color: var(--muted); }
+.activity-folder-check:not(:has(.loading-status)) span { display: none; }
+.startup-offline, .activity-folder-state { flex: 1; display: flex; min-width: 0; overflow: auto; }
+:is(.startup-offline, .activity-folder-state) .empty-state {
   flex: 0 1 30rem; min-width: 0; margin: auto; padding: clamp(var(--space-5), 4vw, var(--space-7));
   gap: var(--space-4); overflow-wrap: anywhere;
 }
-.startup-offline p { color: var(--text-soft); text-wrap: pretty; }
+:is(.startup-offline, .activity-folder-state) p { color: var(--text-soft); text-wrap: pretty; }
+.activity-folder-state .empty-state { flex-basis: 42rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.activity-folder-state .empty-state > .actions { width: 100%; container: folder-actions / inline-size; }
+.folder-archive { display: flex; align-items: center; margin-inline-start: auto; }
+@container folder-actions (max-width: 32rem) {
+  .folder-archive { margin-inline-start: 0; }
+}
+.folder-location {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) var(--control-icon); align-items: center; gap: var(--space-5);
+  padding: var(--space-5) var(--space-6); background: var(--code); border-radius: var(--r-md);
+}
+.folder-location code { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.folder-location .loading-status { min-height: 0; }
+@media (forced-colors: active) {
+  .folder-location { outline: 1px solid CanvasText; }
+}
 .startup-guide-offline .notice { max-width: 40rem; }
 .home { flex: 1; display: grid; align-content: center; justify-items: start; gap: 14px; width: min(100%, 38rem); margin: 0 auto; padding: 48px clamp(24px, 6vw, 64px) 14vh; }
 .home h1 { display: flex; align-items: center; gap: 12px; font-size: var(--fs-3xl); line-height: 1; letter-spacing: -.045em; font-weight: 600; }

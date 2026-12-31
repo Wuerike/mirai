@@ -1041,6 +1041,84 @@ test('ACCESS-02 primeira abertura via npm e mudança de raiz verificam o diretó
   assert.deepEqual(await startup(next),{path:next,writable:true})
 })
 
+test('ACCESS atividade distingue ausência, substituição, permissões e falha isolada sem escrever',async t=>{
+  const {store,scope,first,path,dir,call,checkout}=await fixture(t)
+  const check=async(status:string)=>assert.deepEqual(await call('workspace.checkFolder',scope),{path,status})
+  const {cwd}=checkout()
+  rmSync(cwd,{recursive:true})
+  const before=fs.statSync(path,{bigint:true}).mtimeNs
+  await check('available')
+  assert.equal(fs.statSync(path,{bigint:true}).mtimeNs,before)
+  if(process.platform!=='win32'&&process.getuid?.()!==0){
+    chmodSync(path,0o000)
+    try{await check('denied')}finally{chmodSync(path,0o700)}
+  }
+  const file='note.txt'
+  writeFileSync(join(path,file),'original')
+  const {base}=await call('draft.read',scope,{path:file})
+  const {revision}=await call('draft.put',scope,{path:file,base,revision:0,content:'unsaved'})
+  const away=join(dir,'moved')
+  fs.renameSync(path,away)
+  await check('missing')
+  await assert.rejects(call('draft.save',scope,{path:file,revision}),{issue:{code:'fileReadMissing',args:[]}})
+  const blocked={issue:{code:'activityFolderUnavailable',args:[]}}
+  await assert.rejects(call('session.create',scope),blocked)
+  await assert.rejects(call('terminal.create',scope),blocked)
+  await assert.rejects(call('chat.reconnect',first),blocked)
+  assert.equal(existsSync(path),false)
+  mkdirSync(path)
+  await check('changed')
+  await assert.rejects(call('chat.send',first,{text:'teste'}),blocked)
+  assert.deepEqual(readdirSync(path),[])
+  writeFileSync(join(path,file),'original')
+  await assert.rejects(call('draft.save',scope,{path:file,revision}),blocked)
+  assert.equal(readFileSync(join(path,file),'utf8'),'original')
+  rmSync(path,{recursive:true})
+  fs.renameSync(away,path)
+  await check('available')
+  assert.equal((await call('draft.read',scope,{path:file})).content,'unsaved')
+  store.sql.prepare('DELETE FROM workspace_ownership WHERE workspace=?').run(scope.workspaceId!)
+  await check('available')
+  assert.equal(store.sql.prepare('SELECT * FROM workspace_ownership WHERE workspace=?').get(scope.workspaceId!),undefined)
+})
+
+test('ACCESS atividade sem pasta arquiva sem adotar o caminho, expirar ou limpar projetos',async t=>{
+  const {store,scope,path,dir,call,checkout}=await fixture(t)
+  const {tree}=checkout()
+  const away=join(dir,'moved')
+  const tabs=await call('tabs.read',scope)
+  store.sql.prepare('DELETE FROM workspace_ownership WHERE workspace=?').run(scope.workspaceId!)
+  fs.renameSync(path,away)
+  const mode={preserveFiles:true}
+  const preview=await call('archive.preview',scope,mode)
+  assert.equal(preview.preserveFiles,true)
+  assert.deepEqual(preview.issues,[{kind:'inspection',name:'api',project:tree}])
+  const review={issue:{code:'reviewTheCurrentPendingItemsAndConfirmArchiving',args:[]}}
+  await assert.rejects(call('workspace.archive',scope,mode),review)
+  await assert.rejects(call('workspace.archive',scope,{token:preview.token}),review)
+  const {generation,expiresAt}=await call('workspace.archive',scope,{...mode,token:preview.token})
+  assert.equal(expiresAt,null)
+  assert.equal(existsSync(path),false)
+  assert.equal(store.sql.prepare('SELECT * FROM workspace_ownership WHERE workspace=?').get(scope.workspaceId!),undefined)
+  const {CleanupScheduler}=await import('../src/lifecycle/scheduler')
+  const {initCleanup}=await import('../src/lifecycle/remove')
+  initCleanup(store)
+  store.sql.prepare('UPDATE archived_workspaces SET archived_at=0 WHERE workspace_id=?').run(scope.workspaceId!)
+  const scheduler=new CleanupScheduler(store)
+  scheduler.attach()
+  try{
+    await call('cleanup.setPolicy',env,{days:1})
+    await new Promise(resolve=>setTimeout(resolve,50))
+    assert.equal(scheduler.inspectionFailed,false)
+    assert.equal(store.sql.prepare('SELECT 1 FROM cleanup_jobs WHERE tree=?').get(tree),undefined)
+    assert.equal((await call('archive.state',scope)).generation,generation)
+  }finally{scheduler.suspend(true)}
+  await call('workspace.restore',scope,{generation})
+  assert.equal(existsSync(path),false)
+  fs.renameSync(away,path)
+  assert.deepEqual(await call('tabs.read',scope),tabs)
+})
+
 test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no destino',async t=>{
   const {scope,path,call,checkout,store,dir}=await fixture(t)
   assert.deepEqual(await call('workspace.verifyAccess',scope),{path,writable:true})
@@ -3277,7 +3355,7 @@ test('ACPX-ERR-02 mantém envio incerto recuperável e sem reenvio',{timeout:700
 
 const environmentModels=(store:Store,target:Target,payload:Data={})=>dispatch(store,command('providers.models',target,{provider:'claude',catalogPolicy:'refresh',...payload}),store,true)
 
-test('MOD-CATALOG Codex permite escolher modelo e esforço sem a pasta, mas não envia mensagens fora dela',async t=>{
+test('MOD-CATALOG o serviço mantém o catálogo do Codex sem pasta, mas não envia mensagens fora dela',async t=>{
   const directories:string[]=[]
   const {store,dir,path,scope,create,call,chats}=await fixture(t,{providers:{...fixtureProviders(),
     codex:(cwd,emit,permissions)=>new CodexAcpx(cwd,emit,permissions,async()=>{
@@ -3292,6 +3370,7 @@ test('MOD-CATALOG Codex permite escolher modelo e esforço sem a pasta, mas não
   const model='model-alpha'
   const away=join(dir,'moved')
   fs.renameSync(path,away)
+  assert.deepEqual(await call('workspace.checkFolder',scope),{path,status:'missing'})
   const catalog=await call('chat.models',target,list)
   assert.ok((catalog.models as Data[]).some(row=>row.value===model))
   const result=await call('chat.models',target,{...list,model,catalogPolicy:'retry'})
@@ -4397,7 +4476,9 @@ test('Nova aba · verifica a sessão pelo pedido exato e distingue a sessão enc
   const {call,scope}=await fixture(t)
   const request={action:'session.create',operationId:randomUUID(),payload:{}}
   assert.deepEqual(await call('tabs.created',scope,request),{status:'missing'})
-  const result=await call(request.action,scope,request.payload,request.operationId)
+  const opening=call(request.action,scope,request.payload,request.operationId)
+  await assert.rejects(call('tabs.created',scope,request),{issue:{code:'operationInProgress',args:[]}})
+  const result=await opening
   assert.deepEqual(await call('tabs.created',scope,request),{status:'created',result})
   const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
   await assert.rejects(call('tabs.created',other,request))
@@ -4412,7 +4493,9 @@ test('Nova aba · verificação lê o terminal criado e nunca inicia outro proce
   const request={action:'terminal.create',operationId:randomUUID(),payload:{}}
   assert.deepEqual(await call('tabs.created',scope,request),{status:'missing'})
   assert.equal(liveTerminalCount(store),0)
-  const result=await call(request.action,scope,request.payload,request.operationId)
+  const opening=call(request.action,scope,request.payload,request.operationId)
+  await assert.rejects(call('tabs.created',scope,request),{issue:{code:'operationInProgress',args:[]}})
+  const result=await opening
   assert.deepEqual(await call('tabs.created',scope,request),{status:'created',result})
   assert.equal(liveTerminalCount(store),1)
   await call('terminal.close',scope,{id:result.id})

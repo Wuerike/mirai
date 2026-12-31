@@ -29,7 +29,7 @@ import { catalog, projectBranches, projectRoot, syncProject, projectDetails, rem
 
 
 import { workspaceTabs } from './workspaces/tabs'
-import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite, workspaceRoot } from './workspaces/folder'
+import { activityFolder, checkActivityFolder, requireActivityFolder, prepareWorkspaceRoot, verifyDirectoryWrite, workspaceRoot } from './workspaces/folder'
 
 import { createWorkspace, renameWorkspace, workspaceName, workspaceCreation, creationError } from './workspaces/create'
 
@@ -66,8 +66,13 @@ export function chatsFor(store: Store, providers?:ProviderRegistry) {
   return chats
 }
 
+const openingTabs=new WeakMap<Store,Set<string>>()
+
 export async function dispatch(store: Store, request: Command, owner:object=store, desktop=false): Promise<Data> {
   store.checkTarget(request)
+  // The directory can disappear between the renderer check and a new operation.
+  if(request.target.workspaceId && ['editor.open','worktree.retry','worktree.useLocal','workspace.addProjects'].includes(request.action))
+    await requireActivityFolder(store,request.target.workspaceId)
   switch (request.action) {
     case 'providers.models':
       if(!desktop)throw appError('invalidAccess')
@@ -117,11 +122,9 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     }
     case 'terminal.languages':
     case 'terminal.submitReview':
-    case 'terminal.create':
     case 'terminal.rename':
     case 'terminal.status':
     case 'terminal.list':
-    case 'terminal.open':
     case 'terminal.write':
     case 'terminal.resize':
     case 'terminal.read':
@@ -176,6 +179,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'git.push': {
       const {path}=readyCheckout(store,request.target)
       return exclusive(path,async()=>{
+        if(request.target.workspaceId)await requireActivityFolder(store,request.target.workspaceId)
         if(await pendingOperation(path))throw appError('baseInProgress')
         return checkoutGit(store,request)
       })
@@ -199,11 +203,25 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return result
     }
     case 'archive.state': return archiveStatus(store,request)
-    case 'archive.preview': return archivePreview(store,request.target)
+    case 'archive.preview': return archivePreview(store,request.target,request.payload.preserveFiles===true)
     case 'workspace.deletionStatus': return deletionStatus(store,request)
     case 'workspace.delete': return deleteWorkspace(store,request)
     case 'workspace.restore': return restoreWorkspace(store,request)
     case 'workspace.archive': return archiveWorkspace(chatsFor(store),request)
+    case 'session.create':
+    case 'terminal.create':
+    case 'terminal.open': {
+      // Never report a missing receipt while the directory check can still lead to creation.
+      const pending=openingTabs.get(store)??new Set<string>()
+      openingTabs.set(store,pending)
+      const {operationId,target}=request
+      if(pending.has(operationId))throw appError('operationInProgress')
+      pending.add(operationId)
+      try{
+        if(target.workspaceId&&!store.receipt(request))await requireActivityFolder(store,target.workspaceId)
+        return request.action==='session.create'?chatsFor(store).createSession(request):terminal(store,request,owner)
+      }finally{pending.delete(operationId)}
+    }
     case 'tabs.created': {
       // Match the complete original command against its receipt, scoped to this activity.
       // A read can neither execute a command nor recover a terminal from a different process.
@@ -211,6 +229,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if(action!=='session.create' && action!=='terminal.create' && action!=='terminal.open')throw appError('invalidOperation')
       const original=parseCommand({...request,operationId,action,payload})
       const result=store.receipt(original)
+      if(!result&&openingTabs.get(store)?.has(original.operationId))throw appError('operationInProgress')
       if(!result)return {status:'missing'}
       if(action==='terminal.create'||action==='terminal.open'){
         const item=openTerminals(store,request.target).find(item=>item.id===result.id)
@@ -229,6 +248,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return workspaceCreation(store,parseCommand({...request,action:'workspace.create',operationId,payload}))
     }
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
+    case 'workspace.checkFolder': return checkActivityFolder(store,request.target.workspaceId??'')
     case 'workspace.verifyAccess': {
       if(!request.target.workspaceId) return {path:prepareWorkspaceRoot(),writable:true}
       const path=request.target.worktreeId ? readyCheckout(store,request.target).path :
@@ -261,7 +281,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'handoff.status':
     case 'handoff.confirm': case 'handoff.cancel': case 'handoff.check': return chatsFor(store).handoff(request)
     case 'handoff.prepare': return chatsFor(store).prepareHandoff(request)
-    case 'session.create': return chatsFor(store).createSession(request)
     case 'session.name':
     case 'session.lifecycle': return chatsFor(store).sessionStatus(request)
     case 'session.decideTitle':

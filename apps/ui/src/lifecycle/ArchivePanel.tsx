@@ -27,7 +27,9 @@ function managerFor(target:Target,days:string){
   }
   return manager
 }
-function ArchiveRisks({issues,names,labels}:{issues:ArchiveIssue[];names:Record<string,string>;labels:Record<string,string>}){
+export function ArchiveRisks({issues,names}:{issues:ArchiveIssue[];names:Record<string,string>}){
+  const labels:Record<string,string>={unchecked:t('fileOutsideGitVerification'),file:t('openFile'),draft:t('draft'),change:t('localChange'),
+    branch:t('branchWithUnmergedCommits'),terminal:t('willBeClosed'),inspection:t('verificationUnavailable')}
   const priority=['branch','change','draft','unchecked','inspection','terminal','file']
   const totals=priority.map(kind=>({kind,count:issues.filter(issue=>issue.kind===kind).length})).filter(item=>item.count)
   const groups=new Map<string,ArchiveIssue[]>()
@@ -119,8 +121,6 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     focusReview.current=memoryIssue?.outcome==='unchanged'
     void review.recover()
   }
-  const issueLabels:Record<string,string>={unchecked:t('fileOutsideGitVerification'),file:t('openFile'),draft:t('draft'),change:t('localChange'),
-    branch:t('branchWithUnmergedCommits'),terminal:t('willBeClosed'),inspection:t('verificationUnavailable')}
   return <div className="stack archive-panel" ref={panel}>
     {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<Input ref={retentionField} wrapped type="number" inputMode="numeric" min={1} max={maxArchiveDays()} step={1}
       required disabled={!!pending||checking||!!issue} aria-invalid={invalid} aria-describedby={invalid?'archive-retention-error':undefined}
@@ -128,7 +128,7 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     {invalid&&<Recovery><Notice tone="error"><p id="archive-retention-error" className="archive-retention-issue" role="alert">{t('archiveValidDays',maxArchiveDays())}</p></Notice></Recovery>}
     {issue&&<ArchiveRecovery {...issue} issue={issue} recover={manager.recover} cancel={manager.cancel} busy={checking}/>}
     {pending&&!activity.archived&&<section className="notice warn archive-confirm" aria-label={t('pendingArchiveItems')}><h3 className="notice-title">{t('confirmArchive')}</h3>
-      {pending.issues.length?<ArchiveRisks issues={pending.issues} names={pending.names} labels={issueLabels}/>:<p>{t('archiveNoRisks')}</p>}
+      {pending.issues.length?<ArchiveRisks issues={pending.issues} names={pending.names}/>:<p>{t('archiveNoRisks')}</p>}
       {pending.issues.some(item=>item.kind==='inspection')&&<p role="status">{t('archiveInspectionWarning')}</p>}
       <div className="actions"><Button variant="primary" disabled={busy} onClick={()=>void manager.confirm()}>{t('confirmArchive')}</Button>
         <Button data-refresh-preview disabled={busy} onClick={()=>void manager.recover()}>{t('archivePreviewAgain')}</Button>

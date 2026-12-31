@@ -447,14 +447,60 @@ estado de primeiro uso ou gerar os arquivos de referência. Permita
 repetir só a etapa que falhou. Preserve as configurações pessoais e omita
 caminhos locais e mensagens técnicas do diagnóstico copiável.
 
+### Acesso à pasta da atividade
+
+Em **Composições → Pasta da atividade**, [a tela de recuperação](../../apps/ui/src/workspaces/ActivityFolderState.tsx)
+ocupa o lugar das abas e do explorador. Antes de abrir a atividade ou seu
+gerenciamento, consulte `workspace.checkFolder` no ambiente de origem.
+A consulta só lê a pasta registrada. Mostre **Verificando a pasta da
+atividade…** se a espera passar de 200 ms.
+
+Se a pasta estiver ausente, sem acesso ou substituída, explique a causa,
+mostre o caminho selecionável e indique como recuperar a pasta original.
+Se a consulta for inconclusiva, ofereça nova verificação sem afirmar que
+a pasta sumiu. **Ver detalhes** omite o caminho no diagnóstico.
+Mantenha a navegação e as configurações disponíveis e suspenda as ações
+da atividade, inclusive atalhos e menus da barra lateral.
+
+Separe o caminho da explicação e da orientação. Mantenha o rótulo, o foco
+e a posição de **Verificar novamente** durante a consulta. Se demorar
+mais de 200 ms, mostre o indicador no espaço reservado junto ao caminho.
+
+Com o ambiente conectado e a indisponibilidade confirmada, ofereça
+**Arquivar atividade** como ação secundária. Confirme o encerramento dos
+terminais e a desconexão das sessões. A prévia consulta apenas o perfil
+e identifica os projetos sem inspeção. Este arquivamento preserva o
+histórico e os rascunhos salvos, sem agendar exclusão ou limpeza de
+árvores de trabalho.
+
+Para confirmações com conteúdo longo, use `ConfirmDialog` com
+`scrollable`, como em **Composições → Pasta da atividade**. Mantenha
+o título e o rodapé visíveis e concentre a rolagem no conteúdo. Durante
+a confirmação, passe `busy` até receber o resultado. O indicador ocupa
+o espaço reservado ao lado do título e as ações mantêm a posição.
+Se a tela for remontada, acompanhe o mesmo pedido por ambiente e atividade.
+Quando faltar a resposta, consulte o recibo antes de habilitar outro envio.
+
+No **Arquivo**, permita **Desarquivar** mesmo sem a pasta. Desarquivar
+devolve a atividade à lista e mantém o bloqueio até que a pasta original
+esteja disponível. Se o bloqueio continuar, devolva o foco a **Verificar
+novamente**, respeitando uma mudança de foco feita pela pessoa.
+
+Ao voltar à janela ou receber indício de perda de acesso, confira a raiz
+antes de interromper a atividade. Uma falha isolada de arquivo ou projeto
+permanece no recurso afetado. Preserve os processos em execução, a aba
+selecionada e os rascunhos, inclusive edições locais pendentes. Ao retomar,
+não envie mensagens, repita comandos ou grave edições no disco automaticamente.
+
 ### Recuperação do serviço
 
-Em **Composições → Recuperação do serviço**, mostre um aviso por ambiente
-desconectado na camada da janela. Preserve a altura do rodapé quando o
-serviço ficar indisponível. Indique se a interrupção atinge a atividade aberta ou outro
-ambiente. Mantenha as atividades conectadas disponíveis e preserve o texto
-do compositor. Use o mesmo aviso na conversa e no gerenciamento de projetos.
-No início sem atividade, apresente a recuperação no centro da página.
+Quando o ambiente da atividade aberta desconectar, use a mesma tela de
+recuperação na conversa e no gerenciamento. **Reconectar ambiente** retoma
+a leitura dos eventos e verifica a pasta antes de liberar a atividade.
+Para outros ambientes, mantenha um aviso por ambiente na camada da janela,
+como em **Composições → Recuperação do serviço**. Preserve a altura do
+rodapé e as atividades conectadas. No início sem atividade, apresente a
+recuperação no centro da página.
 
 **Verificar conexão** retoma a leitura dos eventos do ambiente afetado.
 Continue do último ponto confirmado, valide cada página antes de avançar

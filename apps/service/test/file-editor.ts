@@ -45,7 +45,7 @@ import {rootController,availableRoot,checkoutFailure,openRootTool} from '../../u
 import {deletionController,deletionKey} from '../../ui/src/lifecycle/deletionRecovery'
 import {checkedCleanup,cleanupController,cleanupPreferences} from '../../ui/src/lifecycle/cleanupRecovery'
 import {checkedMemory,memoryController} from '../../ui/src/lifecycle/memoryRecovery'
-import {archiveController,checkedPreview,validRetention} from '../../ui/src/lifecycle/archiveRecoveryState'
+import {archiveController,checkedPreview,folderArchiveFor,validRetention} from '../../ui/src/lifecycle/archiveRecoveryState'
 import {lifecycleKey,sessionLifecycle} from '../../ui/src/sessions/lifecycleRecovery'
 import {resolveTitleDecision} from '../../ui/src/sessions/titleDecision'
 import {checkedProjects,projectManager} from '../../ui/src/workspaces/managedProjects'
@@ -2486,6 +2486,69 @@ test('Arquivo · prazo inválido e prévia incompleta não autorizam arquivar',a
   assert.equal(writes,0)
   archive.cancel()
   assert.equal(archive.get().pending,undefined)
+})
+
+test('Arquivo · pasta indisponível exige suporte à preservação e confirmação mesmo sem pendências',async()=>{
+  const target={environmentId:'env',workspaceId:'w'}
+  let supported=false
+  const writes:Command[]=[]
+  const archive=archiveController(target,'',async req=>{
+    if(req.action==='archive.preview'){
+      assert.deepEqual(req.payload,{preserveFiles:true})
+      return {issues:[],token:'review',preserveFiles:supported}
+    }
+    if(req.action==='archive.state')return {archived:true,generation:'a',stopping:false,processes:false,applied:true,superseded:false}
+    writes.push(req)
+    return {}
+  })
+  await archive.startPreserved()
+  assert.equal(archive.get().issue?.cause,'invalidResponse')
+  supported=true
+  await archive.recover()
+  assert.equal(archive.get().pending?.token,'review')
+  assert.equal(writes.length,0)
+  await archive.confirm()
+  assert.deepEqual(writes.map(req=>[req.action,req.payload]),[['workspace.archive',{token:'review',preserveFiles:true}]])
+  assert.equal(archive.get().generation,'a')
+})
+
+test('Arquivo · voltar à pasta bloqueada acompanha o pedido original até confirmar o recibo',async()=>{
+  const target={environmentId:'env',workspaceId:'w'}
+  const waiting=barrier()
+  const writes:Command[]=[]
+  let offline=true
+  const send=async(req:Command)=>{
+    if(req.action==='archive.preview')return {preserveFiles:true,issues:[],token:'preview'}
+    if(req.action==='archive.state'){
+      assert.equal(req.payload.operationId,writes[0].operationId)
+      if(offline)throw Error('offline')
+      return {archived:true,generation:'A',applied:true,stopping:false,processes:false,superseded:false}
+    }
+    writes.push(req)
+    await waiting.promise
+    throw Error('lost reply')
+  }
+  const archive=folderArchiveFor(target,send)
+  await archive.startPreserved()
+  const result=archive.confirm()
+  const reopened=folderArchiveFor({...target},send)
+  assert.equal(reopened.get().pending?.token,'preview')
+  assert.equal(reopened.get().busy,true)
+  assert.notEqual(folderArchiveFor({...target,environmentId:'other'},send),archive)
+  assert.notEqual(folderArchiveFor({...target,workspaceId:'other'},send),archive)
+  reopened.cancel()
+  await reopened.startPreserved()
+  await reopened.confirm()
+  waiting.resolve()
+  await result
+  const unresolved=folderArchiveFor(target,send)
+  assert.equal(unresolved.get().pending,undefined)
+  assert.equal(unresolved.get().issue?.outcome,'unknown')
+  offline=false
+  await unresolved.recover()
+  assert.equal(unresolved.get().generation,'A')
+  assert.equal(writes.length,1)
+  assert.notEqual(folderArchiveFor(target,send),archive)
 })
 
 test('Arquivo · após resposta perdida só consulta a operação e aguarda o encerramento dos processos',async()=>{

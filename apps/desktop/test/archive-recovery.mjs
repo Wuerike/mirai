@@ -46,7 +46,7 @@ for(const locale of ['pt-BR','en-US'])test(`Archive and restore an activity · $
     const result=await app.eval(s=>{
       const el=document.querySelector(s),box=el.getBoundingClientRect()
       return {text:el.innerText,count:document.querySelectorAll(s).length,
-        fits:box.top>=-1&&box.left>=-1&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1}
+        fits:box.width>0&&box.height>0&&box.top>=-1&&box.left>=-1&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1}
     },selector)
     assert.equal(result.count,1,code)
     assert.ok(result.fits,code)
@@ -148,11 +148,18 @@ for(const locale of ['pt-BR','en-US'])test(`Archive and restore an activity · $
     await visible('.archive-settings[open]')
   }
   async function setDays(value){
-    await app.eval(s=>document.querySelector(s).focus(),days)
-    await app.selectAll()
+    await app.eval(s=>{
+      const input=document.querySelector(s)
+      input.focus()
+      input.select()
+    },days)
+    await visible(days+':focus')
     await app.type(value)
+    await wait((s,value)=>document.querySelector(s)?.value===value,days,value)
   }
   await manage()
+  // The seed restore can reach the renderer after management first appears.
+  await visible(archive+':enabled')
   await expand()
   await snap('before',archive+':enabled')
   await setDays('0')

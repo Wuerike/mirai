@@ -13,7 +13,9 @@ export async function createCheckout(clone:string,workspace:string,path:string,b
   const root = await realpath(workspace)
   const parent = join(root,'worktrees')
   if (resolve(dirname(path))!==resolve(workspace,'worktrees')) throw appError('checkoutOutsideTheActivity')
-  await mkdir(parent,{recursive:true})
+  // Never recreate a workspace moved after the realpath check.
+  try{await mkdir(parent)}
+  catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error}
   if (await realpath(parent)!==parent) throw appError('worktreeDirectoryPointsOutsideTheActivity')
   if (await existingCheckout(clone,path,branch)) return true
   // Git may have created the branch before the previous process stopped.

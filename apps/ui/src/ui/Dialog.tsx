@@ -1,6 +1,7 @@
 import { RecoveryLayer, Recovery } from './Recovery'
 import { Notice } from './Page'
 import { DialogFooter, Button } from './Button'
+import { LoadingStatus } from './LoadingStatus'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
@@ -26,8 +27,8 @@ export function Dialog({label,onClose,className,children}:{label:string;onClose:
 }
 
 /** A question with "Cancelar" and one confirming action; Cancelar takes the focus first. */
-export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,onConfirm,onClose}:{
-  title:string;children?:ReactNode;confirm:string;tone?:'primary'|'danger';busy?:boolean;error?:string;onConfirm:()=>void;onClose:()=>void
+export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,scrollable,onConfirm,onClose}:{
+  title:string;children?:ReactNode;confirm:string;tone?:'primary'|'danger';busy?:boolean;error?:string;scrollable?:boolean;onConfirm:()=>void;onClose:()=>void
 }) {
   const heading=useRef<HTMLHeadingElement>(null)
   const cancel=useRef<HTMLButtonElement>(null)
@@ -35,14 +36,15 @@ export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,
     if(busy)heading.current?.focus()
     else cancel.current?.focus()
   },[busy])
-  return <Dialog label={title} onClose={()=>{if(!busy)onClose()}}>
-    <h2 ref={heading} tabIndex={-1}>{title}</h2>
-    {busy && <span className="sr-only" role="status">{t('loading')}</span>}
-    {children}
+  const label=<h2 ref={heading} tabIndex={scrollable&&!busy?undefined:-1}>{title}</h2>
+  return <Dialog label={title} className={scrollable?'scrollable-confirm':undefined} onClose={()=>{if(!busy)onClose()}}>
+    {scrollable?<header>{label}{busy&&<LoadingStatus label={t('loading')} delay={0}/>}</header>:label}
+    {!scrollable&&busy&&<span className="sr-only" role="status">{t('loading')}</span>}
+    {scrollable?<div className="confirm-content">{children}</div>:children}
     {error && <Recovery><Notice tone="error" role="alert">{error}</Notice></Recovery>}
     <DialogFooter>
       <Button ref={cancel} disabled={busy} onClick={onClose}>{t('cancel')}</Button>
-      <Button variant={tone} loading={busy} onClick={onConfirm}>{confirm}</Button>
+      <Button variant={tone} disabled={busy} aria-busy={busy} loading={!scrollable&&busy} onClick={onConfirm}>{confirm}</Button>
     </DialogFooter>
   </Dialog>
 }

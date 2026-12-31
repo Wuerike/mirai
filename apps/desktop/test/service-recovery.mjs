@@ -16,7 +16,7 @@ const causes=['connectionClosed','databaseBelongsToAnotherEnvironment','environm
   'theServiceChangedSinceConfirmationReopenMiraiAnd','theServiceHasNotAppliedTheUpdateYet',
   'theServiceRespondedForADifferentEnvironment','thisServiceVersionRequiresANewerMirai','timedOutLocatingTheService']
 const notice='.recovery-list .service-recovery'
-const current=notice+'[data-current=true]'
+const current='.activity-folder-state'
 const field='.composer-field textarea'
 for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async t=>{
   const messages={}
@@ -66,7 +66,7 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
   }
 
   await t.test('Subscription failures and local verification',async t=>{
-    const {app,call,wait,visible,gone,enter,snap}=await start(t,{environmentUnavailable:true})
+    const {app,call,wait,visible,gone,enter,snap}=await start(t,{environmentUnavailable:true,secondaryAgents:'scripted'})
     await snap('home','.startup-offline .empty-state')
     await unlink(join(app.dir,'environment-unavailable'))
     await call('workspace.rename',{title})
@@ -74,10 +74,11 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
     await app.eval(()=>{
       const api=window.mirai
       window.cursors=[]
+      window.disconnect={}
       window.mirai={...api,subscribe:(environmentId,after,receive)=>{
         window.cursors.push(after)
         let interrupted=false
-        window.serviceFailure=code=>{
+        window.disconnect[environmentId]=code=>{
           interrupted=true
           receive({environmentId,events:[],connected:false,
             error:'SECRET /private-folder/',issue:{code,args:['SECRET /private-folder/']}})
@@ -87,17 +88,19 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
     })
     await enter('.startup-offline button:enabled')
     await visible(field)
-    const fail=code=>app.eval(code=>window.serviceFailure(code),code)
+    // A failure in the other environment keeps this workspace mounted.
+    const fail=code=>app.eval(code=>window.disconnect.secondary(code),code)
+    const disconnect=code=>app.eval(code=>window.disconnect.test(code),code)
     const geometry=()=>app.eval(()=>['.workspace-tabs','.workspace-pane-content','.composer-field'].map(
       selector=>document.querySelector(selector).getBoundingClientRect().toJSON()))
     await app.eval(async()=>{await document.fonts.ready})
     const before=await geometry()
     for(const code of causes){
       await fail(code)
-      await visible(current)
+      await visible(notice+'[data-current=false]')
       await snap(code)
       assert.deepEqual(await geometry(),before,code)
-      assert.ok(await app.eval(()=>!!document.querySelector('.composer-send:disabled')))
+      await visible(field)
       if(code==='invalidEventPage'){
         await enter(notice+' button:nth-of-type(2)')
         await visible('.tab-diagnostics')
@@ -183,14 +186,14 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
     await app.type(draft)
     await visible('.composer-issue')
     await fail('serviceDisconnected')
-    await visible(current)
+    await visible(notice)
     await app.key('Escape')
     await keyboardRecovery(app,'.composer-issue')
     await app.chord('Tab')
     await app.chord('Tab')
-    await visible(current+' button:first-of-type:focus')
+    await visible(notice+' button:first-of-type:focus')
     await app.key('Enter')
-    await gone(current)
+    await gone(notice)
     await visible('.composer-issue button:focus')
     await focusedRecovery(app)
     await app.eval(()=>window.restoreDraft())
@@ -203,11 +206,12 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
     await app.key('End')
     await app.key('Enter')
     await visible('.activity-management #manage-projects')
-    await fail('environmentUnavailable')
+    await disconnect('environmentUnavailable')
     await gone('.activity-management #manage-projects')
-    await snap('management')
-    await enter(notice+' button:enabled')
+    await snap('management',current)
     await gone(notice)
+    await enter(current+' button:enabled')
+    await gone(current)
     await visible('.activity-management #manage-projects')
   })
 
@@ -232,9 +236,10 @@ for(const locale of ['pt-BR','en-US'])test(`Service recovery · ${locale}`,async
     await wait((selector,text)=>document.querySelector(selector)?.value===text,field,draft)
     await app.stopService()
     await visible(current)
-    await snap('stopped')
-    await visible('.composer-send:disabled')
-    await enter(notice+' button:enabled')
+    await snap('stopped',current)
+    await gone(notice)
+    await gone('.composer-send,#workspace-explorer,.workspace-tabs')
+    await enter(current+' button:enabled')
     await delay(550)
     await visible(current)
     await choose(other)

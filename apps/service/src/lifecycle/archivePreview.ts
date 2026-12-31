@@ -8,7 +8,7 @@ import { candidates, checkoutRegistration, localGit, uncheckedPaths } from './el
 
 export interface ArchiveIssue { kind:'file'|'draft'|'change'|'branch'|'terminal'|'inspection'|'unchecked'; name:string; project?:string }
 
-export function archivePreview(store:Store,target:Target) {
+export function archivePreview(store:Store,target:Target,preserveFiles=false) {
   const id=target.workspaceId ?? ''
   if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw appError('activityUnavailable')
   const issues:ArchiveIssue[]=[]
@@ -29,6 +29,8 @@ export function archivePreview(store:Store,target:Target) {
   for(const item of projects){
     for(const name of openFilePaths(store,item.id))issues.push({kind:'file',name,project:item.id})
     if(!item.path && ['Falhou','AguardaEscolha'].includes(item.state))continue
+    // The registered root may belong to someone else now. Only read the profile.
+    if(preserveFiles){issues.push({kind:'inspection',name:item.name,project:item.id});continue}
     try{
       if(!item.path || !checkoutRegistration(item)?.includes('branch refs/heads/'+item.branch))throw appError('checkoutUnavailable')
       for(const name of uncheckedPaths(item.path))issues.push({kind:'unchecked',name,project:item.id})
@@ -42,6 +44,6 @@ export function archivePreview(store:Store,target:Target) {
   for(const term of openTerminals(store,target))issues.push({kind:'terminal',name:'Terminal · '+term.name,project:term.id})
   const unique=[...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()]
   const generation=store.sql.prepare("SELECT MAX(sequence) AS revision FROM events WHERE json_extract(target,'$.workspaceId')=? AND kind IN ('workspace.archived','workspace.restored')").get(id)?.revision
-  const token=createHash('sha256').update(JSON.stringify([id,generation,unique])).digest('hex')
-  return {issues:unique,token,projectNames:Object.fromEntries(projects.map(item=>[item.id,item.name]))}
+  const token=createHash('sha256').update(JSON.stringify([id,generation,unique,...preserveFiles?['preserveFiles']:[]])).digest('hex')
+  return {issues:unique,token,...preserveFiles&&{preserveFiles},projectNames:Object.fromEntries(projects.map(item=>[item.id,item.name]))}
 }

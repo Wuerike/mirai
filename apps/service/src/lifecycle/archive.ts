@@ -28,12 +28,13 @@ export function markArchived(store:Store,req:Command) {
   }
   const days=req.payload.days ?? 15, time=Date.now()
   if(!validArchiveDays(days,time))throw appError('enterAPositiveWholeNumberOfDays')
-  const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})
-  if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw appError('reviewTheCurrentPendingItemsAndConfirmArchiving')
-  adoptLegacyFolder(store,id)
-  const generation=randomUUID(),expiresAt=time+days*86400000
+  const preserveFiles=req.action==='workspace.archive'&&req.payload.preserveFiles===true
+  const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id},preserveFiles)
+  if((preserveFiles || preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw appError('reviewTheCurrentPendingItemsAndConfirmArchiving')
+  if(!preserveFiles)adoptLegacyFolder(store,id)
+  const generation=randomUUID(),expiresAt=preserveFiles?null:time+days*86400000
   store.sql.prepare('INSERT INTO archived_workspaces(workspace_id,archived_at,expires_at,generation) VALUES(?,?,?,?)').run(id,time,expiresAt,generation)
-  store.append(req,'workspace.archived',{time,expiresAt,generation})
+  store.append(req,'workspace.archived',{time,expiresAt,generation,...preserveFiles&&{preserveFiles}})
   return {archivedAt:time,expiresAt,generation}
 }
 

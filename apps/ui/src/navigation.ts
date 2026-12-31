@@ -1,3 +1,4 @@
+import {signalFolder} from './settings/bridge'
 import {startupEnvironments,startupFailure} from './startup'
 import {appError} from '@mirai/contracts'
 import type {ActionReport} from './tabs/tabRecovery'
@@ -201,6 +202,9 @@ export function useEnvironments() {
           stops.set(id,observeEnvironment(api,id,cursors.get(id)??0,(events,error,initial)=>{
             pending.delete(id)
             if(events.length)cursors.set(id,events.at(-1)!.sequence)
+            // A service-initiated reconnection has no corresponding renderer command.
+            for(const event of events)if(event.kind==='provider.intervention'&&isMessage(event.payload.issue)&&
+              event.payload.issue.code==='activityFolderUnavailable')signalFolder(event.target)
             setEnvironments(current=>current.map(item=>{
               if(item.id!==id)return item
               if(error!==undefined)return {...item,busy:false,connected:false,failure:serviceFailure(error,item.failure)}

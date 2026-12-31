@@ -279,6 +279,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .clone-entry :is(strong, code) { user-select: text; overflow-wrap: anywhere; }
 
 .archive-risks { overflow: auto; max-height: min(32vh, 24rem); overflow-wrap: anywhere; }
+.confirm-content .archive-risks { max-height: none; overflow: visible; }
 .archive-risks summary { padding: 8px 0; cursor: pointer; }
 
 .import-list .import-choice { display: block; }
