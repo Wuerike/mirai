@@ -331,6 +331,8 @@ async function transition({from,to,revision,out,deny=false}) {
     const result=deny ? 'denied' : 'success'
     const attempt=await page.wait('window.mirai.updates.snapshot().then(s=>s.attempt)')
     assert.deepEqual(attempt,{version:source.offer.version,result})
+    const folder=await page.request('workspace.checkFolder',prior.target)
+    assert.equal(folder.status,'available','Activity folder after restart: '+folder.status)
     assert.equal(await page.evaluate('localStorage.getItem("smoke-authorization")'),'watching',
       'A atualização não pode pedir dados de autenticação no Mirai')
     await page.wait('!!document.querySelector(".user-bubble") && document.querySelectorAll(".workspace-tab").length===2')

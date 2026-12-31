@@ -1087,6 +1087,20 @@ test('ACCESS atividade distingue ausência, substituição, permissões e falha 
   assert.equal(store.sql.prepare('SELECT * FROM workspace_ownership WHERE workspace=?').get(scope.workspaceId!),undefined)
 })
 
+test('ACCESS preserva a grafia da raiz no Windows e rejeita redirecionamento à mesma pasta',async t=>{
+  const {scope,path,dir,call}=await fixture(t)
+  const root=dirname(path)
+  if(process.platform==='win32'){
+    // Windows can return a different spelling from the one used to create the activity.
+    fs.renameSync(root,join(dir,'Workspaces'))
+    assert.deepEqual(await call('workspace.checkFolder',scope),{path,status:'available'})
+  }
+  const moved=join(dir,'relocated')
+  fs.renameSync(root,moved)
+  fs.symlinkSync(moved,root,process.platform==='win32'?'junction':'dir')
+  assert.deepEqual(await call('workspace.checkFolder',scope),{path,status:'changed'})
+})
+
 test('ACCESS atividade sem pasta arquiva sem adotar o caminho, expirar ou limpar projetos',async t=>{
   const {store,scope,path,dir,call,checkout}=await fixture(t)
   const {tree}=checkout()
