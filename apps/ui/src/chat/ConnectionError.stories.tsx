@@ -1,6 +1,6 @@
 import {appError,type Message} from '@mirai/contracts'
 import {useState} from 'react'
-import {ConnectionError} from '../chat/ConnectionError'
+import {ConnectionError} from './ConnectionError'
 import {t} from '../settings/text'
 
 export default {title:'Composições/Reconexão',parameters:{layout:'fullscreen'}}

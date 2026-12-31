@@ -1,45 +1,34 @@
 # Desenvolvimento da interface do Mirai
 
-O renderer React é compartilhado pelas janelas do Electron. Parta do
-[índice de contratos](design-system.md), da [API pública](../../apps/ui/src/ui/index.ts)
-e das histórias da família. Compare o [renderer](../../apps/ui/src/main.tsx) com a
-[configuração do catálogo](../../.storybook/preview.tsx) ao investigar diferenças.
+O renderer React atende às janelas do Electron. Localize primeiro a
+[responsabilidade do código](ui/architecture/code-organization.md) e um
+uso real equivalente. Use o [Design System](design-system.md) como índice
+para abrir os contratos envolvidos na tarefa.
 
-## Como escolher
+## Escolha o caminho
 
-Consulte os [padrões a evitar](ui-anti-patterns.md) ao escolher textos,
-ícones e indicadores de estado. Confira as exceções no contrato da família.
+| Mudança | Leitura e decisão |
+|---|---|
+| Controle ou composição | [Componentes](ui/architecture/components.md) e [família](design-system.md#contratos-e-exemplos). Reutilize o padrão antes de ampliar a API. |
+| Layout, cor ou tamanho | [Estilos](ui/architecture/styles.md) e [fundamentos](design-system.md#fundamentos). Identifique quem determina a medida. |
+| Estado ou integração | [Estado e hooks](ui/architecture/state-and-hooks.md) e [contrato da área](design-system.md#funcionalidades-e-cenários). Delimite a vida da operação. |
+| Mensagem ou indicador | [Conteúdo](ui/foundations/content.md) e [padrões a evitar](ui/patterns/anti-patterns.md). Identifique o que a pessoa precisa decidir. |
+| Preferência salva | [Formulários](ui/patterns/forms.md) e [migrações do perfil](database-migrations.md). Confira perfil novo, dados anteriores, valores inválidos, gravação e reabertura. |
+| Exemplo executável | [Storybook](ui/architecture/storybook.md). Escolha a família ou a funcionalidade responsável. |
 
-1. Procure uma composição existente. Para preferências persistidas, consulte
-   [PreferenceRow e SettingsRow](../../apps/ui/src/settings/SettingsRow.tsx) e o
-   [catálogo de preferências](../../packages/contracts/src/catalog.ts). Para
-   exclusões, procure ConfirmDialog.
-2. Nas funcionalidades, importe pela entrada pública, por exemplo `../ui`.
-   O Biome restringe imports internos fora da biblioteca, com exceção de
-   `format` e `useAction`. Dentro da biblioteca, use o módulo diretamente. Prefira o componente
-   padrão, depois uma variante e depois uma composição de componentes.
-   Se ainda faltar algo, estenda a API de forma compatível. Crie um componente
-   para uma responsabilidade distinta. Mostre o uso real e o exemplo executável.
-   Mantenha a lógica de negócio na funcionalidade.
-3. O grupo define densidade e disposição. Preserve o tamanho herdado e os
-   [tokens semânticos](design-system.md#tokens-e-layout). Mantenha seleção,
-   arraste, atalhos, nomes acessíveis e retorno de foco. Antes de abrir uma
-   exceção, registre motivo, escopo e condição de revisão nos
-   [contratos](design-system.md#limites-dos-controles-locais).
-4. Ao alterar preferências salvas, siga as [migrações de perfil](database-migrations.md).
-   Confira leitura de dados anteriores, valores inválidos, perfil novo,
-   gravação e reabertura.
+## Implemente
 
-## Como manter
+1. Compare a história com o consumidor. Confira os [padrões aplicáveis](design-system.md#padrões-de-composição)
+   e preserve seleção, arraste, atalhos, nomes e retorno de foco.
+2. Importe da [API pública](../../apps/ui/src/ui/index.ts) nas funcionalidades.
+   Documente [exceções locais](ui/architecture/components.md#limites-dos-controles-locais)
+   com motivo, escopo e condição de revisão.
+3. Ao mudar comportamento, atualize o contrato, o exemplo e a verificação
+   correspondentes. Siga o [guia de manutenção](ui/architecture/documentation.md).
 
-Ao alterar o comportamento da interface, atualize o contrato, a história e o
-roteiro de revisão conforme os [critérios de evolução da API](design-system.md#evolução-da-api).
-Antes de retirar uma API, migre os consumidores e histórias e remova
-as regras substituídas.
+## Verifique
 
-## Como verificar
-
-Confira tipos e lint com os [comandos de validação](validation.md#na-máquina-de-desenvolvimento).
-Escolha o [alcance da revisão](ui-review.md#escolha-do-alcance) e abra os
-[ambientes de revisão manual](validation.md#revisão-manual-da-interface)
-necessários para conferir o resultado renderizado.
+Execute os [comandos aplicáveis](validation.md#na-máquina-de-desenvolvimento).
+Confira tipos, lint e compilação. Se alterar o catálogo, compile o Storybook.
+Conclua com a [revisão](ui-review.md#escolha-do-alcance) de menor alcance
+que cubra o risco. Informe o que verificou e as lacunas.

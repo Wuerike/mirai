@@ -1,5 +1,5 @@
 import { composerPanels, providerNames, type AccessMode, type ProviderName } from '@mirai/contracts'
-import { Composer } from '../chat/Composer'
+import { Composer } from './Composer'
 import { locale } from '../settings/locale'
 
 export default { title: 'Composições/Comandos', parameters: { layout: 'fullscreen' } }
