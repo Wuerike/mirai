@@ -5,7 +5,7 @@ import { SegmentedControl, AnchoredPanel, Button, IconButton, DialogFooter } fro
 import { formats } from './ui/format'
 import {locale,useLocale} from './settings/locale'
 import { t } from './settings/text'
-import {memo,useCallback,useEffect,useEffectEvent,useMemo,useRef,useState} from 'react'
+import {memo,useEffect,useEffectEvent,useMemo,useRef,useState} from 'react'
 import {command,providerNames,type AgentInventoryState,type ProviderName,type SubscriptionUsage,type Target,type UsageBalance,type UsageWindow} from '@mirai/contracts'
 import {UpdateNotice} from './updates/UpdateNotice'
 import {Icon} from './Icon'
@@ -40,22 +40,31 @@ function Reset({at,now}:{at:number;now:number}){
   const duration=days?days+'d '+hours+'h':(hours?hours+'h ':'')+minutes%60+'m'
   return <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString(locale())}>{t('usageResetIn')} {duration}</time>
 }
-export function UsageRecovery({issue,retry,busy=false,compact=false}:{compact?:boolean;issue:ActionReport;retry:()=>void;busy?:boolean}){
-  const [details,show]=useState(false)
-  const hint=issue.cause==='usageStale'?compact?'usagePrevious':'usageStaleHint':issue.cause==='invalidResponse'?'usageInvalidHint':
+function usageHint(issue:ActionReport,compact:boolean){
+  return issue.cause==='usageStale'?compact?'usagePrevious':'usageStaleHint':issue.cause==='invalidResponse'?'usageInvalidHint':
     ['serviceDisconnected','environmentUnavailable','ETIMEDOUT','ECONNRESET'].includes(issue.cause)?'usageOfflineHint':'usageUnavailableHint'
-  return <div className="usage-recovery">
-    <p role="status" aria-atomic="true" className="attention-text"><Icon name="alert"/> {t(hint)}</p>
-    <div className="actions">
-      <Button size="sm" loading={busy} onClick={retry}>{t('tryAgain')}</Button>
-      <Button variant="ghost" size="sm" onClick={()=>show(true)}>{t('tabDetails')}</Button>
-    </div>
-    {details&&<Details issue={issue} close={()=>show(false)}/>}
+}
+function UsageReading({issue,retry,busy,updatedAt,compact=false}:{
+  issue?:ActionReport;retry:()=>void;busy:boolean;updatedAt:number|null;compact?:boolean
+}){
+  const [details,show]=useState<ActionReport>()
+  // Keep the same button focused across a background failure or recovery.
+  return <div className={issue?'usage-reading usage-recovery':'usage-reading'}>
+    {issue?<p role="status" aria-atomic="true" className="attention-text"><Icon name="alert"/>
+      <span>{t(usageHint(issue,compact))}{updatedAt!==null&&<> <Time at={updatedAt}/></>}</span>
+    </p>:updatedAt!==null&&<p className="usage-read-at">{t('readOn')} <Time at={updatedAt}/></p>}
+    {(issue||updatedAt!==null)&&<div className="actions">
+      <Button size="sm" variant={issue?'secondary':'ghost'} aria-disabled={busy} onClick={()=>{if(!busy)retry()}}>
+        {t(issue?'tryAgain':'refresh')}
+      </Button>
+      {issue&&<Button variant="ghost" size="sm" onClick={()=>show(issue)}>{t('tabDetails')}</Button>}
+    </div>}
+    {details&&<Details issue={details} close={()=>show(undefined)}/>}
   </div>
 }
 
 function details(row:SubscriptionUsage,remaining:boolean,now:number,issue:ActionReport|undefined,retry:()=>void,busy:boolean,height?:number){
-  return <section key={row.provider} style={height?{height,overflow:"auto"}:undefined} data-provider={row.provider} data-status={row.status} aria-label={providerNames[row.provider]}>
+  return <section key={row.provider} style={height?{minHeight:height}:undefined} data-provider={row.provider} data-status={row.status} aria-label={providerNames[row.provider]}>
     <h3>{providerNames[row.provider]}{row.publicName && ' · '+row.publicName}</h3>
 
     {row.status!=='unavailable'&&<>
@@ -67,12 +76,7 @@ function details(row:SubscriptionUsage,remaining:boolean,now:number,issue:Action
         </dd>
       </div>)}</dl>
     </>}
-    <div className="usage-reading">
-      {issue?<UsageRecovery busy={busy} compact={row.status!=='unavailable'} issue={issue} retry={retry}/>:row.updatedAt!==null&&<>
-        <p className="usage-read-at">{t('readOn')} <Time at={row.updatedAt}/></p>
-        <Button size="sm" variant="ghost" aria-disabled={busy} onClick={()=>{if(!busy)retry()}}>{t('refresh')}</Button>
-      </>}
-    </div>
+    <UsageReading busy={busy} compact={row.status!=='unavailable'} updatedAt={row.updatedAt} issue={issue} retry={retry}/>
   </section>
 }
 type Accounts=Partial<Record<ProviderName,SubscriptionUsage|null|'unavailable'>>
@@ -84,7 +88,8 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const environmentId=target?.environmentId
   const clients=useMemo(()=>detectedAgents(inventory),[inventory])
   const scope=inventory?.environmentId??environmentId
-  const key=JSON.stringify([environmentId,scope,inventory?.generation,inventory?.status])
+  const ready=clients.filter(client=>client.status==='ready').map(client=>client.id)
+  const key=JSON.stringify([environmentId,scope,inventory?.generation,inventory?.status,ready])
   const [view,setView]=useState<UsageView>(),[open,setOpen]=useState(false)
   const [remaining,setRemaining]=useState(false),[now,setNow]=useState(Date.now)
   useEffect(()=>{
@@ -94,14 +99,14 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     return ()=>clearInterval(timer)
   },[open])
   const current=view?.key===key?view:undefined
-  const busy=checking||clients.some(client=>client.status==='ready'&&(current?.accounts[client.id]===undefined||current.pending[client.id]))
+  const busy=checking||ready.some(id=>current?.accounts[id]===undefined||current.pending[id])
   const login=clients.filter(client=>client.status==='login')
   const trigger=useRef<HTMLButtonElement>(null)
   const inFlight=useRef(new Map<ProviderName,AbortController>())
-  const refresh=useCallback((target?:Target,only?:ProviderName)=>{
+  function refresh(only?:ProviderName){
     if(!target)return
-    for(const {id:provider,status} of clients){
-      if(status!=='ready'||only&&only!==provider||inFlight.current.has(provider))continue
+    for(const provider of ready){
+      if(only&&only!==provider||inFlight.current.has(provider))continue
       const request=new AbortController()
       inFlight.current.set(provider,request)
       setView(old=>old?.key===key?{...old,pending:{...old.pending,[provider]:true}}:
@@ -120,53 +125,55 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
       },request.signal).then(row=>finish(row,row?.status==='stale'?'usageStale':
         row?.status==='unavailable'?'usageUnavailable':undefined),error=>finish('unavailable',{error}))
     }
-  },[clients,key])
-  // Route through the latest workspace without reloading the same distribution's accounts.
-  const destination=useEffectEvent(()=>target)
+  }
   // biome-ignore lint/correctness/useExhaustiveDependencies: close when the provider environment changes.
   useEffect(()=>{setOpen(false)},[scope])
-  useEffect(()=>{
-    const requests=inFlight.current
-    refresh(destination())
-    return ()=>{
-      for(const request of requests.values())request.abort()
-      requests.clear()
-    }
-  },[refresh])
   const rows=Object.values(current?.accounts??{}).filter((v):v is SubscriptionUsage=>!!v&&v!=='unavailable')
-  const unconfirmed=clients.flatMap(client=>{
-    if(client.status!=='ready')return []
-    const account=current?.accounts[client.id]
+  const unconfirmed=ready.flatMap(id=>{
+    const account=current?.accounts[id]
     if(account&&account!=='unavailable')return []
     const status=account==='unavailable'?'usageUnavailable':account===null?'noSubscriptionsIdentified':'checkingSubscriptions'
-    return [{id:client.id,status:t(status)}]
+    return [{id,status:t(status)}]
   })
   const urgency=(r:SubscriptionUsage)=>r.summary&&'percent' in r.summary?r.summary.percent:-1
   rows.sort((a,b)=>urgency(b)-urgency(a)||providers.indexOf(a.provider)-providers.indexOf(b.provider))
   const [layout,setLayout]=useState<{order:ProviderName[];heights:Partial<Record<ProviderName,number>>;windows:boolean}>()
-  // Freeze the order and footprint of previously loaded accounts only while
-  // this panel is open. A hard read failure must not show the old balance.
+  // Include pending and unidentified providers so a late result keeps its slot.
+  const order=[...rows.map(row=>row.provider),...login.map(client=>client.id),...unconfirmed.map(client=>client.id)]
+  const panelOrder=layout?.order.filter(id=>order.includes(id))??[]
+  for(const id of order)if(!panelOrder.includes(id))panelOrder.push(id)
   const openPanel=()=>{
-    setLayout({order:rows.map(row=>row.provider),heights:{},windows:rows.some(row=>row.windows.length>0)})
+    setLayout({order,heights:{},windows:rows.some(row=>row.windows.length>0)})
     setOpen(true)
   }
   const rememberLayout=()=>{
     const panel=document.getElementById('subscription-usage')
     if(!panel)return
     const heights:Partial<Record<ProviderName,number>>={}
-    for(const {provider} of panelRows){
+    for(const {provider} of rows){
       const section=panel.querySelector<HTMLElement>('section[data-provider="'+provider+'"]')
       if(section)heights[provider]=section.offsetHeight
     }
-    setLayout({order:panelRows.map(row=>row.provider),heights,windows:!!layout?.windows||rows.some(row=>row.windows.length>0)})
+    setLayout({order:panelOrder,heights,windows:!!layout?.windows||rows.some(row=>row.windows.length>0)})
   }
-  const panelRows=layout?.order.map(provider=>{
-    const entry=rows.find(row=>row.provider===provider)
-    if(entry)return entry
-    if(current?.accounts[provider]==='unavailable')return {provider,status:'unavailable',windows:[],balances:[],summary:null,updatedAt:null} satisfies SubscriptionUsage
-    return undefined
-  }).filter((row):row is SubscriptionUsage=>!!row)??[]
-  for(const row of rows)if(!panelRows.includes(row))panelRows.push(row)
+  // Resolve the workspace at each tick without restarting the environment's clock.
+  const poll=useEffectEvent(()=>{
+    if(open)rememberLayout()
+    refresh()
+  })
+  const polling=!!environmentId&&ready.length>0
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new inventory starts a new read cycle.
+  useEffect(()=>{
+    if(!polling)return
+    const requests=inFlight.current
+    poll()
+    const timer=setInterval(poll,60000)
+    return ()=>{
+      clearInterval(timer)
+      for(const request of requests.values())request.abort()
+      requests.clear()
+    }
+  },[key,polling])
   const failed=detectionFailed||inventory?.status==='failed'
   const empty=busy?t('checkingSubscriptions'):failed?t('usageUnavailable'):unconfirmed.some(client=>current?.accounts[client.id]==='unavailable')?
     t('usageUnavailable'):t('noSubscriptionsIdentified')
@@ -213,25 +220,26 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
         <p className="attention-text" role="status"><Icon name="alert"/>{t('agentSetupDetectionFailed')}</p>
         {detect&&<Button size="sm" onClick={detect}>{t('agentSetupDetectAgain')}</Button>}
       </section>}
-      {panelRows.map(row=>details(row,remaining,now,current?.issues[row.provider],()=>{
-        if(row.status!=='unavailable')rememberLayout()
-        refresh(target,row.provider)
-      },!!current?.pending[row.provider],layout?.heights[row.provider]))}
-      {login.map(client=><section key={client.id} data-provider={client.id} data-status="login" aria-label={providerNames[client.id]}>
-        <h3>{providerNames[client.id]}</h3><p>{t('agentSetupLoginPending')} · {t('usageLoginHint')}</p>
-        {configure&&<Button size="sm" onClick={()=>{close();configure()}}>{t('agentSetupTitle')}</Button>}
-      </section>)}
-      {unconfirmed.filter(({id})=>!panelRows.some(row=>row.provider===id)).map(({id,status})=>{
-        const account=current?.accounts[id]
-        const issue=account==='unavailable'?current?.issues[id]:undefined
-        return <section key={id} data-agent-client={id} data-provider={id} aria-label={providerNames[id]}
-          data-status={account==='unavailable'?'unavailable':account===null?'none':'checking'}>
-          <h3>{providerNames[id]}</h3>
-          {issue?<UsageRecovery issue={issue} retry={()=>refresh(target,id)}/>:<p role="status">{status}</p>}
+      {panelOrder.map(id=>{
+        if(login.some(client=>client.id===id))return <section key={id} data-provider={id} data-status="login" aria-label={providerNames[id]}>
+          <h3>{providerNames[id]}</h3><p>{t('agentSetupLoginPending')} · {t('usageLoginHint')}</p>
+          {configure&&<Button size="sm" onClick={()=>{close();configure()}}>{t('agentSetupTitle')}</Button>}
         </section>
+        const account=current?.accounts[id]
+        if(account==null)return <section key={id} data-agent-client={id} data-provider={id} aria-label={providerNames[id]}
+          data-status={account===null?'none':'checking'}>
+          <h3>{providerNames[id]}</h3>
+          <p role="status">{t(account===null?'noSubscriptionsIdentified':'checkingSubscriptions')}</p>
+        </section>
+        const row:SubscriptionUsage=account==='unavailable'?
+          {provider:id,status:'unavailable',windows:[],balances:[],summary:null,updatedAt:null}:account
+        return details(row,remaining,now,current?.issues[id],()=>{
+          if(row.status!=='unavailable')rememberLayout()
+          refresh(id)
+        },!!current?.pending[id],layout?.heights[id])
       })}
       {!clients.length&&!failed&&<p>{empty}</p>}
-      {clients.some(client=>client.status==='ready')&&<DialogFooter><Button aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy){rememberLayout();refresh(target)}}} aria-disabled={busy}>
+      {ready.length>0&&<DialogFooter><Button aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy){rememberLayout();refresh()}}} aria-disabled={busy}>
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
       </Button></DialogFooter>}
     </AnchoredPanel>}

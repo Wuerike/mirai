@@ -464,7 +464,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
   display: flex; gap: var(--space-2); align-items: flex-start; color: var(--text);
 }
 .subscription-detail .attention-text .icon { margin-top: var(--space-1); color: var(--warn); }
-.usage-detection, .usage-reading:has(.usage-recovery) {
+.usage-detection, .usage-reading.usage-recovery {
   background: var(--warn-soft); border-radius: var(--r-md);
   padding-inline: var(--space-4) var(--space-2);
 }
@@ -589,7 +589,6 @@ body:has(dialog:modal) .recovery-layer:not(dialog:modal *):not(:has(dialog:modal
 @container recovery (width < 23rem) {
   .recovery-list .notice:has(> .notice-title) > :is(p,span[role]) { margin-inline-end: calc(-1 * var(--h-sm)); }
 }
-.subscription-detail .usage-recovery .actions { margin-block: 6px; flex-wrap: wrap; }
 .subscription-detail .usage-recovery .attention-text { overflow-wrap: anywhere; }
 .subscription-detail section > button { margin-top: 6px; }
 .subscription-detail h3, .subscription-detail dt, .subscription-detail dd { overflow-wrap: anywhere; }
@@ -631,12 +630,12 @@ body:has(dialog:modal) .recovery-layer:not(dialog:modal *):not(:has(dialog:modal
   .diagnostic-dialog .dialog-actions { margin: 0; }
 }
 
-.usage-reading, .usage-reading .usage-recovery {
+.usage-reading {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: var(--space-2); min-height: var(--h-sm);
+  gap: var(--space-2); font-size: var(--fs-xs); min-height: max(var(--h-sm), 2lh);
 }
-.usage-reading .usage-recovery { width: 100%; }
-.subscription-detail .usage-reading .actions { margin: 0; }
+.subscription-detail .usage-recovery .attention-text:has(time) { flex: 1 1 10em; }
+.usage-recovery time { display: block; }
 .subscription-detail .usage-reading p { margin: 0; font-size: var(--fs-xs); }
 @media (max-width: 400px) {
   .usage-reading { min-height: calc(var(--h-sm) + 2rem); }

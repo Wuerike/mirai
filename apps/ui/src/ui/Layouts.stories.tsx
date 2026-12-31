@@ -502,21 +502,32 @@ export function RecuperacaoDoServico(){
 }
 
 export const RecuperacaoDasAssinaturas={
+  parameters:{layout:'fullscreen'},
   beforeEach(){
     const previous=window.mirai
-    let attempt=0
+    const resetsAt=Date.now()+135000
+    let codexReads=0,claudeReads=0
     window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
       const provider=request.payload.provider
-      const stale=provider==='codex'&&++attempt===1
-      const summary={label:'5h',percent:provider==='claude'?0:stale?81:22}
+      const stale=provider==='codex'&&++codexReads===1
+      const percent=provider==='claude'?(++claudeReads===1?79:81):stale?81:22
+      const summary={label:'5h',percent,resetsAt}
+      if(provider==='copilot'){
+        const balance={label:'Premium',value:0,unit:'requests'}
+        return {subscription:{provider,status:'available',windows:[],balances:[balance],summary:balance,updatedAt:Date.now()}}
+      }
+      if(provider==='opencode')return {subscription:{provider,status:'unavailable'}}
       return {subscription:{provider,status:stale?'stale':'available',windows:[summary],balances:[],summary,
         updatedAt:Date.now()-(stale?600000:0)}}
     }}
     return ()=>{window.mirai=previous}
   },
-  render:()=> <div style={{display:'grid',alignItems:'end',height:'85dvh'}}>
+  render:()=> <div style={{display:'grid',alignItems:'end',height:'calc(100dvh - 2 * var(--space-6))'}}>
     <SubscriptionFooter target={{environmentId:'demo'}} checking={false}
-      inventory={{environmentId:'demo',generation:1,status:'checked',clients:[{id:'claude',status:'ready'},{id:'codex',status:'ready'}]}}/>
+      inventory={{environmentId:'demo',generation:1,status:'checked',clients:[
+        {id:'claude',status:'ready'},{id:'codex',status:'ready'},{id:'copilot',status:'ready'},
+        {id:'opencode',status:'ready'},{id:'antigravity',status:'login'},
+      ]}}/>
   </div>,
 }
 

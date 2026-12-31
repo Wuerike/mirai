@@ -14,14 +14,16 @@ export function usageFixtures(dir,mode){
   const account=()=>({isAuthenticated:true,login:state().startsWith('second-')?'segunda-conta':'fixture',host:'https://github.com'})
   const sources={
     claude:()=>readClaudeUsage(async()=>({
-      accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:'fixture@example.invalid'},
+      accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:state().startsWith('second-')?'second@example.invalid':'fixture@example.invalid'},
       usage:async()=>{
-        if(state()==='failed')throw Error('offline')
-        if(state()==='enterprise')return {rate_limits_available:true,rate_limits:{
+        const current=state()
+        if(current==='failed'||current==='second-failed')throw Error('offline')
+        if(current==='enterprise')return {rate_limits_available:true,rate_limits:{
           extra_usage:{is_enabled:true,monthly_limit:50000,used_credits:32855,utilization:65.71},
         }}
+        const utilization={new:92,'threshold-79':79,'threshold-80':80,'threshold-81':81}[current]??87
         return {rate_limits_available:true,rate_limits:{five_hour:{utilization:19,resets_at:'2031-03-01T12:00:00Z'},
-          seven_day:{utilization:state()==='new'?92:state()==='threshold-79'?79:state()==='threshold-80'?80:87,resets_at:'2031-03-07T12:00:00Z'}}}
+          seven_day:{utilization,resets_at:'2031-03-07T12:00:00Z'}}}
       },close(){},
     })),
     codex:async()=>{

@@ -257,6 +257,16 @@ Confira o painel a 320 px e com cores forçadas. Execute
 isolada. Repita a consulta de um agente, confira os valores dos demais e
 verifique o retorno do foco ao sair dos detalhes e ao fechar o painel.
 
+Na mesma história, mantenha o painel fechado por um minuto. Confira o
+alerta quando Claude Code passar de 79% para 81%. Recarregue, abra o
+painel, selecione o saldo restante e deixe o foco em **Tentar de novo**
+do Codex. Aos 30 segundos, confira a contagem de renovação. Aos 60,
+confira a nova leitura, a ordem dos provedores e o foco em **Atualizar**
+do Codex. No Electron, use o relógio simulado do teste para conferir a
+troca de atividade aos 45 segundos, a leitura manual pendente, a troca de
+conta e o descarte de respostas ao trocar de distribuição WSL. Confira
+que a reconexão inicia um único ciclo.
+
 Em **Composições → Recuperação do guia**, simule uma falha na consulta
 de esforço em PT e EN a 320 px com cores forçadas. Confira as opções
 depois de repetir a consulta. Para detecção e catálogo, execute

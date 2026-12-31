@@ -298,7 +298,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   } : undefined
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
   const distribution=activity && wslPath(activity.path)?.[1].toLowerCase()
-  const agentEnvironment=blocked&&distribution&&!guideOpen?undefined:environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
+  const agentEnvironment=environmentId ? (scopeConnected?environmentId:undefined) : chosen?.id
   // Only WSL needs a workspace to route commands. The workspace itself does not own the account.
   const agentWorkspace=distribution ? workspaceId : undefined
   const setupTarget=useMemo(()=>agentEnvironment?{environmentId:agentEnvironment,...agentWorkspace&&{workspaceId:agentWorkspace}}:undefined,
