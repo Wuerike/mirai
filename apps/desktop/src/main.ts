@@ -1,6 +1,6 @@
 import { isOfficialTheme } from '../../../packages/contracts/src/themes'
 import {confirmWindowClose} from './closeWindow'
-import { windowsAppId } from './windowsIcon'
+import { windowsAppId, windowsNotificationIdentity } from './windowsIcon'
 import { iconPath, updateWindowIcon } from './windowIcon'
 import {PreferenceExports} from './preferenceExports'
 import {Preferences} from "./preferences"
@@ -12,7 +12,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { pathToFileURL } from 'node:url'
 import { readClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
-import { assertSender, Gateway, windowOptions } from './gateway'
+import { assertSender, focusWindow, Gateway, windowOptions } from './gateway'
 import { desktopLocale,menuBindings,runMenuCommand } from './menu'
 import { pickFolders } from './folders'
 import { registerUpdateIpc } from './updates/ipc'
@@ -38,6 +38,7 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
 if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
 // Keep electron . separate from the installed shortcut and its taskbar icon.
 if (process.platform === 'win32') app.setAppUserModelId(windowsAppId)
+const updateNotificationIcon = process.platform === 'win32' ? windowsNotificationIdentity(windowsAppId) : undefined
 app.on('before-quit', event => {
   if (!prepared && updates?.controller.snapshot().preparing) return event.preventDefault()
   quitting = true
@@ -191,14 +192,19 @@ app.whenReady().then(async () => {
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   ipcMain.handle("preferences:pair",(event,base,next,strict)=>{verified(event);return preferences.savePair(base,next,strict===true)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
+  ipcMain.handle('mirai:focusWindow', event => {
+    verified(event)
+    focusWindow(BrowserWindow.fromWebContents(event.sender))
+  })
   ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor, theme) => {
     verified(event)
     if (!isOfficialTheme(theme) || ![color, symbolColor].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window) return
     if (process.platform !== 'darwin') window.setTitleBarOverlay({ color, symbolColor })
-    updateWindowIcon(window, theme)
+    const image = updateWindowIcon(window, theme)
     if (waitingForIcon.has(window)) window.show()
+    if (image) return updateNotificationIcon?.(image)
   })
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})

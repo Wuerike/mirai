@@ -98,11 +98,22 @@ import {useSidebarOrder} from '../workspaces/OrderedSection'
 import {useActivitySwitch} from '../workspaces/useActivitySwitch'
 import { RecoveryLayer, Recovery, RecoverySource, Dialog, DialogFooter, Textarea, Input, Button, IconButton, MenuButton, MenuItem, EmptyState, Notice, Page, Select, SearchChoice} from './index'
 import {SettingsGroup,SettingsRow,settingDescription} from '../settings/SettingsRow'
+import {NotificationPreference} from '../settings/NotificationPreference'
+import {notificationMode,type NotificationMode} from '../../../../packages/contracts/src/catalog'
 import {locale} from '../settings/locale'
 import {t} from '../settings/text'
 import {defaultTheme,presets} from '../settings/appearance'
 
 export default {title:'Composições'}
+
+export function NotificacoesDoSistema(){
+  const [mode,setMode]=useState<NotificationMode>(notificationMode(undefined))
+  return <Page className="settings-detail" title={t('sessions')}>
+    <SettingsGroup group="notifications">
+      <NotificationPreference value={mode} change={setMode}/>
+    </SettingsGroup>
+  </Page>
+}
 
 export function Preferencias(){
   const [filter,search]=useState('')
@@ -244,6 +255,7 @@ export function Atividades(){
   const [page,setPage]=useState<'activity'|'manage'|'create'>('activity')
   const [expanded,expand]=useState(true)
   const [session,open]=useState(0)
+  const [unread,setUnread]=useState(true)
   const top=position==='top'
   const {sorted,controls}=useSidebarOrder('story.activities',[0,1,2],String,top?String(current):undefined)
   return <div className="stack" style={{maxWidth:400}}>
@@ -264,6 +276,8 @@ export function Atividades(){
           <div className="nav-activity" data-current={active||undefined} data-drop={order['data-drop']}>
             <div className="nav-activity-row">
               <button type="button" className="nav-activity-link" {...order} aria-expanded={visible}
+                data-session-alert={id===2 && unread && !visible || undefined}
+                aria-description={id===2 && unread && !visible ? t('activitiesNeedAttention') : undefined}
                 aria-current={active&&page==='activity'?'page':undefined} onClick={()=>{
                   const show=()=>{if(!active)open(0);select(id);expand(page!=='activity'||!visible);setPage('activity')}
                   if(!active&&page==='activity')switchActivity(String(id),show)
@@ -278,7 +292,10 @@ export function Atividades(){
             </div>
             {visible&&<div className="nav-sessions">{sessions.slice(0,id===0?1:2).map((name,i)=>
               <div key={name} className="session-row">
-                <button type="button" className="nav-session" aria-current={page==='activity'&&session===i?'page':undefined} onClick={()=>{open(i);setPage('activity')}}>
+                <button type="button" className="nav-session" aria-current={page==='activity'&&session===i?'page':undefined}
+                  data-session-alert={id===2 && i===1 && unread ? 'sessionReady' : undefined}
+                  aria-description={id===2 && i===1 && unread ? t('sessionReady') : undefined}
+                  onClick={()=>{if(id===2 && i===1)setUnread(false);open(i);setPage('activity')}}>
                   <Icon name="chat"/><span className="nav-session-title">{name}</span>
                 </button>
               </div>)}</div>}

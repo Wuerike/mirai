@@ -35,7 +35,7 @@ function message({intent,tab,outcome,retryLayout}:TabIssue,hasHint:boolean){
     name ? t('tabReopenFailed',name) : t('tabReopenGeneric')
 }
 
-export function Details({issue,close,stage}:{stage?:DiagnosticStage;issue:TabIssue|ActionReport;close:()=>void}){
+export function Details({issue,close,stage,related}:{stage?:DiagnosticStage;issue:TabIssue|ActionReport;related?:ActionReport[];close:()=>void}){
   const text=useRef<HTMLPreElement>(null)
   const [status,setStatus]=useState<'copied'|'tabCopyFailed'>()
   const [summary]=useState(()=>{
@@ -44,7 +44,7 @@ export function Details({issue,close,stage}:{stage?:DiagnosticStage;issue:TabIss
     if(issue.outcome==='unknown')return t('diagnosticUnknown',subject)
     return confirmed?t('diagnosticConfirmed',subject,confirmed.operation):t('diagnosticPreview',subject)
   })
-  const [preview]=useState(()=>diagnostics(issue,locale(),/Win/.test(navigator.platform)?'win32':
+  const [preview]=useState(()=>diagnostics(related?.length?[issue,...related]:issue,locale(),/Win/.test(navigator.platform)?'win32':
     /Mac/.test(navigator.platform)?'darwin':'linux',t('tabDiagnosticRequest'),stage))
   async function copy(){
     try{await navigator.clipboard.writeText(preview);setStatus('copied')}

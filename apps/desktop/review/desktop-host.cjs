@@ -9,7 +9,7 @@ const { writeFile } = require('node:fs/promises')
 const { appendFileSync, existsSync } = require('node:fs')
 const { appError } = require('@mirai/contracts')
 const { desktopLocale,menuBindings,runMenuCommand } = require('../src/menu.ts')
-const { Gateway, windowOptions } = require('../src/gateway.ts')
+const { focusWindow, Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
 const { revealFolder } = require('../../service/src/environment/native.ts')
 
@@ -65,6 +65,7 @@ async function start() {
   // Windows can clamp the initial bounds to the runner's display.
   if(!visible)window.setContentSize(options.width,options.height)
   const icons = {}
+  ipcMain.handle('mirai:focusWindow',event=>focusWindow(BrowserWindow.fromWebContents(event.sender)))
   if (process.platform === 'win32') {
     const setIcon = window.setIcon.bind(window)
     const setDetails = window.setAppDetails.bind(window)
@@ -215,6 +216,7 @@ async function start() {
         await debug('Network.setCacheDisabled',{cacheDisabled:value})
         await debug('Network.setBlockedURLs',{urls:value?['*MarkdownEditor-*.js*']:[]})
       }
+      if (action === 'minimize') window.minimize()
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'secondWindow') {
         secondWindow = new BrowserWindow({...options,show:false,webPreferences:{...options.webPreferences,backgroundThrottling:false,offscreen:true}})

@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
+import type { SessionNotice } from './notifications'
 import { SessionDefaultsContext } from './defaults'
 import {lifecycle,lifecycleKey} from './lifecycleRecovery'
 import {LifecycleIssue} from './LifecycleIssue'
@@ -30,10 +31,11 @@ export function useCreateSession(target:Target) {
   }
 }
 
-export function SessionLink({session,current,open,reorder}:{reorder:ReorderProps;session:Session;current:boolean;open:()=>void}) {
+export function SessionLink({session,current,open,reorder,alert}:{reorder:ReorderProps;session:Session;current:boolean;open:()=>void;alert?:SessionNotice['reason']}) {
   const approval=session.pendingRequests.some(request=>request.payload.kind==='approval')
   const question=session.pendingRequests.some(request=>request.payload.kind==='question')
-  return <button type="button" className="nav-session" {...reorder} title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
+  return <button type="button" className="nav-session" {...reorder} title={session.title} data-session-alert={alert}
+    aria-description={alert ? t(alert) : undefined} aria-current={current ? 'page' : undefined} onClick={open}>
     <Icon name="chat"/><span className="nav-session-title">{session.title}</span>
     {(approval || question) && <small className="nav-status">
       {approval && <span className="attention">{t('approvalPending')}</span>}

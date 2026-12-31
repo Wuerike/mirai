@@ -23,3 +23,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{userprograms}\Mirai"; Filename: "{app}\Mirai.exe"; AppUserModelID: "dev.mirai.desktop"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.mirai.desktop"; ValueType: string; ValueName: "DisplayName"; ValueData: "Mirai"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.mirai.desktop"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\resources\app\desktop\icons\midori-dark\mirai.png"; Flags: createvalueifdoesntexist uninsdeletevalue uninsdeletekeyifempty

@@ -4,6 +4,7 @@ import { isMessage, type DesktopApi, type Locale, resolveLocale, parseCommand, t
 import { updateApi } from './updates/ipc'
 
 const api = {
+  focusWindow: () => ipcRenderer.invoke('mirai:focusWindow'),
   setTitleBarColors: (background:string, foreground:string, theme:Theme) => ipcRenderer.invoke('mirai:titleBarColors',background,foreground,theme),
   firstUse:(legacy=false)=>ipcRenderer.invoke("preferences:firstUse",legacy),
   finishFirstUse:(status:"skipped"|"completed")=>ipcRenderer.invoke("preferences:finishFirstUse",status),

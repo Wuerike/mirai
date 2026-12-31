@@ -90,12 +90,16 @@ const incidents:Record<ActionReport['intent'],string>={
 export type DiagnosticStage='field'|'page'|'reset'|'diagnostic'|'import'|'json'|'conflict'|'approval'|'question'|
   'shortcut'|'restoreShortcut'|'switchShortcut'|'editorFont'|'terminalFont'|'archiveDays'|'appearance'|'sessionDefaults'
 
-export function diagnostics(issue:TabIssue|ActionReport,locale:string,platform:string,request:string,stage?:DiagnosticStage){
-  const {intent,operation,outcome,cause,attempts}=issue
-  const incident='id' in issue?'tabs.persistence.failed':
-    operation==='workspace.projects'?'workspace.projects.failed':incidents[issue.intent]
-  return JSON.stringify({formatVersion:1,appVersion:version,platform,locale,
-    ...('provider' in issue&&issue.provider?{provider:issue.provider}:{}),
-    incident,intent,operation,stage,outcome,cause,
-    attempts:attempts.map(({operation,result})=>({operation,result})),request},null,2)
+type Report=TabIssue|ActionReport
+export function diagnostics(input:Report|Report[],locale:string,platform:string,request:string,stage?:DiagnosticStage){
+  function describe(issue:Report){
+    const {intent,operation,outcome,cause,attempts}=issue
+    const incident='id' in issue?'tabs.persistence.failed':
+      operation==='workspace.projects'?'workspace.projects.failed':incidents[issue.intent]
+    return {formatVersion:1,appVersion:version,platform,locale,
+      ...('provider' in issue&&issue.provider?{provider:issue.provider}:{}),
+      incident,intent,operation,stage,outcome,cause,
+      attempts:attempts.map(({operation,result})=>({operation,result})),request}
+  }
+  return JSON.stringify(Array.isArray(input)?input.map(describe):describe(input),null,2)
 }

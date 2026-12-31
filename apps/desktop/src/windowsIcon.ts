@@ -1,10 +1,35 @@
 import { app, shell, type BrowserWindow } from 'electron'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { promisify } from 'node:util'
 import { iconFolder, officialThemes } from '../../../packages/contracts/src/themes'
 
 const installedId = 'dev.mirai.desktop'
 export const windowsAppId = app.isPackaged ? installedId : `${installedId}.development`
+
+// Windows resolves toast headers by AppUserModelID, independently of the window icon.
+export function windowsNotificationIdentity(appId: string) {
+  const key = `HKCU\\Software\\Classes\\AppUserModelId\\${appId}`
+  const reg = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe')
+  const run = promisify(execFile)
+  const set = (name: string, value: string) => run(reg, ['add', key, '/v', name, '/d', value, '/f'],
+    {windowsHide:true, timeout:3000})
+  let applied: string | undefined
+  let pending = Promise.resolve()
+  return (image: string) => {
+    // All windows share one sender. Keep rapid theme changes in order.
+    pending = pending.then(async () => {
+      if (applied === image) return
+      if (!applied) await set('DisplayName', 'Mirai')
+      await set('IconUri', image)
+      applied = image
+    }).catch(() => {
+      console.warn('Could not update the Windows notification identity for Mirai')
+    })
+    return pending
+  }
+}
 
 function updateShortcut(path: string, icon: string, directory: string) {
   if (!existsSync(path)) return

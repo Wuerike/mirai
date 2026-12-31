@@ -41,6 +41,13 @@ const agentPreferences=Object.fromEntries((Object.keys(providerNames) as Provide
   description:localized(`Nível de raciocínio nas novas sessões de ${providerNames[provider]}.`,`Reasoning level in new ${providerNames[provider]} sessions.`),defaultValue:'default',options:effortLevels}]
 ])) as Record<AgentPreferenceKey,PreferenceDefinition>
 
+export const notificationField='mirai.sessions.systemNotifications'
+export const notificationModes=['off','app','activity','session'] as const
+export type NotificationMode=typeof notificationModes[number]
+export function notificationMode(value:unknown):NotificationMode{
+ return notificationModes.find(mode=>mode===value)??defaults[notificationField]
+}
+
 export const preferenceCatalog = {
  ...agentPreferences,
  'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace',validate:fontFamily},
@@ -62,6 +69,9 @@ export const preferenceCatalog = {
  'mirai.sessions.archiveDays':{category:'archive',group:'retention',title:localized('Prazo padrão de exclusão','Default deletion period'),description:localized('Quantidade de dias para retenção de atividades arquivadas.','Number of days to retain archived activities.'),defaultValue:15,validate:validArchiveDays},
  'mirai.sessions.accessMode':{category:'sessions',group:'access',title:localized('Modo de acesso padrão','Default access mode'),description:localized('Permissões de acesso de novas sessões.','Access permissions for new sessions.'),defaultValue:'full-access',options:accessModes},
  'mirai.sessions.toolCalls':{category:'sessions',group:'display',title:localized('Chamadas de ferramentas','Tool calls'),description:localized('Como as chamadas de ferramentas aparecem nas conversas.','How tool calls appear in conversations.'),defaultValue:'collapsed',options:['collapsed','expanded','hidden']},
+ [notificationField]:{category:'sessions',group:'notifications',title:localized('Notificações do sistema','System notifications'),
+  description:localized('Quando avisar sobre o fim de um turno, uma falha, uma pergunta ou um pedido de aprovação.','When to notify you about a completed turn, a failure, a question or an approval request.'),
+  keywords:localized('aviso alerta foco segundo plano atividade sessão som','alert focus background activity session sound'),defaultValue:'app' as const,options:notificationModes},
 } satisfies Record<string,PreferenceDefinition>
 
 type PreferenceKey=keyof typeof preferenceCatalog

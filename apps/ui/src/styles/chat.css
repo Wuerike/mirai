@@ -469,6 +469,9 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   .composer-bar .composer-chip { gap: 3px; padding-inline: 5px; }
   .composer-mode > .composer-chip > span { display: none; }
   .picker-catalog { height: min(405px,calc(100dvh - 146px),var(--picker-room,100dvh)); }
+  .model-catalog-menu:has(> .recovery-layer:not([data-adjacent]) .model-issue[data-grouped]) .picker-catalog {
+    height: min(505px,calc(100dvh - 146px),var(--picker-room,100dvh));
+  }
   .picker-columns { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }
   .picker-filters { position: relative; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); }
   .picker-common-filters { display: flex; padding: 0; border: 0; }

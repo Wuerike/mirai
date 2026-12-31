@@ -317,6 +317,11 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
  .settings-card > .settings-row { grid-template-columns:minmax(0,1fr); padding:12px 14px; }
  .settings-group-heading { flex-wrap:wrap; }
 }
+@container (max-width:17rem) {
+ .settings-row-control:has(select) { grid-template-columns:minmax(0,1fr); }
+ .settings-row-control select { padding-inline:var(--space-2); }
+ .settings-row-control:has(select) .settings-row-actions:empty { display:none; }
+}
 .settings-row-control { align-items:start; }
 .settings-row-actions { align-self:start; align-items:center; min-height:calc(var(--h-md) + 5px); }
 

@@ -2,8 +2,16 @@ import { appError, errorFields, type Locale, type Message } from "@mirai/contrac
 import { command, type Data, parseCommand, parseEvent, type StreamUpdate } from '@mirai/contracts'
 import { isAbsolute } from 'node:path'
 import type { LineClient } from '../../service/src/client'
+import type { BrowserWindow } from 'electron'
 
 export interface Environment { id: string; connect: () => Promise<LineClient>; reveal?: (path:string) => Promise<void> }
+
+export function focusWindow(owner:BrowserWindow|null) {
+  if(!owner)return
+  if(owner.isMinimized())owner.restore()
+  owner.show()
+  owner.focus()
+}
 
 export function windowOptions(preload: string, locale:Locale='en', defaultLocale:Locale=locale) {
   return { width: 1280, height: 840, minWidth: 500, minHeight: 480,
@@ -132,6 +140,7 @@ export class Gateway {
     if (!this.environments.some(env => env.id === environmentId) || !Number.isSafeInteger(after) || after < 0)
       throw appError('invalidSubscription')
     let cursor = after
+    let history = after === 0
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let connected: boolean | undefined
@@ -151,10 +160,11 @@ export class Gateway {
           if (event.target.environmentId !== environmentId || event.sequence <= nextCursor) throw appError('invalidEventSequenceOrEnvironment')
           nextCursor = event.sequence
         }
-        if (active && (events.length || !connected)) send({ environmentId, connected: true, events })
+        if (active && (events.length || !connected)) send({ environmentId, connected: true, events, history })
         cursor = nextCursor
         connected = true
         if (events.length === 256) wait = 0
+        else history = false
       } catch (error) {
         const fields = errorFields(error)
         if (active && !this.preparing && (connected !== false || lastFailure !== fields.issue?.code)) {

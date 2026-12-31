@@ -22,6 +22,87 @@ const selected=opus+'[data-selected=true]'
 const apply='.picker-footer .primary:enabled'
 const panel='dialog:has(> .dialog-body > .tab-diagnostics)'
 await buildFixtures()
+test('Model picker groups failed agents and retries only the visible failures',async t=>{
+  const app=await desktop(t,'picker-composer',{locale:'pt-BR',visible:true,catalogClock:Date.now()-48*60*60_000})
+  await app.resize([1440,820])
+  const wait=async(selector,present=true)=>t.waitFor(async()=>{
+    assert.equal(await app.eval(s=>!!document.querySelector(s),selector),present,selector)
+  },{timeout:10000})
+  const click=async selector=>{
+    await wait(selector)
+    await app.eval(s=>document.querySelector(s).click(),selector)
+  }
+  await wait(trigger)
+  await app.eval(()=>{
+    const api=window.mirai
+    window.failedAgents=['antigravity','codex','copilot','opencode']
+    window.retries=[]
+    window.mirai={...api,command:async request=>{
+      const {provider,catalogPolicy}=request.payload
+      if(request.action==='chat.models'){
+        if(catalogPolicy==='retry')window.retries.push(provider)
+        if(window.failedAgents.includes(provider)){
+          if(catalogPolicy==='snapshot')return api.command({...request,payload:{...request.payload,catalogPolicy:'refresh'}})
+          const code=request.payload.model&&window.effortCause || (provider==='codex'?'codexCatalogAuth':'serviceDisconnected')
+          throw Object.assign(Error('SECRET'),{code})
+        }
+      }
+      return api.command(request)
+    }}
+  })
+  await click(trigger)
+  await click('[data-filter=all]')
+  const faults=picker+' .recovery-list .model-issue'
+  const messages=()=>app.eval(s=>[...document.querySelectorAll(s)].map(el=>el.textContent),faults)
+  await t.waitFor(async()=>{
+    const notices=await messages()
+    assert.equal(notices.length,1)
+    for(const label of ['Google Antigravity','Codex','GitHub Copilot','OpenCode','Tentar de novo','Ver detalhes','desatualizadas'])
+      assert.equal(notices[0].split(label).length,2,label)
+  })
+  await t.waitFor(async()=>assert.ok(await app.eval(s=>{
+    const list=document.querySelector(s).closest('.recovery-list')
+    return list.scrollHeight<=list.clientHeight+1
+  },faults)))
+  if(output){
+    await mkdir(output,{recursive:true})
+    await app.capture(join(output,'grouped.png'))
+  }
+  await click(faults+' button.ghost-button')
+  await wait('.tab-diagnostics')
+  const details=await app.eval(()=>document.querySelector('.tab-diagnostics').textContent)
+  assert.doesNotMatch(details,/SECRET/)
+  assert.deepEqual(JSON.parse(details).map(report=>report.provider).sort(),['antigravity','codex','copilot','opencode'])
+  await app.key('Escape')
+  await click('.picker-wide-agents [data-filter=codex]')
+  await wait(faults+'[data-cause=codexCatalogAuth]')
+  await click('.picker-model-row[data-model=gpt] .picker-model-select')
+  await wait('[data-effort-retry]')
+  const combined=await messages()
+  assert.equal(combined.length,1)
+  assert.match(combined[0],/modelos e opções de esforço para Codex/)
+  assert.equal(combined[0].match(/Entre na conta do agente/g)?.length,1)
+  await app.eval(()=>{window.effortCause='EACCES'})
+  await click('[data-effort-retry]')
+  await t.waitFor(async()=>{
+    const notices=await messages()
+    assert.equal(notices.length,1)
+    assert.match(notices[0],/Entre na conta do agente/)
+    assert.match(notices[0],/Confira as permissões do agente/)
+  })
+  await click('.picker-wide-agents [data-filter=claude]')
+  await app.eval(()=>{window.failedAgents=['copilot'];window.retries=[]})
+  await click('[data-filter=all]')
+  await click('[data-retry=all]')
+  await wait('[data-retry=copilot]')
+  assert.deepEqual(await app.eval(()=>window.retries.sort()),['antigravity','codex','copilot','opencode'])
+  await app.eval(()=>{window.failedAgents=[];window.retries=[]})
+  await click('[data-retry=copilot]')
+  await wait(faults,false)
+  assert.deepEqual(await app.eval(()=>window.retries),['copilot'])
+  await wait('.picker-model-row[data-model=gpt]')
+})
+
 for(const locale of ['pt-BR','en-US'])test(`Model picker recovery · ${locale}`,async t=>{
   const app=await desktop(t,'picker-composer',{locale,visible:true})
   await app.resize([1100,720])

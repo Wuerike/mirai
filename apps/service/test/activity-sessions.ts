@@ -1,3 +1,4 @@
+import './session-notifications'
 import {contextMessages} from '../src/sessions/handoffContext'
 import './work-cost'
 import {initialPickerFilter,readModelFavorites,saveModelFavorite,resetFavorites} from "../../ui/src/settings/modelFavorites"
@@ -27,7 +28,7 @@ import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
@@ -47,7 +48,7 @@ import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
 import { readCopilotCatalog } from '../src/providers/copilot'
 import { Copilot,OpenCode } from './fixtures/agents'
-import { Codex } from '../src/providers/codex'
+import { Codex, CodexAcpx } from '../src/providers/codex'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { providerSetupFor } from '../src/providers/setup'
@@ -3275,6 +3276,82 @@ test('ACPX-ERR-02 mantém envio incerto recuperável e sem reenvio',{timeout:700
 })
 
 const environmentModels=(store:Store,target:Target,payload:Data={})=>dispatch(store,command('providers.models',target,{provider:'claude',catalogPolicy:'refresh',...payload}),store,true)
+
+test('MOD-CATALOG Codex permite escolher modelo e esforço sem a pasta, mas não envia mensagens fora dela',async t=>{
+  const directories:string[]=[]
+  const {store,dir,path,scope,create,call,chats}=await fixture(t,{providers:{...fixtureProviders(),
+    codex:(cwd,emit,permissions)=>new CodexAcpx(cwd,emit,permissions,async()=>{
+      directories.push(cwd)
+      return {binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,
+        env:{...process.env,CODEX_HOME:dir},
+        prefix:[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',join(dir,'catalog.jsonl')]}
+    }),
+  }})
+  const target=await create({provider:'codex'})
+  const list={provider:'codex',catalogPolicy:'refresh'}
+  const model='model-alpha'
+  const away=join(dir,'moved')
+  fs.renameSync(path,away)
+  const catalog=await call('chat.models',target,list)
+  assert.ok((catalog.models as Data[]).some(row=>row.value===model))
+  const result=await call('chat.models',target,{...list,model,catalogPolicy:'retry'})
+  assert.deepEqual((result.models as Data[]).find(row=>row.value===model)?.efforts,['low','high'])
+  await call('chat.configure',target,{provider:'codex',model,effort:'high',catalogRevision:catalog.catalogRevision})
+  assert.equal(chats.session(target).effort,'high')
+  assert.equal(chats.session(target).cwd,path)
+  assert.equal(chats.session(target).thread_id,null)
+  assert.equal(chats.connectedProvider(target.sessionId!),undefined)
+  await assert.rejects(call('chat.send',target,{text:'teste'}),{issue:{code:'activityFolderUnavailable',args:[]}})
+  await assert.rejects(call('files.list',scope,{path:''}),{code:'ENOENT'})
+  assert.equal(existsSync(path),false)
+  assert.deepEqual(new Set(directories),new Set([homedir()]))
+  fs.renameSync(away,path)
+  assert.equal((await environmentModels(store,scope,{...list,catalogPolicy:'snapshot'})).models,undefined)
+  assert.deepEqual((await call('chat.models',target,list)).models,catalog.models)
+  assert.equal(directories.at(-1),path)
+  assert.deepEqual((await call('files.list',scope,{path:''})).entries,[])
+})
+
+test('MOD-CATALOG separa os diretórios quando a pasta muda entre a lista, o esforço e a confirmação',async t=>{
+  const providers=fixtureProviders()
+  const factory=t.mock.fn(providers.claude!)
+  const {store,scope,first,call,path,dir,chats,sent}=await fixture(t,{providers:{claude:factory}})
+  pickerModels(t)
+  const list={provider:'claude',catalogPolicy:'refresh'}
+  await call('chat.models',first,list)
+  assert.equal(factory.mock.calls.at(-1)?.arguments[0],path)
+  const away=join(dir,'moved')
+  fs.renameSync(path,away)
+  writeFileSync(path,'not a directory')
+  const result=await call('chat.models',first,{...list,model:'depth'})
+  assert.deepEqual((result.models as Data[])[0].efforts,['low','high'])
+  assert.equal(factory.mock.calls.at(-1)?.arguments[0],homedir())
+  await environmentModels(store,scope,{...list,catalogPolicy:'retry'})
+  await call('chat.configure',first,{provider:'claude',model:'depth',useAgentDefault:true})
+  assert.equal(factory.mock.calls.at(-1)?.arguments[0],homedir())
+  assert.equal(chats.session(first).cwd,path)
+  rmSync(path)
+  fs.renameSync(away,path)
+  await call('chat.send',first,{text:'recuperado'})
+  assert.equal(factory.mock.calls.at(-1)?.arguments[0],path)
+  assert.equal(sent[0].text,'recuperado')
+})
+
+test('MOD-CATALOG consulta isolada não retoma a conversa do Codex na pasta alternativa',async t=>{
+  const {store,create,path,call,chats}=await fixture(t)
+  const target=await create({provider:'codex'})
+  store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('saved',target.sessionId!)
+  const open=t.mock.method(Codex.prototype,'open',async(id?:string)=>id??'temporary')
+  t.mock.method(Codex.prototype,'models',async()=>catalogRows)
+  rmSync(path,{recursive:true})
+  for(const payload of [{provider:'codex',catalogPolicy:'refresh'},{provider:'codex'},{}]){
+    assert.deepEqual((await call('chat.models',target,payload)).models,catalogRows)
+  }
+  assert.ok(open.mock.calls.length>0)
+  assert.ok(open.mock.calls.every(({arguments:args})=>args[0]===undefined&&args[3]?.summary===true))
+  assert.equal(chats.session(target).thread_id,'saved')
+  assert.equal(chats.connectedProvider(target.sessionId!),undefined)
+})
 
 test('MOD-CATALOG consulta sem sessão',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'mirai-models-empty-')),store=new Store(join(dir,'mirai.sqlite'),env.environmentId)

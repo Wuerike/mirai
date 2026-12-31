@@ -15,4 +15,5 @@ export function updateWindowIcon(window: BrowserWindow, theme: Theme, icons = di
   else window.setIcon(image)
   if (process.platform === 'win32') updateWindowsIcon(window, join(folder, 'mirai.ico'), icons)
   applied.set(window, theme)
+  return image
 }

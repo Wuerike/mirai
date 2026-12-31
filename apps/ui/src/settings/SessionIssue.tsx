@@ -3,6 +3,8 @@ import {isEffortLevel,isProviderName,providerNames,type ChatModelCatalogSnapshot
 import {useEffect,useRef,useState} from 'react'
 import {modeLabels} from '../sessions/AccessModePicker'
 import {toolCallLabels} from '../sessions/defaults'
+import {notificationField,notificationMode} from '../../../../packages/contracts/src/catalog'
+import {notificationLabel} from './NotificationPreference'
 import {requestModelCatalog} from '../chat/useModelCatalog'
 import type {ActionReport} from '../tabs/tabRecovery'
 import {Details} from '../tabs/TabRecoveryNotice'
@@ -64,6 +66,7 @@ export function PendingSession({field,agents}:{field:string;agents:ReturnType<ty
  const ready=agents.inventory?.clients.some(client=>client.id===provider&&client.status==='ready')
  const label=field===accessField&&(value==='ask-for-approval'||value==='full-access')?modeLabels[value]:
   field===toolsField&&(value==='collapsed'||value==='expanded'||value==='hidden')?toolCallLabels[value]:
+  field===notificationField?notificationLabel(notificationMode(value)):
   choice?providerNames[choice.provider]+' · '+(field.includes('.defaultModel.')?t('defaultModel'):
     t('defaultReasoning')+(isEffortLevel(choice.effort)?' · '+effortLabel(choice.effort):'')):
   provider?providerNames[provider]:undefined

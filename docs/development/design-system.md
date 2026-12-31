@@ -88,7 +88,10 @@ do tema ao abrir e a cada troca de tema. Personalizar a cor de destaque
 afeta apenas a andorinha dentro do Mirai. No Windows, os atalhos padrão
 do Iniciar e da barra de tarefas acompanham o tema do perfil padrão da
 instalação, inclusive após uma atualização. Preserve os atalhos com
-argumentos ou ícones personalizados. Para incluir um tema, siga o
+argumentos ou ícones personalizados. No cabeçalho das notificações do
+Windows, use o nome **Mirai** e o PNG oficial do tema em uso. O
+desenvolvimento e a instalação têm identificadores de aplicativo
+distintos, cada um com seu próprio ícone. Para incluir um tema, siga o
 [guia de empacotamento](../../apps/desktop/packaging/README.md).
 
 ## Comportamento das composições
@@ -122,6 +125,13 @@ selecionada, sem se repetir no painel de esforço. Ao concluir a detecção,
 a busca, o filtro e a escolha continuam ativos. Limpe a busca e filtre por
 OpenCode. Escolha Plain e depois Fast para conferir os estados sem níveis
 e com níveis de esforço.
+
+Em [Catálogo com falhas](../../apps/ui/src/ui/Actions.stories.tsx), o seletor
+reúne as consultas que falharam em um aviso com os nomes dos agentes visíveis.
+Indique uma vez se há opções anteriores. **Tentar de novo** repete as consultas
+listadas e **Ver detalhes** reúne os diagnósticos. Ao filtrar por agente,
+preserve a orientação específica dele. Se a consulta de modelos e a de
+esforço falharem juntas, mostre cada orientação distinta uma vez.
 
 O [catálogo de preferências](../../apps/ui/src/settings/DefaultModelCatalog.tsx)
 usa a busca, as linhas e os níveis de esforço do compositor.
@@ -1986,6 +1996,40 @@ usa o fluxo do editor.
 - As cores dos provedores vêm de --provider-claude, --provider-opencode
   e --provider-copilot em [tokens.css](../../apps/ui/src/styles/tokens.css). O nome do
   agente acompanha a marca.
+
+## Avisos de sessão
+
+Uma sessão fora de vista avisa quando o turno termina com a fila vazia,
+falha ou o agente pede uma resposta ou aprovação. Interromper o turno ou
+continuar a fila não gera aviso. Na abertura, o histórico de cada ambiente
+fica em silêncio. Os avisos duram até a leitura na janela atual.
+
+A linha inteira da sessão e o cabeçalho da atividade piscam continuamente.
+Com movimento reduzido, o contorno e o fundo ficam estáticos. Abrir a
+atividade interrompe o destaque do cabeçalho e preserva a última aba.
+A sessão que gerou o aviso continua piscando até ficar visível. Em uma
+divisão, considere todas as conversas exibidas. Na faixa compacta, considere
+apenas a aba selecionada. Ler uma pergunta ou aprovação preserva o pedido
+até que seja resolvido.
+
+Em **Configurações → Sessões → Notificações do sistema**, a preferência
+do perfil determina quando enviar um aviso ao sistema.
+
+- **Desativadas** mantém apenas os destaques nas listas.
+- **Mirai fora de foco** é o padrão. Avisa com a janela em segundo plano
+  ou minimizada.
+- **Atividade fora de foco** também avisa quando a atividade da sessão
+  está fora de vista, inclusive ao trabalhar em outra atividade.
+- **Sessão fora de foco** também avisa ao ver outra sessão da mesma
+  atividade. As conversas visíveis lado a lado ficam em silêncio com
+  o Mirai em foco.
+
+O aviso mostra os nomes da atividade e da sessão. Um lote resume apenas
+as sessões que atendem à preferência. Clicar restaura a janela e abre a
+primeira sessão do aviso. Trocar a preferência preserva os destaques nas
+listas e não repete eventos antigos. O sistema controla o som.
+
+Confira o [roteiro de avisos](ui-review.md#avisos-de-sessão).
 
 ## Busca no conteúdo
 

@@ -148,6 +148,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     host.send({ id, action, value },error=>{if(error){pending.delete(id);reject(error)}})
   })
   return {
+    minimize:()=>rpc('minimize'),
     updates:value=>rpc('updates',value),
     folders:paths=>rpc('folders',paths),
     fileRequests:action=>rpc('fileRequests',action),

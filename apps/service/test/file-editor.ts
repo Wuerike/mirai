@@ -839,10 +839,11 @@ test('VSC-05 AC-09 Settings and migration',()=>{
  assert.deepEqual(keys.omitted,rules.slice(1).map(rule=>rule.command))
 })
 test('rejects invalid session defaults before persisting the profile',()=>{
- for(const [key,value] of Object.entries({'mirai.sessions.accessMode':'ask','mirai.sessions.defaultAgent':'unknown','mirai.sessions.toolCalls':'show'})){
+ for(const [key,value] of Object.entries({'mirai.sessions.accessMode':'ask','mirai.sessions.defaultAgent':'unknown','mirai.sessions.toolCalls':'show','mirai.sessions.systemNotifications':'always'})){
   assert.equal(invalidSetting({[key]:value}),key)
  }
  assert.equal(invalidSetting({'mirai.sessions.accessMode':'ask-for-approval','mirai.sessions.defaultAgent':'codex','mirai.sessions.toolCalls':'hidden'}),undefined)
+ assert.equal(invalidSetting({'mirai.sessions.systemNotifications':'activity'}),undefined)
 })
 
 test('FINDING-027 excluído durante edição conserva o rascunho até copiar e descartar',async t=>{
@@ -5969,6 +5970,7 @@ test('Session field notices follow search results without absorbing unrelated se
  assert.equal(sessionField(tools,new Set([agent])),false)
  assert.equal(sessionField('mirai.sessions.archiveDays'),false)
  assert.equal(sessionField('mirai.sessions.accessMode'),true)
+ assert.equal(sessionField('mirai.sessions.systemNotifications'),true)
 })
 
 import {loadGroups,storeGroups} from '../../ui/src/settings/shortcutGroups'

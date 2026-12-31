@@ -15,6 +15,7 @@ export interface QueueItem { id: string; text: string; attachments: unknown[]; s
 export interface Session { provider?:ProviderName; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean; cause?:string }; pendingRequests: Event[]; running: boolean
+  turnNotice?:{sequence:number; reason:'sessionReady'|'turnFailed'}
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
   promptEvents?: Event[]
   connectionRevision?: number
@@ -53,6 +54,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.queue = { items: [], paused: false }
       session.pendingRequests = []
       session.running = false
+      session.turnNotice = undefined
       session.context = undefined
       session.status = undefined
       session.showPreviousConversations = true
@@ -78,6 +80,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleOffer=undefined
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
+    if (event.kind==='session.ended' || event.kind==='turn.started') session.turnNotice=undefined
     if (event.kind === 'session.historyArchived' && typeof event.payload.conversationId === 'string') {
       session.archivedHistory ??= []
       session.archivedHistory.push(event.payload.conversationId)
@@ -113,6 +116,9 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind === 'turn.started') session.running = true
     if (event.kind === 'turn.completed') {
       session.running = false
+      // The next queue item may already have been dequeued by the end of this page.
+      session.turnNotice = p.status==='failed' ? {sequence:event.sequence,reason:'turnFailed'} :
+        p.status==='completed' && !session.queue.items.length ? {sequence:event.sequence,reason:'sessionReady'} : undefined
       const usage = isRecord(p.usage) ? p.usage : undefined
       if (typeof usage?.contextTokens === 'number')
         session.context = { used: usage.contextTokens, ...typeof p.contextWindow === 'number' ? { window: p.contextWindow } : {} }
@@ -192,7 +198,7 @@ export function useEnvironments() {
           pending.add(id)
           stops.get(id)?.()
           setEnvironments(current=>current.map(item=>item.id===id?{...item,busy:true}:item))
-          stops.set(id,observeEnvironment(api,id,cursors.get(id)??0,(events,error)=>{
+          stops.set(id,observeEnvironment(api,id,cursors.get(id)??0,(events,error,initial)=>{
             pending.delete(id)
             if(events.length)cursors.set(id,events.at(-1)!.sequence)
             setEnvironments(current=>current.map(item=>{
@@ -200,7 +206,8 @@ export function useEnvironments() {
               if(error!==undefined)return {...item,busy:false,connected:false,failure:serviceFailure(error,item.failure)}
               const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
               const history=[...item.events,...events]
-              return {id,connected:true,events:removed.size?history.filter(e=>e.kind==='workspace.deleted' ||
+              const historyThrough=initial ? history.at(-1)?.sequence : item.historyThrough
+              return {id,connected:true,historyThrough,events:removed.size?history.filter(e=>e.kind==='workspace.deleted' ||
                 (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history}
             }))
           }))

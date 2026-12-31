@@ -43,6 +43,8 @@ import { FileView, type OpenFile } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { SessionLink } from './sessions/SessionActions'
+import { useSessionNotifications } from './sessions/useSessionNotifications'
+import { notificationField, notificationMode } from '../../../packages/contracts/src/catalog'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, sessionDefaultsFromSettings } from './sessions/defaults'
@@ -161,6 +163,13 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const layout=strip && layoutFor(strip)
   const workspace=!!activity && !activityFormVisible && !managing && (view==='activities'||view==='archive')
   const size=usePaneSize(workspace ? layout : undefined,windowWidth)
+  const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
+  const visibleActivity=browsing && !activityFormVisible && !guideOpen ? scopeId : undefined
+  const {alerts,openActivity}=useSessionNotifications(environments,sessions,activities,
+    notificationMode(settingsValues[notificationField]),visibleActivity,visibleActivity?strip:undefined,size.allowSplit,target=>{
+      setCollapsedActivity(undefined)
+      navigate(target)
+    })
   const required=workspace ? size.required : 480
   const [drawerPreview,setDrawerPreview]=useState<number>()
   const [preferExplorer,setPreferExplorer]=useState(false)
@@ -402,14 +411,16 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     const selected=currentActivity && !activityFormVisible && !managing
     const key=stripKey(a.target)
     const expanded=currentActivity && collapsedActivity!==key
+    const group=sessionGroups.get(key)
+    const alert=group?.open.find(session=>alerts.get(session.key)?.activity)
     function setExpanded(value:boolean) {
+      if(value && group && alert)openActivity(group.open)
       if(!value || selected)return setCollapsedActivity(value ? undefined : key)
       const open=()=>navigate(a.target)
       if(activity && !a.archived && !drawer && !activityFormVisible && !managing)switchActivity(key,open)
       else open()
     }
     const groupId='activity-sessions-'+encodeURIComponent(key)
-    const group=sessionGroups.get(key)
     const env=environments.find(e=>e.id===a.target.environmentId)
     const label=a.identifier?[a.title,a.identifier].join(' · '):a.title
     const running=group?.running ?? 0
@@ -429,7 +440,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
       }}>{pencil=><>
-        <button type="button" className="nav-activity-link" {...reorder}
+        <button type="button" className="nav-activity-link" {...reorder} data-session-alert={alert ? true : undefined}
+          aria-description={alert ? t('activitiesNeedAttention') : undefined}
           title={reorder.draggable?label+' (Alt+↑ / Alt+↓)':label} aria-current={selected?'page':undefined}
           aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
             reorder.onKeyDown?.(event)
@@ -465,7 +477,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           const tasks=group.tasks.get(session.key)
           return <div key={session.key}>
             <SessionRow session={session} archived={a.archived} connected={!!env?.connected} resolve={()=>{setResolution(session.key);navigate(session.target)}}>
-                <SessionLink reorder={props} session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
+                <SessionLink reorder={props} session={session} current={session.key===showSession} alert={alerts.get(session.key)?.reason} open={()=>navigate(session.target)}/>
             </SessionRow>
             {tasks && <SessionSubagents tasks={tasks} selectedConversation={tab?.target.conversationId} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined}
               expanded={subagentExpansion[session.key]??true} expand={value=>setSubagentExpansion(current=>({...current,[session.key]:value}))}
@@ -486,7 +498,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     {id:'settings',label:t('settings'),icon:'settings',open:()=>{setDrawer(undefined);setSection('settings')}},
   ]
   const archiveEmpty = view==='archive' && !activity?.archived
-  const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
   const exploring = workspace
   const explorerVisible = exploring && (explorerCollapsed ? drawer === 'explorer' : explorerPinned)
   const showChat = !activityFormVisible && browsing && !activeDocument && !noTab && !!current

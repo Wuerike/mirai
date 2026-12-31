@@ -1,10 +1,11 @@
 import type {ActionReport} from '../tabs/tabRecovery'
-import {ModelIssue} from './ModelIssue'
+import {combinedCatalogFailure,ModelIssue} from './ModelIssue'
 import { Input, IconButton, Button, MenuButton, MenuOption, Recovery } from '../ui'
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode,type RefObject} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
+import {formats} from '../ui/format'
 import {initialPickerFilter,toggleModelFavorite,useFavoriteState,reloadFavorites,restartFavorites} from '../settings/modelFavorites'
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
@@ -130,10 +131,20 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
   const detecting=checkingAgents&&(filter==='all'||filter==='favorites')
   const loading=agents.some(agent=>(filter==='all'||filter==='favorites'||filter===agent.id)&&agent.state==='loading')
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && (agent.state==='error'||agent.state==='ready'&&!!agent.message))
-  const outdated=agents.filter(agent=>agent.outdated&&(filter==='all'||filter==='favorites'||filter===agent.id))
+  const failed=unavailable.filter((agent):agent is CatalogAgent&{issue:ActionReport}=>!!agent.issue)
+  const outdated=agents.filter(agent=>agent.outdated&&(!agent.issue||filter==='favorites')&&(filter==='all'||filter==='favorites'||filter===agent.id))
   const efforts=orderedEfforts(selection.model.efforts)
   const otherAgent=filter!=='all'&&filter!=='favorites'&&filter!==selection.model.provider
   const needsModel=otherAgent||!models.some(model=>model.provider===selection.model.provider&&model.value===selection.model.value)
+  const effortFailure=needsModel?undefined:effortIssue
+  const reports=failed.map(agent=>agent.issue)
+  if(effortFailure)reports.push(effortFailure)
+  const [firstIssue,...related]=reports
+  const sameAgent=effortFailure&&failed.length===1&&failed[0].id===selection.model.provider
+  const groupedMessage=sameAgent?combinedCatalogFailure(failed[0].label,reports):related.length?[
+    t('pickerCatalogFailedFor',formats().list.format(failed.map(agent=>agent.label))),
+    effortFailure&&t('pickerEffortFailedFor',pickerAgentName(selection.model.provider)),
+  ].filter(Boolean).join(' '):undefined
   const lookup=!needsModel&&loadingEffort&&!efforts.length?modelKey(selection.model):undefined
   const [slowLookup,setSlowLookup]=useState<string>()
   useEffect(()=>{
@@ -214,11 +225,19 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
         {detecting&&!loading&&<p className="picker-note" role="status">{t('agentSetupChecking')}</p>}
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
         {outdated.map(agent=><p key={agent.id} className="picker-note" role="status" data-catalog-stale={agent.id}>{agent.label} · {t('pickerCatalogOutdated')}</p>)}
-        {unavailable.filter(agent=>agent.state==='unavailable'||!!agent.message).map(agent=><div className="picker-note" key={agent.id}>
-          {agent.issue?<Recovery><ModelIssue issue={agent.issue} retryId={agent.id} stale={!!agent.models} recover={()=>onRetry(agent.id)}/></Recovery>:<>
-            <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
-            {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
-          </>}
+        {firstIssue&&<Recovery><div className={effortFailure?'picker-effort-error':undefined}>
+          <ModelIssue issue={firstIssue} related={related} message={groupedMessage}
+            retryId={failed.length>1?'all':failed[0]?.id} effort={!!effortFailure}
+            stale={failed.some(agent=>!!agent.models?.length)||!!effortFailure&&!!efforts.length}
+            recover={()=>{
+              for(const agent of failed)onRetry(agent.id)
+              if(effortFailure)onEffortRetry?.()
+            }}/>
+          {effortFailure&&<Button data-effort-default disabled={locked} onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>}
+        </div></Recovery>}
+        {unavailable.filter(agent=>!agent.issue&&(agent.state==='unavailable'||!!agent.message)).map(agent=><div className="picker-note" key={agent.id}>
+          <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
+          {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!detecting&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{filter==='favorites'&&!query.trim()&&!favorites.size
@@ -228,14 +247,10 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
       <div className="picker-effort" data-awaiting-model={needsModel||undefined}>
         <h3>{t('pickerEffort')}</h3>
         {needsModel?<p>{t('pickerChooseModel')}</p>:<>
-          {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
+          {effortOutdated&&!effortFailure&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
           {lookup&&<div className="picker-effort-wait" role="status">{slowLookup===lookup?t('loading'):null}</div>}
           {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort} disabled={locked}/>}
           {!lookup&&!efforts.length&&!effortError&&!effortIssue&&<p>{t('pickerNoEffort')}</p>}
-          {effortIssue&&<Recovery><div className="picker-effort-error">
-            <ModelIssue issue={effortIssue} effort stale={!!efforts.length} recover={()=>onEffortRetry?.()}/>
-            <Button data-effort-default disabled={locked} onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>
-          </div></Recovery>}
           {effortError&&<div className="picker-note picker-effort-error">
             <p role="alert">{effortError}</p>
             <Button data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</Button>

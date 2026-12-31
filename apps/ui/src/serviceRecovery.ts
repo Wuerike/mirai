@@ -23,12 +23,12 @@ export function serviceFailure(error:unknown,previous?:ActionReport):ActionRepor
     attempts:[...previous?.attempts.slice(-9)??[],{operation,result:'failed'}]}
 }
 
-export type EnvironmentView={id:string;connected?:boolean;busy?:boolean;failure?:ActionReport;events:Event[]}
+export type EnvironmentView={id:string;connected?:boolean;busy?:boolean;failure?:ActionReport;events:Event[];historyThrough?:number}
 
 // Each subscription owns its cursor and cancellation flag, including callbacks
 // already queued by the isolated preload when an environment is reconnected.
 export function observeEnvironment(api:Pick<DesktopApi,'subscribe'>,id:string,after:number,
-  publish:(events:Event[],failure?:unknown)=>void){
+  publish:(events:Event[],failure?:unknown,history?:boolean)=>void){
   let active=true
   let stop:(()=>void)|undefined
   const timeout=setTimeout(()=>{if(active)publish([],appError('timedOutLocatingTheService'))},15000)
@@ -57,7 +57,7 @@ export function observeEnvironment(api:Pick<DesktopApi,'subscribe'>,id:string,af
           next=event.sequence
         }
         after=next
-        publish(events)
+        publish(events,undefined,update.history)
       }catch(error){
         cancel()
         publish([],error)

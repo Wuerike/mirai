@@ -1,11 +1,23 @@
 import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
+import { access, constants, stat } from 'node:fs/promises'
 import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 export function workspaceRoot() {
   return process.env.MIRAI_WORKSPACE_ROOT ? resolve(process.env.MIRAI_WORKSPACE_ROOT) : join(homedir(),'mirai','workspaces')
+}
+
+export async function usableWorkingDirectory(path:string){
+  try{
+    if(!(await stat(path)).isDirectory())return false
+    await access(path,constants.R_OK|constants.X_OK)
+    return true
+  }catch(error){
+    if(['ENOENT','ENOTDIR','EACCES','EPERM','ELOOP'].includes((error as NodeJS.ErrnoException).code??''))return false
+    throw error
+  }
 }
 
 export function activityFolder(root: string, title: string, reserve = false, claimed?: (path: string) => boolean) {

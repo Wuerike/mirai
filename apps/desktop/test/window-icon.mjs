@@ -34,7 +34,7 @@ test('O build inclui ícones prontos para todos os temas oficiais', async () => 
   }
 })
 
-test('No Windows, a reabertura após atualização preserva atalhos personalizados e perfis isolados',
+test('No Windows, avisos acompanham o tema e a atualização preserva atalhos personalizados e perfis isolados',
   {skip:process.platform !== 'win32'}, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'mirai-shortcuts-'))
     t.after(() => rm(dir, {recursive:true, force:true, maxRetries:8, retryDelay:100}))

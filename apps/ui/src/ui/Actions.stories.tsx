@@ -3,7 +3,9 @@ import {AgentPicker} from '../settings/SessionCatalog'
 import {DefaultModelCatalog} from '../settings/DefaultModelCatalog'
 import {PaneDivider} from '../tabs/PaneDivider'
 import {SidebarResizer, ExplorerResizer} from '../SidebarResizer'
-import type { EffortLevel,ProviderName } from '@mirai/contracts'
+import {providerNames,type EffortLevel,type ProviderName} from '@mirai/contracts'
+import {modelFailure} from '../chat/modelRecovery'
+import {RecoveryLayer} from './Recovery'
 import { EffortOptions, ModelCatalogPanel, type PickerSelection } from '../chat/ModelCatalogPanel'
 import { Checks } from '../explorer/Checks'
 import { ExplorerTabs, type ExplorerTab } from '../explorer/ExplorerTabs'
@@ -188,6 +190,30 @@ export function Catalogo(){
         onSelect={model=>select({model,effort:model.defaultEffort})} onEffort={effort=>select({...selection,effort})}
         onRetry={()=>setChecking(true)}
         action={<Button onClick={()=>setChecking(!checking)}>{checking?(en?'Finish detection':'Concluir detecção'):t('agentSetupDetectAgain')}</Button>}/>
+    </div>
+  </div>
+}
+
+export function CatalogoComFalhas(){
+  const providers:ProviderName[]=['antigravity','codex','copilot','opencode']
+  const [failed,setFailed]=useState(providers)
+  const confirmed:PickerSelection={model:{provider:'codex',value:'mini',displayName:'Mini',description:miniDescription(),efforts:['low','high']}}
+  const [selection,select]=useState(confirmed)
+  return <div className="conversation-body" style={{maxWidth:800}}>
+    <div className="model-catalog-menu" style={{position:'relative'}}>
+      <RecoveryLayer localSource>
+        <ModelCatalogPanel confirmed={confirmed} selection={selection} initialFilter="all"
+          agents={providers.map(id=>{
+            const issue=failed.includes(id)?modelFailure(id,'chat.models',new Error()):undefined
+            const cached=id==='codex'||id==='copilot'
+            return {id,label:providerNames[id],issue,state:issue&&!cached?'error':'ready',
+              message:issue?t('defaultModelCatalogError'):undefined,
+              models:issue&&!cached?undefined:[{...confirmed.model,provider:id}]}
+          })}
+          onSelect={model=>select({model})} onEffort={effort=>select({...selection,effort})}
+          onResetSelection={()=>select(confirmed)} onRetry={id=>setFailed(previous=>previous.filter(name=>name!==id))}
+          action={<Button onClick={()=>setFailed(providers)}>{locale()==='en'?'Simulate failures':'Simular falhas'}</Button>}/>
+      </RecoveryLayer>
     </div>
   </div>
 }

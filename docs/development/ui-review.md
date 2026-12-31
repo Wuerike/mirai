@@ -1064,6 +1064,17 @@ Abra o guia em Sessões e troque de agente e modelo. Confira a altura estável
 do seletor, a ausência de moldura e a atualização do fundo só ao fechar.
 Compare respostas imediatas e demoradas de modelos e esforço. O indicador
 deve aparecer centralizado apenas quando a coluna sem dados esperar 200 ms.
+Em **Catálogo com falhas**, confira um único aviso para os quatro agentes em
+**Todos**. Abra os detalhes, filtre por agente e repita a consulta. Volte a
+**Todos** e confira que o agente recuperado saiu do aviso. Repita as consultas
+restantes e confira que o aviso desaparece sem alterar a seleção.
+Com um agente que exige login, provoque falhas nas consultas de modelos
+e de esforço. Confira que o aviso único orienta a entrar na conta uma
+vez. Se o esforço falhar por falta de permissão, confira as duas orientações.
+Em uma atividade de teste, mova a pasta temporariamente e reabra o seletor.
+Escolha um modelo e um nível de esforço e clique em Aplicar. Confira que
+Rascunhos continua indisponível e que o envio fica bloqueado. Restaure a pasta
+original e confirme que a listagem de arquivos e o envio voltam a funcionar.
 No OpenCode, selecione Enhanced com esforço alto e atrase a consulta de
 Plain. Confira a espera e o retorno ao esforço padrão após a resposta.
 Em alto contraste com movimento reduzido, confira a abertura do indicador
@@ -1127,6 +1138,48 @@ edição e os gatilhos dos menus. Em **Menus**, varie apenas o recuo do
 painel e confirme que a altura das opções permanece estável.
 
 Em **Composições → Comandos**, no Claude, digite `/usage` e pressione Enter. Confira o status, feche com Escape e repita com seta para baixo e Enter. Confira a inserção de `/usage-report` sem envio.
+
+## Avisos de sessão
+
+Em **Composições → Atividades**, abra **Busca** e confira o destaque
+em **Testar atalhos**. Selecione a sessão pelo teclado. Confira a leitura
+da linha, o foco, o alto contraste e o movimento reduzido nos dois idiomas.
+Nas seis paletas, confira o contraste do título da atividade selecionada
+e de **Aprovação pendente** com o destaque na intensidade máxima.
+
+No Electron, abra a segunda sessão de uma atividade e troque de atividade.
+Termine um turno da primeira sessão. Ao voltar, a segunda continua aberta
+e a primeira pisca até ser selecionada. Confira a mesma situação com a
+atividade recolhida, abas divididas e janela estreita. Com a janela em
+foco, as sessões visíveis ficam em silêncio. Teste também falha, pergunta,
+aprovação, interrupção e uma fila com duas mensagens.
+
+Em **Composições → Notificações do sistema**, percorra as quatro opções
+pelo teclado nos dois idiomas. Confira a descrição e a largura do seletor.
+No Electron, abra **Configurações → Sessões**. Com **Atividade fora de
+foco**, confira os avisos ao trocar de atividade e ao abrir **Arquivadas**
+sem selecionar uma atividade. Nessa tela, o aviso da conversa anterior
+deve permanecer até a leitura. Clique na notificação e confirme que ela
+abre a sessão. Com **Sessão fora de foco**, teste outra sessão da mesma
+atividade e depois duas conversas visíveis lado a lado. Selecione
+**Desativadas**, minimize a janela e confira que apenas as listas avisam.
+Reabra o Mirai, verifique a escolha salva e restaure o padrão **Mirai
+fora de foco**. A troca de opção deve manter os destaques sem repetir avisos.
+
+Minimize o Mirai e clique na notificação do sistema. Confira a restauração
+da janela, a sessão aberta e o fim do destaque. Repita com a entrega
+bloqueada e verifique a lista. Reabra o aplicativo e confirme que o
+histórico não produz avisos antigos.
+
+No Windows, confira o nome **Mirai** e a andorinha no cabeçalho do
+aviso. Troque de tema sem reiniciar, gere outro aviso e compare o
+ícone com **Ações → Marca**. Repita com destaque personalizado e após
+reabrir. Teste a instalação e o `npm start` com temas diferentes,
+mantendo separados os dois remetentes nas configurações do Windows.
+
+```sh
+node --test apps/desktop/test/session-notifications.mjs
+```
 
 ## Escolha do alcance
 

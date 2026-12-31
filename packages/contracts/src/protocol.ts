@@ -107,7 +107,7 @@ export function parseEvent(input: unknown): Event {
   return { sequence: input.sequence, operationId: input.operationId, target: input.target, kind: input.kind, payload: input.payload }
 }
 
-export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string; issue?: Message }
+export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; history?:boolean; error?: string; issue?: Message }
 
 export type UpdateAction = 'check'|'notes'|'defer'|'download'|'cancel'|'install'|'retry'
 export type UpdateCheckFailure = 'certificate'|'rate-limit'|'network'|'response'
@@ -139,6 +139,7 @@ export type FirstUseDisposition='pending'|'existing'|'skipped'|'completed'
 export type FirstUseState={status:FirstUseDisposition;autoOpen:boolean}
 
 export interface DesktopApi {
+  focusWindow?: () => Promise<void>
   setTitleBarColors?: (background:string, foreground:string, theme:Theme) => Promise<void>
   firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
   finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>

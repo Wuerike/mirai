@@ -3,10 +3,11 @@ import {ArchiveDaysIssue} from './ArchiveDaysIssue'
 import {AppearanceIssue} from './AppearanceIssue'
 import {inlineAppearance} from './appearanceRecovery'
 import {PendingSession} from './SessionIssue'
+import {NotificationPreference} from './NotificationPreference'
 import {accessField,toolsField,sessionField} from './sessionRetry'
 import {AgentDetectionIssue} from './AgentLoginIssue'
 import { Input, Select, Button, Page, MenuButton, MenuOption } from '../ui'
-import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog,type Settings} from '../../../../packages/contracts/src/catalog'
+import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,notificationField,notificationMode,preferenceCatalog,type Settings} from '../../../../packages/contracts/src/catalog'
 import {isProviderName} from '@mirai/contracts'
 import {SessionCatalog} from './SessionCatalog'
 import {JsonSettings,PreferenceFields,useAdvancedDocument} from "./JsonSettings"
@@ -156,18 +157,22 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
 
 export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;openGuide?:()=>void;filter?:Set<string>}){
  const show=(key:string)=>!filter||filter.has(key)
- const {pending}=useProfile()
+ const {pending,values}=useProfile()
  const notice=(field:string)=>pending[field]&&<PendingSession key={field} field={field} agents={agents}/>
  return <>
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
     <section tabIndex={-1} className="session-models" aria-label={t('firstUseChooseAgent')} data-setting-key="mirai.sessions.defaultAgent">
       <SessionCatalog key={JSON.stringify(agents.target)} provider={defaults.provider} agents={agents} allowReset
         choose={provider=>apply({'mirai.sessions.defaultAgent':provider})}/>
-      {Object.keys(pending).filter(key=>key!==accessField&&key!==toolsField&&sessionField(key,filter)).map(notice)}
+      {Object.keys(pending).filter(key=>key!==accessField&&key!==toolsField&&key!==notificationField&&sessionField(key,filter)).map(notice)}
       {agents.issue&&!agents.checking&&<AgentDetectionIssue settings issue={agents.issue} partial={!!agents.inventory?.clients.some(client=>client.status==='ready')}/>}
       <div className="settings-agent-actions"><Button data-agent-detect-retry aria-live="polite" disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t(agents.checking?'agentSetupDetecting':'agentSetupDetectAgain')}</Button></div>
     </section>
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
+   </SettingsGroup>}
+   {show(notificationField)&&<SettingsGroup group="notifications">
+    <NotificationPreference value={notificationMode(values[notificationField])} change={mode=>apply({[notificationField]:mode})}
+      disabled={!!pending[notificationField]} error={notice(notificationField)}/>
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
     <PreferenceRow error={notice(accessField)} resetDisabled={!!pending[accessField]} name="mirai.sessions.accessMode" id="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker id="mirai.sessions.accessMode" disabled={!!pending[accessField]} aria-describedby={settingDescription(accessField,!!pending[accessField])} value={defaults.accessMode} onChange={accessMode=>apply({'mirai.sessions.accessMode':accessMode})}/></PreferenceRow>
