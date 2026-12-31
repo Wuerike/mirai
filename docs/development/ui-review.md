@@ -1065,8 +1065,9 @@ do seletor, a ausência de moldura e a atualização do fundo só ao fechar.
 Compare respostas imediatas e demoradas de modelos e esforço. O indicador
 deve aparecer centralizado apenas quando a coluna sem dados esperar 200 ms.
 Em **Catálogo com falhas**, confira um único aviso para os quatro agentes em
-**Todos**. Abra os detalhes, filtre por agente e repita a consulta. Volte a
-**Todos** e confira que o agente recuperado saiu do aviso. Repita as consultas
+**Todos**, com uma orientação de login e outra de permissão. Abra os detalhes,
+filtre por Codex e repita a consulta. Volte a **Todos** e confira que o Codex
+e a orientação de login saíram do aviso. Repita as consultas
 restantes e confira que o aviso desaparece sem alterar a seleção.
 Com um agente que exige login, provoque falhas nas consultas de modelos
 e de esforço. Confira que o aviso único orienta a entrar na conta uma
@@ -1153,6 +1154,8 @@ e a primeira pisca até ser selecionada. Confira a mesma situação com a
 atividade recolhida, abas divididas e janela estreita. Com a janela em
 foco, as sessões visíveis ficam em silêncio. Teste também falha, pergunta,
 aprovação, interrupção e uma fila com duas mensagens.
+Com dois pedidos pendentes na mesma sessão fora de vista, expire o mais
+recente. Confira que o anterior continua destacado sem novo aviso do sistema.
 
 Em **Composições → Notificações do sistema**, percorra as quatro opções
 pelo teclado nos dois idiomas. Confira a descrição e a largura do seletor.
@@ -1160,7 +1163,9 @@ No Electron, abra **Configurações → Sessões**. Com **Atividade fora de
 foco**, confira os avisos ao trocar de atividade e ao abrir **Arquivadas**
 sem selecionar uma atividade. Nessa tela, o aviso da conversa anterior
 deve permanecer até a leitura. Clique na notificação e confirme que ela
-abre a sessão. Com **Sessão fora de foco**, teste outra sessão da mesma
+abre a sessão. Se outra sessão da mesma atividade tiver um aviso, confira
+que apenas essa sessão continua piscando e o cabeçalho parou.
+Com **Sessão fora de foco**, teste outra sessão da mesma
 atividade e depois duas conversas visíveis lado a lado. Selecione
 **Desativadas**, minimize a janela e confira que apenas as listas avisam.
 Reabra o Mirai, verifique a escolha salva e restaure o padrão **Mirai

@@ -167,6 +167,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const visibleActivity=browsing && !activityFormVisible && !guideOpen ? scopeId : undefined
   const {alerts,openActivity}=useSessionNotifications(environments,sessions,activities,
     notificationMode(settingsValues[notificationField]),visibleActivity,visibleActivity?strip:undefined,size.allowSplit,target=>{
+      const group=sessionGroups.get(stripKey(target))
+      if(group)openActivity(group.open)
       setCollapsedActivity(undefined)
       navigate(target)
     })

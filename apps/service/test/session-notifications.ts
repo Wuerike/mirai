@@ -79,6 +79,23 @@ test('Avisos · perguntas e aprovações expiram, mesmo quando o turno termina n
   }
 })
 
+test('Avisos · ao expirar o último pedido, o anterior não lido volta sem nova notificação',()=>{
+  for(const sameBatch of [true,false]){
+    const {append,refresh}=stream()
+    append('chat.request',{requestId:'a',kind:'approval',state:'pending'})
+    if(!sameBatch)assert.deepEqual(refresh(),['approvalPending',1])
+    append('chat.request',{requestId:'b',kind:'question',state:'pending'})
+    assert.deepEqual(refresh(),['questionPending',1])
+    append('chat.request',{requestId:'b',kind:'question',state:'expired'})
+    assert.deepEqual(refresh(),['approvalPending',0])
+    assert.deepEqual(refresh(true),[undefined,0])
+    append('chat.request',{requestId:'c',kind:'question',state:'pending'})
+    assert.deepEqual(refresh(),['questionPending',1])
+    append('chat.request',{requestId:'c',kind:'question',state:'answered'})
+    assert.deepEqual(refresh(),[undefined,0])
+  }
+})
+
 test('Avisos · encerramento, nova conversa e arquivamento descartam avisos',()=>{
   for(const end of ['session.ended','session.reset','workspace.archived']){
     const {append,refresh}=stream()

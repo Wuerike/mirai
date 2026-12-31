@@ -71,6 +71,21 @@ test('Avisos preservam a sessão aberta e por padrão só chamam o sistema em se
   assert.equal(await app.eval(()=>document.querySelectorAll('[data-session-alert]').length),0)
 })
 
+test('Responder à pergunta mantém a aprovação não lida sem repetir o aviso do sistema',async t=>{
+  const {app,call,wait,second,send}=await setup(t)
+  await app.minimize()
+  await wait(()=>!document.hasFocus())
+  await send(second,'NAME approval')
+  await wait(()=>window.notifications.length===1 && !!document.querySelector('.nav-session[data-session-alert="approvalPending"]'))
+  await send(second,'NAME question')
+  await wait(()=>window.notifications.length===2 && !!document.querySelector('.nav-session[data-session-alert="questionPending"]'))
+  const {events}=await call('events.read',{after:0},{environmentId:second.environmentId})
+  const question=events.find(event=>event.kind==='chat.request' && event.payload.kind==='question')
+  await call('chat.respond',{requestId:question.payload.requestId,answers:{'Formato?':'Texto'}},second)
+  await wait(()=>window.notifications[1].closed && !!document.querySelector('.nav-session[data-session-alert="approvalPending"]'))
+  assert.equal(await app.eval(()=>window.notifications.length),2)
+})
+
 test('Avisos do sistema respeitam a escolha por atividade, por sessão ou desativada',async t=>{
   const {app,call,wait,click,first,second,send}=await setup(t)
   const field='mirai.sessions.systemNotifications'
@@ -112,6 +127,8 @@ test('Avisos do sistema respeitam a escolha por atividade, por sessão ou desati
   await wait(()=>window.notifications.length===1)
   await app.eval(()=>window.notifications[0].onclick())
   await wait(()=>window.notifications[0].closed && !!document.querySelector('.nav-session[data-session-alert]'))
+  assert.equal(await app.eval(()=>document.querySelector('.nav-activity-link[aria-current]').hasAttribute('data-session-alert')),false)
+  assert.ok(await app.eval(()=>document.querySelectorAll('.nav-session')[1].hasAttribute('data-session-alert')))
   // The archive's empty state hides the current activity, even though its tabs are retained.
   await click('.activity-rail > button:nth-child(3)')
   await wait(()=>!!document.querySelector('.activity-rail > button:nth-child(3)[aria-current]') && !document.querySelector('.workspace-panes'))

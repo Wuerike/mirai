@@ -204,7 +204,8 @@ export function CatalogoComFalhas(){
       <RecoveryLayer localSource>
         <ModelCatalogPanel confirmed={confirmed} selection={selection} initialFilter="all"
           agents={providers.map(id=>{
-            const issue=failed.includes(id)?modelFailure(id,'chat.models',new Error()):undefined
+            const code=id==='codex'?'codexCatalogAuth':id==='copilot'?'EACCES':'serviceDisconnected'
+            const issue=failed.includes(id)?modelFailure(id,'chat.models',Object.assign(new Error(),{code})):undefined
             const cached=id==='codex'||id==='copilot'
             return {id,label:providerNames[id],issue,state:issue&&!cached?'error':'ready',
               message:issue?t('defaultModelCatalogError'):undefined,

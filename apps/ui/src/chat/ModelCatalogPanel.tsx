@@ -5,7 +5,6 @@ import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactN
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
-import {formats} from '../ui/format'
 import {initialPickerFilter,toggleModelFavorite,useFavoriteState,reloadFavorites,restartFavorites} from '../settings/modelFavorites'
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
@@ -140,11 +139,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
   const reports=failed.map(agent=>agent.issue)
   if(effortFailure)reports.push(effortFailure)
   const [firstIssue,...related]=reports
-  const sameAgent=effortFailure&&failed.length===1&&failed[0].id===selection.model.provider
-  const groupedMessage=sameAgent?combinedCatalogFailure(failed[0].label,reports):related.length?[
-    t('pickerCatalogFailedFor',formats().list.format(failed.map(agent=>agent.label))),
-    effortFailure&&t('pickerEffortFailedFor',pickerAgentName(selection.model.provider)),
-  ].filter(Boolean).join(' '):undefined
+  const groupedMessage=related.length?combinedCatalogFailure(failed.map(agent=>agent.label),
+    effortFailure&&pickerAgentName(selection.model.provider),reports):undefined
   const lookup=!needsModel&&loadingEffort&&!efforts.length?modelKey(selection.model):undefined
   const [slowLookup,setSlowLookup]=useState<string>()
   useEffect(()=>{

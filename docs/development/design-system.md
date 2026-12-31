@@ -129,9 +129,9 @@ e com níveis de esforço.
 Em [Catálogo com falhas](../../apps/ui/src/ui/Actions.stories.tsx), o seletor
 reúne as consultas que falharam em um aviso com os nomes dos agentes visíveis.
 Indique uma vez se há opções anteriores. **Tentar de novo** repete as consultas
-listadas e **Ver detalhes** reúne os diagnósticos. Ao filtrar por agente,
-preserve a orientação específica dele. Se a consulta de modelos e a de
-esforço falharem juntas, mostre cada orientação distinta uma vez.
+listadas e **Ver detalhes** reúne os diagnósticos. Em **Todos** e ao filtrar
+por agente, mostre uma vez cada orientação distinta para as falhas visíveis
+de modelos e de esforço.
 
 O [catálogo de preferências](../../apps/ui/src/settings/DefaultModelCatalog.tsx)
 usa a busca, as linhas e os níveis de esforço do compositor.
@@ -2010,7 +2010,8 @@ atividade interrompe o destaque do cabeçalho e preserva a última aba.
 A sessão que gerou o aviso continua piscando até ficar visível. Em uma
 divisão, considere todas as conversas exibidas. Na faixa compacta, considere
 apenas a aba selecionada. Ler uma pergunta ou aprovação preserva o pedido
-até que seja resolvido.
+até que seja resolvido. Se o pedido mais recente expirar, mantenha o destaque
+de outro pedido ainda pendente e não lido, sem repetir o aviso do sistema.
 
 Em **Configurações → Sessões → Notificações do sistema**, a preferência
 do perfil determina quando enviar um aviso ao sistema.
@@ -2026,8 +2027,9 @@ do perfil determina quando enviar um aviso ao sistema.
 
 O aviso mostra os nomes da atividade e da sessão. Um lote resume apenas
 as sessões que atendem à preferência. Clicar restaura a janela e abre a
-primeira sessão do aviso. Trocar a preferência preserva os destaques nas
-listas e não repete eventos antigos. O sistema controla o som.
+primeira sessão do aviso. O cabeçalho da atividade para de piscar e as
+demais sessões não lidas mantêm o destaque. Trocar a preferência preserva os
+destaques nas listas e não repete eventos antigos. O sistema controla o som.
 
 Confira o [roteiro de avisos](ui-review.md#avisos-de-sessão).
 

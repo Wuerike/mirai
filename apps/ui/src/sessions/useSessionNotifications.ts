@@ -12,7 +12,7 @@ export function useSessionNotifications(environments:EnvironmentView[], sessions
   const visible=useMemo(()=>visibleChats(strip,allowSplit),[strip,allowSplit])
   const cursors=useRef(new Map<string,number>())
   const [alerts,setAlerts]=useState(new Map<string,SessionNotice>())
-  const notification=useRef<{key:string; notice:Notification}|undefined>(undefined)
+  const notification=useRef<{key:string; sequence:number; notice:Notification}|undefined>(undefined)
 
   const open=useEffectEvent((key:string)=>{
     const session=sessions.find(s=>s.key===key)
@@ -23,10 +23,10 @@ export function useSessionNotifications(environments:EnvironmentView[], sessions
   const refresh=useEffectEvent(()=>{
     const focused=document.hasFocus() && !document.hidden
     const {next,fresh}=sessionNotices(alerts,cursors.current,environments,sessions,activities,focused?visible:new Set())
-    if(next.size!==alerts.size || fresh.length)setAlerts(next)
+    if(next.size!==alerts.size || [...next].some(([key,alert])=>alerts.get(key)!==alert))setAlerts(next)
     const eligible=fresh.filter(item=>shouldNotifySystem(mode,focused,activityKey,item.target))
     const current=notification.current
-    if(current && (mode==='off' || !next.has(current.key) || eligible.length)){
+    if(current && (mode==='off' || next.get(current.key)?.sequence!==current.sequence || eligible.length)){
       current.notice.close()
       notification.current=undefined
     }
@@ -36,7 +36,7 @@ export function useSessionNotifications(environments:EnvironmentView[], sessions
     const title=eligible.length>1 ? t('sessionAlerts',eligible.length) : t(first.reason)
     try{
       const notice=new Notification(title,{body:`${first.activity} · ${first.session}`,tag:'mirai-sessions'})
-      notification.current={key,notice}
+      notification.current={key,sequence:first.sequence,notice}
       notice.onclick=()=>{if(notification.current?.notice===notice)open(key)}
     }catch{
       // OS notifications are optional. The sidebar remains the source of unread state.

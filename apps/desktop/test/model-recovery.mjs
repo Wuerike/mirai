@@ -57,7 +57,7 @@ test('Model picker groups failed agents and retries only the visible failures',a
   await t.waitFor(async()=>{
     const notices=await messages()
     assert.equal(notices.length,1)
-    for(const label of ['Google Antigravity','Codex','GitHub Copilot','OpenCode','Tentar de novo','Ver detalhes','desatualizadas'])
+    for(const label of ['Google Antigravity','Codex','GitHub Copilot','OpenCode','Tentar de novo','Ver detalhes','desatualizadas','Entre na conta do agente'])
       assert.equal(notices[0].split(label).length,2,label)
   })
   await t.waitFor(async()=>assert.ok(await app.eval(s=>{
@@ -82,6 +82,9 @@ test('Model picker groups failed agents and retries only the visible failures',a
   assert.equal(combined.length,1)
   assert.match(combined[0],/modelos e opções de esforço para Codex/)
   assert.equal(combined[0].match(/Entre na conta do agente/g)?.length,1)
+  await click('[data-filter=all]')
+  assert.equal((await messages())[0].match(/Entre na conta do agente/g)?.length,1)
+  await click('.picker-wide-agents [data-filter=codex]')
   await app.eval(()=>{window.effortCause='EACCES'})
   await click('[data-effort-retry]')
   await t.waitFor(async()=>{
@@ -90,6 +93,11 @@ test('Model picker groups failed agents and retries only the visible failures',a
     assert.match(notices[0],/Entre na conta do agente/)
     assert.match(notices[0],/Confira as permissões do agente/)
   })
+  await click('[data-filter=all]')
+  const all=await messages()
+  assert.equal(all.length,1)
+  assert.equal(all[0].match(/Entre na conta do agente/g)?.length,1)
+  assert.equal(all[0].match(/Confira as permissões do agente/g)?.length,1)
   await click('.picker-wide-agents [data-filter=claude]')
   await app.eval(()=>{window.failedAgents=['copilot'];window.retries=[]})
   await click('[data-filter=all]')

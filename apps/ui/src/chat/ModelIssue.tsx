@@ -4,6 +4,7 @@ import {t} from '../settings/text'
 import {Details} from '../tabs/TabRecoveryNotice'
 import type {ActionReport} from '../tabs/tabRecovery'
 import {Notice,Button} from '../ui'
+import {formats} from '../ui/format'
 
 function causeHint({cause}:ActionReport){
   switch(cause){
@@ -26,9 +27,12 @@ function hint(issue:ActionReport,effort:boolean){
     operation==='handoff.prepare'?'modelPrepareHint':'modelConfigRefused')
 }
 
-export function combinedCatalogFailure(agent:string,reports:ActionReport[]){
+export function combinedCatalogFailure(agents:string[],effortAgent:string|undefined,reports:ActionReport[]){
+  const summary=agents.length===1&&agents[0]===effortAgent
+    ? t('pickerModelsAndEffortFailed',effortAgent)
+    : [t('pickerCatalogFailedFor',formats().list.format(agents)),effortAgent&&t('pickerEffortFailedFor',effortAgent)].filter(Boolean).join(' ')
   const hints=new Set(reports.map(causeHint))
-  return [t('pickerModelsAndEffortFailed',agent), ...Array.from(hints,key=>key&&t(key))].filter(Boolean).join(' ')
+  return [summary,...Array.from(hints,key=>key&&t(key))].filter(Boolean).join(' ')
 }
 
 export function ModelIssue({issue,related,message,recover,stale=false,busy=false,effort=false,retryId}:{
