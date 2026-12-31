@@ -1,4 +1,6 @@
+import { isOfficialTheme } from '../../../packages/contracts/src/themes'
 import {confirmWindowClose} from './closeWindow'
+import { windowsAppId } from './windowsIcon'
 import { iconPath, updateWindowIcon } from './windowIcon'
 import {PreferenceExports} from './preferenceExports'
 import {Preferences} from "./preferences"
@@ -35,7 +37,7 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
 }
 if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
 // Keep electron . separate from the installed shortcut and its taskbar icon.
-if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.mirai.desktop' : 'dev.mirai.desktop.development')
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId)
 app.on('before-quit', event => {
   if (!prepared && updates?.controller.snapshot().preparing) return event.preventDefault()
   quitting = true
@@ -47,11 +49,21 @@ function verified(event: IpcMainInvokeEvent) {
   assertSender(event.senderFrame, event.sender.mainFrame, origin)
   return subscriptions
 }
+const waitingForIcon = new WeakSet<BrowserWindow>()
 function openWindow() {
   const window = new BrowserWindow({
     ...windowOptions(join(__dirname, 'preload.cjs'), language.value, language.defaultLocale),
     icon: iconPath,
+    show: process.platform !== 'win32',
   })
+  // Let Explorer see the profile icon when it first groups the window. Never
+  // leave the app hidden if the renderer fails before loading preferences.
+  if (process.platform === 'win32') {
+    const fallback = setTimeout(() => window.show(), 3000)
+    waitingForIcon.add(window)
+    window.once('show', () => { waitingForIcon.delete(window); clearTimeout(fallback) })
+    window.once('closed', () => clearTimeout(fallback))
+  }
   // Keep the application menu hidden while preserving its keyboard shortcuts.
   window.setMenuBarVisibility(false)
   const contents = window.webContents
@@ -179,13 +191,14 @@ app.whenReady().then(async () => {
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   ipcMain.handle("preferences:pair",(event,base,next,strict)=>{verified(event);return preferences.savePair(base,next,strict===true)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
-  if (process.platform !== 'darwin') ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor, accent) => {
+  ipcMain.handle('mirai:titleBarColors', (event, color, symbolColor, theme) => {
     verified(event)
-    if (![color, symbolColor, accent].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
+    if (!isOfficialTheme(theme) || ![color, symbolColor].every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value))) return
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window) return
-    window.setTitleBarOverlay({ color, symbolColor })
-    updateWindowIcon(window, accent)
+    if (process.platform !== 'darwin') window.setTitleBarOverlay({ color, symbolColor })
+    updateWindowIcon(window, theme)
+    if (waitingForIcon.has(window)) window.show()
   })
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})

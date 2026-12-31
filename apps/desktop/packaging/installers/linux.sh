@@ -13,8 +13,8 @@ chmod -R go-w,a+rX "$stage/opt/mirai"
 chmod 755 "$stage/opt/mirai/resources/app/desktop/linux-update.cjs"
 chmod 4755 "$stage/opt/mirai/chrome-sandbox"
 ln -s /opt/mirai/Mirai "$stage/usr/bin/mirai"
-install -Dm644 "$product/resources/app/ui/mirai.svg" "$stage/usr/share/icons/hicolor/scalable/apps/dev.mirai.svg"
-install -Dm644 "$product/resources/app/ui/mirai.png" "$stage/usr/share/icons/hicolor/512x512/apps/dev.mirai.png"
+install -Dm644 "$product/resources/app/desktop/icons/midori-dark/mirai.svg" "$stage/usr/share/icons/hicolor/scalable/apps/dev.mirai.svg"
+install -Dm644 "$product/resources/app/desktop/icons/midori-dark/mirai.png" "$stage/usr/share/icons/hicolor/512x512/apps/dev.mirai.png"
 cat > "$stage/usr/share/applications/dev.mirai.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application

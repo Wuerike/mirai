@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { cp, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 
@@ -27,6 +27,7 @@ export function buildLinuxUpdate(outfile) {
 }
 
 if (import.meta.main) {
+  await cp('apps/desktop/packaging/icons', 'dist/desktop/icons', {recursive:true})
   const runtime='dist/service/acpx-runtime.mjs'
   const requireService=createRequire(new URL('../apps/service/package.json',import.meta.url))
   await build({

@@ -21,8 +21,18 @@ propostas em discussão separadamente das quebras de contrato.
   e densidade e inclua alto contraste. Compare ações equivalentes, como
   fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
   100%, 125%, 150% ou 200% pelo risco.
-- Ao revisar a marca, alterne os temas e personalize a cor de destaque. Confira a pena solta na barra de título e o ícone da janela no Windows e no Linux. O ícone dos instaladores permanece em Midori claro.
-  No Windows com o Mirai instalado, confira se `npm start` abre em um grupo separado na barra de tarefas.
+- Em **Ações → Marca**, alterne os seis temas e compare a andorinha sem fundo
+  na barra de título com o quadrado arredondado do sistema. Personalize o
+  destaque no Electron. Só a marca interna deve mudar de cor. Troque de
+  tema mantendo esse destaque e reabra o app. Confira o ícone do tema na janela do Windows
+  e no Linux e o Dock no macOS. Os instaladores usam Midori escuro.
+  No Windows, execute `node --test apps/desktop/test/window-icon.mjs` após
+  o build. Na instalação normal, compare o Iniciar e a barra de tarefas com
+  e sem fixação, ao mudar o tema e após reabrir. Repita a troca depois que
+  o atualizador reabrir o perfil padrão com `--user-data-dir`. Confira se
+  atalhos com argumentos ou ícones personalizados permanecem intactos.
+  Abra um perfil em outra pasta e confira se os atalhos da instalação
+  permanecem iguais. Repita com `npm start` e confira o grupo separado.
 - Para temas, percorra chat, área densa, formulário, Git, editor, diff e
   terminal. Em `full`, cubra todas as paletas de [Aparência](../../apps/ui/src/settings/appearance.ts).
 - No desktop, considere cliques central e direito, IME, arraste, atalhos,

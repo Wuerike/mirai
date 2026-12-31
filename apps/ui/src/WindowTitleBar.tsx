@@ -25,7 +25,7 @@ export function WindowTitleBar({resetLayout, navigationVisible, toggleNavigation
       const palette=JSON.stringify(appearance())
       if(lastPalette===palette)return
       lastPalette=palette
-      void windowAction('mirai:titleBarColors',()=>setColors(colorOf('--rail').slice(0,7), colorOf('--text').slice(0,7), colorOf('--accent').slice(0,7)))
+      void windowAction('mirai:titleBarColors',()=>setColors(colorOf('--rail').slice(0,7), colorOf('--text').slice(0,7), appearance().preset))
     }
     sync()
     return onAppearance(sync)

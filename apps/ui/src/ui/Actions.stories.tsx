@@ -1,3 +1,4 @@
+import { iconFolder, resolveTheme } from '../../../../packages/contracts/src/themes'
 import {AgentPicker} from '../settings/SessionCatalog'
 import {DefaultModelCatalog} from '../settings/DefaultModelCatalog'
 import {PaneDivider} from '../tabs/PaneDivider'
@@ -303,8 +304,14 @@ export function Divisores(){
 }
 
 export function Marca(){
-  return <div style={{display:'flex',alignItems:'center',gap:'var(--panel-gap)'}}>
-    {[22,30,40,48].map(size=><MiraiMark key={size} size={size}/>)}
+  const icons=import.meta.glob<string>('../../../desktop/packaging/icons/*/mirai.png',{eager:true,query:'?url',import:'default'})
+  const folder=iconFolder(resolveTheme(document.documentElement.dataset.theme))
+  const image=icons[`../../../desktop/packaging/icons/${folder}/mirai.png`]
+  const row={display:'flex',alignItems:'center',gap:'var(--space-6)'}
+  return <div className="stack">
+    <div style={row}>{[22,30,40,48].map(size=><MiraiMark key={size} size={size}/>)}</div>
+    <div style={row}>{[16,24,32,64].map(size=>
+      <img key={size} src={image} width={size} height={size} alt=""/>)}</div>
   </div>
 }
 

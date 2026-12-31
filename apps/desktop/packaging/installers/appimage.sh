@@ -21,7 +21,7 @@ const config=JSON.parse(readFileSync(file))
 writeFileSync(file,JSON.stringify({...config,manualInstall:true}))
 JS
 ln -s Mirai AppRun
-cp resources/app/ui/mirai.png dev.mirai.png
+cp resources/app/desktop/icons/midori-dark/mirai.png dev.mirai.png
 ln -s dev.mirai.png .DirIcon
 cat > dev.mirai.desktop <<'DESKTOP'
 [Desktop Entry]

@@ -1,10 +1,10 @@
+import type { Theme } from '../../../packages/contracts/src/themes'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { isMessage, type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamUpdate } from '@mirai/contracts'
 import { updateApi } from './updates/ipc'
 
 const api = {
-  setTitleBarColors: process.platform === 'darwin' ? undefined :
-    (background:string, foreground:string, accent:string) => ipcRenderer.invoke('mirai:titleBarColors',background,foreground,accent),
+  setTitleBarColors: (background:string, foreground:string, theme:Theme) => ipcRenderer.invoke('mirai:titleBarColors',background,foreground,theme),
   firstUse:(legacy=false)=>ipcRenderer.invoke("preferences:firstUse",legacy),
   finishFirstUse:(status:"skipped"|"completed")=>ipcRenderer.invoke("preferences:finishFirstUse",status),
   exportPreferences:(doc:string,text:string,id:string)=>ipcRenderer.invoke('preferences:export',doc,text,id),

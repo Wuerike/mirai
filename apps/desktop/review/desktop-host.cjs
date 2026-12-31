@@ -64,10 +64,17 @@ async function start() {
   window.setMenuBarVisibility(false)
   // Windows can clamp the initial bounds to the runner's display.
   if(!visible)window.setContentSize(options.width,options.height)
-  if(process.platform!=='darwin')ipcMain.handle('mirai:titleBarColors',(event,color,symbolColor,accent)=>{
+  const icons = {}
+  if (process.platform === 'win32') {
+    const setIcon = window.setIcon.bind(window)
+    const setDetails = window.setAppDetails.bind(window)
+    window.setIcon = path => { setIcon(path); icons.image = path }
+    window.setAppDetails = details => { setDetails(details); icons.taskbar = details.appIconPath }
+  }
+  ipcMain.handle('mirai:titleBarColors',(event,color,symbolColor,theme)=>{
     if(existsSync(join(dir,'fail-title-colors')))throw Error('SECRET /private-folder/colors')
-    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({color,symbolColor})
-    updateWindowIcon(BrowserWindow.fromWebContents(event.sender),accent,resolve('dist/ui/mirai.png'))
+    if(process.platform!=='darwin')BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({color,symbolColor})
+    updateWindowIcon(BrowserWindow.fromWebContents(event.sender),theme,resolve('dist/desktop/icons'))
   })
   window.webContents.setFrameRate(60)
   const environment=(id,path)=>({id,connect:async()=>{
@@ -221,6 +228,7 @@ async function start() {
         else window.setContentSize(...value)
         if(visible)window.setPosition(0,0)
       }
+      if(action==='windowIcons')result=icons
       if(action==='x11WindowId')result=window.getNativeWindowHandle().readUInt32LE(0)
       if(action==='closeProbe'){
         const boxes=[],responses=[]

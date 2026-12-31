@@ -16,7 +16,7 @@ OutputBaseFilename=Mirai-{#AppVersion}-windows-x64
 Compression=lzma2/fast
 SolidCompression=yes
 
-SetupIconFile=..\icons\mirai.ico
+SetupIconFile=..\icons\midori-dark\mirai.ico
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -1,3 +1,5 @@
+import {defaultTheme} from './themes.ts'
+export {themeLabels,defaultTheme,officialThemes,isOfficialTheme,resolveTheme} from './themes.ts'
 import {validArchiveDays,accessModes,effortLevels,providerNames,type ProviderName} from './protocol.ts'
 import {validRule} from './bindings.ts'
 import {supportedLocales,type Locale} from './i18n/messages.ts'
@@ -39,15 +41,6 @@ const agentPreferences=Object.fromEntries((Object.keys(providerNames) as Provide
   description:localized(`Nível de raciocínio nas novas sessões de ${providerNames[provider]}.`,`Reasoning level in new ${providerNames[provider]} sessions.`),defaultValue:'default',options:effortLevels}]
 ])) as Record<AgentPreferenceKey,PreferenceDefinition>
 
-export const themeLabels={
- light:'midoriLight',dark:'midoriDark',
- 'sumire-light':'sumireLight','sumire-dark':'sumireDark',
- 'sakura-light':'sakuraLight','sakura-dark':'sakuraDark',
-} as const
-export const defaultTheme='dark' satisfies keyof typeof themeLabels
-export const officialThemes=Object.keys(themeLabels) as (keyof typeof themeLabels)[]
-export const isOfficialTheme=(id:unknown):id is typeof officialThemes[number]=>officialThemes.some(theme=>theme===id)
-export const resolveTheme=(id:unknown)=>isOfficialTheme(id)?id:defaultTheme
 export const preferenceCatalog = {
  ...agentPreferences,
  'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace',validate:fontFamily},

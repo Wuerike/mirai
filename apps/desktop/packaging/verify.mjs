@@ -1,3 +1,4 @@
+import { iconFolder, officialThemes } from '../../../packages/contracts/src/themes.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { access,lstat,open,readdir,readFile } from 'node:fs/promises'
@@ -31,6 +32,9 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   await verifyPackContents(contents)
   await binary(executable,platform,arch)
   for(const file of ['package.json','desktop/main.cjs','desktop/preload.cjs','ui/index.html','ui/mirai.svg','ui/mirai.png']) await access(join(resources,'app',file))
+  for (const theme of officialThemes) {
+    for (const format of ['svg','png','ico']) await access(join(resources,'app/desktop/icons',iconFolder(theme),'mirai.'+format))
+  }
   assert.equal(JSON.parse(await readFile(join(resources,'app','package.json'))).version,version)
   await verifyUpdateBundle(join(resources,'app','desktop'),platform,config)
   if (platform === 'darwin') {

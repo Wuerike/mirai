@@ -1,3 +1,4 @@
+import type { Theme } from './themes.ts'
 import { isMessage, type Message, appError } from "./messages.ts"
 import type { Locale } from './i18n/index.ts'
 export * from './messages.ts'
@@ -138,7 +139,7 @@ export type FirstUseDisposition='pending'|'existing'|'skipped'|'completed'
 export type FirstUseState={status:FirstUseDisposition;autoOpen:boolean}
 
 export interface DesktopApi {
-  setTitleBarColors?: (background:string, foreground:string, accent:string) => Promise<void>
+  setTitleBarColors?: (background:string, foreground:string, theme:Theme) => Promise<void>
   firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
   finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>
   exportPreferences?: (doc:'settings'|'keys',text:string,operationId:string)=>Promise<PreferenceExportResult>

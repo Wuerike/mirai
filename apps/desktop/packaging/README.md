@@ -11,7 +11,13 @@ Use o sistema e a arquitetura de destino. Na raiz do projeto, com Node 24.21.0, 
 
 Para gerar o AppImage em Linux x64, execute `npm run installer:appimage`. O build verifica o SHA-256 do runtime e inclui o mesmo serviço do pacote Debian. Na primeira execução o serviço prepara a pasta de atividades. O AppImage precisa de suporte ao sandbox do Chromium e FUSE ou extração com `--appimage-extract-and-run`. Ele consulta a versão pelo manifesto assinado e abre a release para atualização manual. Confira o arquivo em `SHA256SUMS` e mantenha a permissão de execução ao substituí-lo.
 
-O ícone do aplicativo usa o Giro em Maré. O build do Windows incorpora o ICO no executável e no instalador. O macOS usa ICNS no bundle. Os builds locais do macOS usam assinatura ad hoc. Publicação com Developer ID e notarização Apple, ou assinatura Authenticode no Windows, exige credenciais do distribuidor.
+Os ícones de sistema ficam em [icons](icons/), com uma pasta por tema. O executável e o instalador do Windows, o bundle do macOS e os lançadores do Linux usam Midori escuro por padrão.
+
+Ao adicionar um tema ou alterar a marca, execute `npm run generate:icons` na raiz em uma sessão gráfica. O [script](../../../scripts/generate-icons.mjs) lê [os temas oficiais](../../../packages/contracts/src/themes.ts), aplica as cores de [tokens.css](../../ui/src/styles/tokens.css) à [andorinha](../../ui/public/mirai.svg) e grava SVG, PNG e ICO por tema. Também gera o ICNS do tema padrão. Confira **Ações → Marca** no Storybook e inclua os arquivos gerados no Git. O build copia os arquivos prontos para `dist/desktop/icons`.
+
+No Windows, o Mirai informa ao grupo da janela o caminho do ICO do tema. No perfil padrão da instalação, o Mirai também atualiza os atalhos padrão do Iniciar e da barra de tarefas que apontam para o mesmo executável, inclusive após a reabertura pelo atualizador. O Mirai preserva atalhos com argumentos ou ícones personalizados. O modo de desenvolvimento e os perfis em outras pastas preservam todos os atalhos da instalação.
+
+Os builds locais do macOS usam assinatura ad hoc. Publicação com Developer ID e notarização Apple, ou assinatura Authenticode no Windows, exige credenciais do distribuidor.
 
 Instale Git e o VS Code no ambiente em que pretende usá-los. Instale o cliente oficial separadamente. Em **Configurações → Sessões**, use **Detectar novamente** e faça login se necessário. O pacote inclui Node, PTY e DuckDB. O serviço aceita os caminhos absolutos `MIRAI_CODEX_PATH`, `MIRAI_CLAUDE_PATH`, `MIRAI_COPILOT_PATH`, `MIRAI_OPENCODE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 

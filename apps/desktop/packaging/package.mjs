@@ -79,7 +79,7 @@ try {
   await cp(join(licenseSource,'LICENSE'),join(destination,'LICENSE'))
   const [product]=await packager({dir:app,out:join(root,'dist','packages'),name:'Mirai',platform,arch,
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
-    ...(platform==='linux' ? {} : {icon:join(root,'apps/desktop/packaging/icons/mirai')}),
+    ...(platform==='linux' ? {} : {icon:join(root,'apps/desktop/packaging/icons/midori-dark/mirai')}),
     ...(platform==='darwin' ? {
       afterCopyExtraResources:update.manualInstall ? [] : [prepareMacUpdate],
       osxSign:{identity:macSigning().application,identityValidation:!!update.teamID,continueOnError:false,
