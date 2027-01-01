@@ -27,19 +27,6 @@ export function imageBytes(result:{size?:unknown;base64?:unknown}){
   return bytes
 }
 
-/** A path written in a document, such as `../img/a.png`, from the document's own folder; undefined when it leaves the area. */
-export function relativePath(document:string,src:string) {
-  let path:string
-  try{path=decodeURIComponent(src.split(/[?#]/)[0])}catch{return undefined}
-  if(!path||/^[a-z][a-z\d+.-]*:|^\/|[\\\0]/i.test(path))return undefined
-  const parts=document.split('/').slice(0,-1)
-  for(const part of path.split('/')) {
-    if(part==='..') {if(!parts.length) return undefined;parts.pop()}
-    else if(part && part!=='.') parts.push(part)
-  }
-  return parts.join('/')
-}
-
 function bytes(size:number) {
   return size<1024 ? `${size} B` : size<2**20 ? `${(size/1024).toFixed(1)} KB` : `${(size/2**20).toFixed(1)} MB`
 }

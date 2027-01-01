@@ -261,6 +261,30 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   },[drawer,navCollapsed,explorerCollapsed,workspace])
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
   const panelId=tab && tabPanelId(tabKey(tab))
+  const [linkedPanel,focusLink]=useState<string>()
+  useLayoutEffect(()=>{
+    if(!linkedPanel)return
+    focusLink(undefined)
+    if(panelId!==linkedPanel)return
+    const panel=document.getElementById(panelId)
+    if(!panel)return
+    panel.focus({preventScroll:true})
+    // Wait for the lazy editor only while the destination still owns focus.
+    const observer=new MutationObserver(ready)
+    function ready(){
+      const editor=panel?.querySelector<HTMLElement>('.md-document,.code-editor [role=textbox],.editor-fallback textarea')
+      if(!editor)return
+      stop()
+      if(document.activeElement===panel)editor.focus({preventScroll:true})
+    }
+    function stop(){
+      observer.disconnect()
+      panel?.removeEventListener('blur',stop)
+    }
+    panel.addEventListener('blur',stop)
+    observer.observe(panel,{subtree:true,childList:true})
+    ready()
+  },[linkedPanel,panelId])
   const restoreAfterCheck=useRef<string>(undefined)
   function retryFolder(){
     restoreAfterCheck.current=scopeId
@@ -691,6 +715,15 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
       }}/>
     if(item.kind==='file')return <FileView file={item} destinations={snippetDestinations}
+      openFile={(path,background)=>{
+        const file={kind:'file' as const,target:item.target,path}
+        if(background){
+          if(scope)void update(scope,{open:file,group,background:true})
+        }else{
+          focusLink(tabPanelId(tabKey(file)))
+          open(file)
+        }
+      }}
       onSnippet={session=>{
         focusComposer.current=session.key
         navigate(session.target)

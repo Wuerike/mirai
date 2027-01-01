@@ -4,6 +4,40 @@ Este contrato cobre leitura, edição, cópia, gravação, pesquisa e prévias d
 
 [Implementação](../../../../apps/ui/src/files/MarkdownEditor.tsx) · [Histórias](../../../../apps/ui/src/files/Editor.stories.tsx) · [Revisão](../review/scenarios/editor.md) · [Padrão de recuperação](../patterns/recovery.md)
 
+## Links e seções
+
+[Composições → Seções e links](../../../../apps/ui/src/files/Editor.stories.tsx) · [Como verificar](../review/scenarios/editor.md#links-e-seções)
+
+O clique em um link local abre o arquivo na mesma área da atividade ou
+do projeto e leva o foco ao destino. O botão do meio mantém a aba e o
+foco atuais. Reutilize a aba de um arquivo já aberto. Resolva o caminho
+a partir da pasta do documento, ignorando consulta e fragmento. No código,
+sublinhe links Markdown, atributos `href` e `src` entre aspas e caminhos
+explícitos como `./guia.md` e `../dados.csv`.
+Preserve os parênteses do caminho, inclusive em nomes como `guia(v2).md`.
+No Markdown visual, Tab e Shift+Tab percorrem os links e Enter abre o
+link em foco. Com o cursor no texto, Enter continua editando o documento.
+No código, Alt+Enter abre o caminho sob o cursor quando não há seleção.
+
+No Markdown visual ou em código, clique no título ou na seta para alternar a seção
+até o próximo título do mesmo nível ou superior. Um link dentro do título
+tem prioridade. Reabrir a seção mantém as subseções recolhidas.
+O ProseMirror monta o botão da seta como decoração fora do texto salvo.
+Use esse botão local enquanto o editor precisar controlar o DOM do título.
+Se um atalho substituir a seta em foco, devolva o foco à nova seta ou
+à do título que passou a ocultá-la.
+
+No modo visual, Delete no fim do título recolhido e Backspace no início
+do título seguinte revelam a seção antes de unir blocos. Shift+↓ e Shift+↑
+param nessas bordas. Se uma seleção atravessar conteúdo recolhido, mostre
+os blocos selecionados antes de permitir a edição.
+
+Com foco no editor, pressione Ctrl+K e depois 0 para recolher tudo,
+J para expandir tudo ou um número para recolher o nível correspondente.
+Pode manter Ctrl pressionado. No macOS use Cmd. Os títulos do Markdown
+vão de 1 a 6. Nos demais arquivos de texto use a seta na margem do código
+ou escolha o nível de indentação de 1 a 9.
+
 ## Busca no conteúdo
 
 Importe [useContentFind](../../../../apps/ui/src/ContentFind.tsx) do módulo
@@ -11,6 +45,10 @@ compartilhado. No painel ativo de [Markdown](../../../../apps/ui/src/files/Markd
 e na [conversa](../../../../apps/ui/src/chat/TimelineView.tsx), confira Ctrl/Cmd+F,
 Enter, Shift+Enter e Escape. Preserve o foco dos diálogos abertos.
 Confira o isolamento entre painéis e exercite os dois fluxos no Electron.
+
+No Markdown visual, conte também as ocorrências em seções recolhidas.
+Revele o resultado ativo expandindo apenas os títulos que o ocultam.
+Mantenha o foco no campo de busca até a pessoa sair da busca.
 
 Em conversas virtualizadas, abrir a barra mantém a virtualização. Uma consulta
 monta as linhas necessárias progressivamente e indica espera até os resultados

@@ -1,11 +1,12 @@
 import { Select, Toolbar } from '../ui'
 import { useContentFind } from '../ContentFind'
 import { useTabScroll } from '../tabs/tabViewState'
+import {markdownFolding,markdownSearch} from './markdownFolding'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
-import { createContext, useContext, useId, useLayoutEffect, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { Mermaid } from '../chat/RichBlocks'
 import StarterKit from '@tiptap/starter-kit'
@@ -19,7 +20,7 @@ import { common, createLowlight } from 'lowlight'
 import type { SelectionAnchor } from './editorTypes'
 import { MarkdownSource } from './markdownSource'
 import type { Target } from '@mirai/contracts'
-import {relativePath} from './ImageView'
+import {relativePath,linkGesture,type OpenLink} from './fileLinks'
 import {MarkdownImage} from './MarkdownImage'
 import {MarkdownIssue} from './MarkdownIssue'
 import {applyBlock,runSlash,slashMatches,slashQuery} from './slashRecovery'
@@ -142,7 +143,9 @@ function DocumentCodeBlock(props:NodeViewProps) {
 }
 
 export function markdownExtensions(where:{current:Location}){return [
-      StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
+      StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{
+        openOnClick:false,autolink:true,linkOnPaste:true,HTMLAttributes:{tabindex:'0'},
+      }}),
       // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
       HardBreak.extend({linebreakReplacement:false}),
       CodeBlockLowlight.extend({
@@ -159,13 +162,24 @@ type Failure={cause:'unknown'|'treeItemChanged'|'unconfirmed';open?:Slash}
 const choices=(query:string)=>blocks.filter(block=>slashMatches(query,block.keys,block.label))
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
-export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu,openSource}:{
+export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu,openSource,openFile}:{
+  openFile:OpenLink
   openSource:()=>void
   onSelectionMenu?:(point:SelectionAnchor)=>void
   onSelection?:(selection?:{text:string;anchor:()=>SelectionAnchor})=>void;tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
   useBindings()
-  const where=useRef({target,path,source:openSource})
-  where.current={target,path,source:openSource}
+  const where=useRef({target,path,source:openSource,openFile})
+  where.current={target,path,source:openSource,openFile}
+  function openHref(href:string,background:boolean){
+    const local=relativePath(where.current.path,href)
+    if(local)where.current.openFile(local,background)
+    else if(/^https?:\/\//i.test(href))window.open(href,'_blank','noopener')
+  }
+  const [activate]=useState(()=>linkGesture(openHref))
+  function follow(event:MouseEvent){
+    const anchor=event.target instanceof Element?event.target.closest('a'):null
+    return activate(event,anchor?.getAttribute('href')??undefined,window.getSelection()?.isCollapsed===false)
+  }
   const emitted=useRef(value)
   const front=useRef(splitFrontMatter(value).front)
   const latest=useRef(onChange)
@@ -236,7 +250,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
   }
 
   const editor=useEditor({
-    extensions:markdownExtensions(where),
+    extensions:[...markdownExtensions(where),markdownFolding(tab)],
     content:splitFrontMatter(value).body,
     contentType:'markdown',
     editorProps:{
@@ -260,11 +274,17 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
         if(event.key==='Escape') {paused.current=open.doc;display();return true}
         return false
       },
-      handleClickOn(_view,_pos,_node,_nodePos,event) {
-        // Ctrl+click follows a link, as in VS Code's preview; a plain click places the cursor.
-        const anchor=(event.target as HTMLElement).closest('a')
-        if(anchor && (event.ctrlKey || event.metaKey)) {window.open(anchor.href,'_blank');return true}
-        return false
+      handleDOMEvents:{
+        keydown:(_view,event)=>{
+          if(event.key!=='Enter'||event.isComposing||!(event.target instanceof HTMLAnchorElement))return false
+          event.preventDefault()
+          const href=event.target.getAttribute('href')
+          if(href&&!event.repeat)openHref(href,false)
+          return true
+        },
+        mousedown:(_view,event)=>follow(event),
+        click:(_view,event)=>follow(event),
+        auxclick:(_view,event)=>follow(event),
       },
     },
     onCreate({editor:instance}) {configureMarkdownKeys(instance);source.current=new MarkdownSource(instance,splitFrontMatter(emitted.current).body)},
@@ -317,7 +337,8 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
   },[editor,value])
 
   useTabScroll(scroller,tab,'rich',!!editor)
-  const find=useContentFind(scroller,scroller,!!editor)
+  const search=useMemo(()=>editor?markdownSearch(editor):undefined,[editor])
+  const find=useContentFind(scroller,scroller,!!editor,true,search)
   if(!editor) return null
   return <div className="md-editor">
     <FormattingToolbar editor={editor}/>

@@ -8,7 +8,7 @@ import { arrangement,classify,type LayoutEdit,TabRecovery,type Operation,type Ta
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-export type TabEdit = LayoutEdit | {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string;remember?:boolean} | {reopen:true;key?:string} | {focus:TabGroupId}
+export type TabEdit = LayoutEdit | {open:WorkspaceTab;group?:TabGroupId;background?:boolean} | {select:string} | {close:string;remember?:boolean} | {reopen:true;key?:string} | {focus:TabGroupId}
   | {replace:{from:string;tab:WorkspaceTab}[]}
 function apply(state:TabStrip,edit:Exclude<TabEdit,{reopen:true;key?:string}>):TabStrip {
   if('close' in edit) return removeTab(state,edit.close)
@@ -47,13 +47,15 @@ function apply(state:TabStrip,edit:Exclude<TabEdit,{reopen:true;key?:string}>):T
     if(tab&&tab.target.conversationId!==edit.open.target.conversationId)
       state={...state,tabs:state.tabs.map(value=>value===tab?edit.open:value)}
   }
+  const background='open' in edit && edit.background
+  if(background && existing)return state
   if(existing?.selected===key && existing.id===layout.focus)return state
   const requested='open' in edit && layout.groups.find(group=>group.id===edit.group)
   const focus=existing?.id ?? (requested ? requested.id : layout.focus)
   const tabs=existing || !('open' in edit) ? state.tabs : [...state.tabs,edit.open]
   const groups=layout.groups.map(group=>group.id!==focus ? group :
-    {...group,selected:key,keys:existing ? group.keys : [...group.keys,key]})
-  return withTabLayout({...state,tabs},{...layout,groups,focus})
+    {...group,selected:background ? group.selected : key,keys:existing ? group.keys : [...group.keys,key]})
+  return withTabLayout({...state,tabs},{...layout,groups,focus:background ? layout.focus : focus})
 }
 
 const pending=new Set<Promise<void>>()

@@ -1,7 +1,7 @@
 import { Input } from './ui'
 import {Details} from './tabs/TabRecoveryNotice'
 import type {ActionReport} from './tabs/tabRecovery'
-import {findRanges,findState,highlightMatches,type FindOperation} from './contentMatches'
+import {findRanges,findState,highlightMatches,type FindDisclosure,type FindOperation} from './contentMatches'
 import {Notice,Recovery} from './ui'
 import {Button,IconButton} from './ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
@@ -26,7 +26,7 @@ export function ContentFindIssue({operation,recover}:{operation:FindOperation;re
   </div></Recovery>
 }
 
-export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<HTMLElement|null>,ready=true,searchReady=true) {
+export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<HTMLElement|null>,ready=true,searchReady=true,disclosure?:FindDisclosure) {
   const [open,setOpen]=useState(false)
   const [query,setQuery]=useState('')
   const input=useRef<HTMLInputElement>(null)
@@ -58,10 +58,10 @@ export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<
     window.addEventListener('keydown',key,true)
     return ()=>window.removeEventListener('keydown',key,true)
   },[scope,ready,close])
-  return {open,query,bar:open?<ContentFind root={root} input={input} query={query} setQuery={setQuery} searchReady={searchReady} close={close}/>:null}
+  return {open,query,bar:open?<ContentFind root={root} input={input} query={query} setQuery={setQuery} searchReady={searchReady} disclosure={disclosure} close={close}/>:null}
 }
 
-function ContentFind({root,input,close,query,setQuery,searchReady}:{root:RefObject<HTMLElement|null>;input:RefObject<HTMLInputElement|null>;close:()=>void;query:string;setQuery:(query:string)=>void;searchReady:boolean}){
+function ContentFind({root,input,close,query,setQuery,searchReady,disclosure}:{root:RefObject<HTMLElement|null>;input:RefObject<HTMLInputElement|null>;close:()=>void;query:string;setQuery:(query:string)=>void;searchReady:boolean;disclosure?:FindDisclosure}){
   const [matches,setMatches]=useState<Range[]>([])
   const [index,setIndex]=useState(0)
   const [id]=useState(()=>++nextId)
@@ -85,7 +85,7 @@ function ContentFind({root,input,close,query,setQuery,searchReady}:{root:RefObje
     function fail(){stop();setMatches([]);setFailed(true)}
     const refresh=()=>{
       if(!active)return
-      try{setMatches(findRanges(element,query))}
+      try{setMatches(findRanges(element,query,disclosure))}
       catch{fail()}
     }
     try{
@@ -94,19 +94,20 @@ function ContentFind({root,input,close,query,setQuery,searchReady}:{root:RefObje
       refresh()
     }catch{fail()}
     return stop
-  },[root,query,searchReady,retry,input])
+  },[root,query,searchReady,retry,input,disclosure])
   const active=matches.length?index%matches.length:0
   useLayoutEffect(()=>{
     const match=matches[active]
     if(!match)return
     // Keep keyboard navigation and the count usable when highlights are unsupported.
     try{
+      disclosure?.reveal(match)
       match.startContainer.parentElement?.scrollIntoView({block:'nearest',inline:'nearest'})
       const clear=highlightMatches(id,matches,active)
       setPartial(false)
       return clear
     }catch{setPartial(true)}
-  },[matches,active,id])
+  },[matches,active,id,disclosure])
   const problem=failed?'content.find':partial&&matches.length?'content.highlight':undefined
   const state=findState(query,searchReady,matches.length,problem)
   function move(step:number){if(matches.length)setIndex((active+step+matches.length)%matches.length)}

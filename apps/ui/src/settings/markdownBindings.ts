@@ -1,3 +1,5 @@
+import {foldBindings} from './foldBindings'
+import {foldMarkdown} from '../files/markdownFolding'
 import { Editor,getExtensionField,getSchemaTypeByName,type AnyConfig } from '@tiptap/core'
 import { markdownExtensions } from '../files/MarkdownEditor'
 import { platformKey,mac,type Binding } from './keymap'
@@ -30,7 +32,7 @@ export function collectMarkdownBindings(editor:Editor):Binding[]{
     plugin('tableEditing',[...arrows,...arrows.map(k=>'Shift+'+k),'Backspace','Delete','Mod+Backspace','Mod+Delete'])
     plugin('gapCursor',arrows)
     if(mac())plugin('ProseMirror',['Ctrl+B','Ctrl+F','Ctrl+P','Ctrl+N','Ctrl+H','Ctrl+D'])
-    return entries
+    return [...entries,...foldBindings('markdown',6)]
   }
 }
 
@@ -39,6 +41,9 @@ function register(rows:Binding[]){
  registerShortcutRows('markdown',rows,(rule,row,target)=>{
   const editor=[...editors].find(item=>!item.isDestroyed&&item.view.dom.contains(target))
   if(!editor)return false
+  if(row.command==='editor.unfoldAll')return foldMarkdown(editor,'expand')
+  if(row.command==='editor.foldAll')return foldMarkdown(editor,0)
+  if(row.command?.startsWith('editor.foldLevel'))return foldMarkdown(editor,Number(row.command.at(-1)))
   if(rule.command==='mirai.markdown.bold')return editor.commands.toggleBold()
   return editor.commands.keyboardShortcut(row.defaultKey.replaceAll('+','-').replace('Cmd-','Meta-'))
  })

@@ -86,7 +86,8 @@ import { languageOf } from '../../ui/src/files/languages'
 import { resolveClose } from '../../ui/src/files/closeDraft'
 import { SaveConfirmation,FileDraftEditor,loadEditor,loadUnsaved,draftsKnown,pendingDraft,writeDraft,saveUntitledFile } from '../../ui/src/files/editorDrafts'
 import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
-import { relativePath } from '../../ui/src/files/ImageView'
+import { lineLinks,relativePath } from '../../ui/src/files/fileLinks'
+import { markdownRanges } from '../../ui/src/files/codeFolding'
 import { formatSnippet, markdownSnippet, sourceSnippet } from '../../ui/src/files/snippets'
 import { expand, mentionName, mentionParts, shorten, workspacePath } from '../../ui/src/chat/mentions'
 import { imageType, viewsOf } from '../../ui/src/files/views'
@@ -1038,6 +1039,56 @@ async function tabFixture(t:TestContext){
   const [a,b]=files.map(tabKey)
   return {...queue,...f,service,a,b,target,keys:()=>strips[scope]?.tabs.map(tabKey),issues:()=>issues[scope]}
 }
+
+test('Links no código usam a pasta do documento e ignoram destinos fora da área',()=>{
+  const line='[Intro](../intro%20v2.md#top) <a href="img/a.svg"> ./file.ts [web](https://example.org) ../../outside'
+  const links=[...lineLinks('docs/readme.md',line)]
+  assert.deepEqual(links.map(l=>l.path),['intro v2.md','docs/img/a.svg','docs/file.ts'])
+  assert.deepEqual(links.map(l=>line.slice(l.start,l.end)),['[Intro](../intro%20v2.md#top)','img/a.svg','./file.ts'])
+  for(const href of ['%2e%2e/%2e%2e/secret','file:///etc/example','%ZZ','/root','#anchor']){
+    assert.equal(relativePath('docs/readme.md',href),undefined)
+  }
+})
+
+test('Links no código mantêm parênteses do nome e separam os delimitadores',()=>{
+  const samples=[
+    ['[More](./other(v2).md)','other(v2).md'],
+    ['[A](../x(a(b)c).md#top "Title")','../x(a(b)c).md'],
+    ['[B](<./folder name/test(2).ts>)','folder name/test(2).ts'],
+    ['[C](./a\\(b\\).md)','a(b).md'],
+    ['[D](./a%28b%29.md?q=1)','a(b).md'],
+    ['./dir(v2)/file.ts','dir(v2)/file.ts'],
+  ]
+  const line=samples.map(([text])=>'('+text+')').join(' ')
+  const links=[...lineLinks('docs/index.md',line)]
+  assert.deepEqual(links.map(l=>line.slice(l.start,l.end)),samples.map(([text])=>text))
+  assert.deepEqual(links.map(l=>l.path),samples.map(([,path])=>relativePath('docs/index.md',path)))
+  assert.deepEqual([...lineLinks('docs/index.md','[E](../../invalid(1).md) [F](https://example.org/a(b))')],[])
+})
+
+test('O código Markdown preserva níveis omitidos e ignora títulos de exemplo e metadados',()=>{
+  const lines=['---','# YAML','---','# Guide','### Code','~~~sh','# Example','~~~','Next','===','Done']
+  const ranges=markdownRanges({getLineCount:()=>lines.length,getLineContent:n=>lines[n-1]})
+  assert.deepEqual(ranges,[{start:4,end:8,level:1},{start:5,end:8,level:3},{start:9,end:11,level:1}])
+})
+
+test('Abas · abrir em segundo plano preserva o grupo ativo e a seleção de cada painel',async t=>{
+  const f=await tabFixture(t)
+  await f.update(f.target,{select:f.a})
+  await f.update(f.target,{split:f.b,side:'right'})
+  const read=async()=>await f.call('tabs.read',f.target) as TabStrip
+  const before=await read()
+  const file={kind:'file' as const,target:f.target,path:'extra.txt'}
+  writeFileSync(join(f.root,file.path),'extra')
+  await f.update(f.target,{open:file,group:'primary',background:true})
+  const next=await read()
+  assert.equal(next.selected,before.selected)
+  assert.equal(next.layout?.focus,'secondary')
+  assert.deepEqual(next.layout?.groups.map(g=>g.selected),before.layout?.groups.map(g=>g.selected))
+  assert.ok(next.layout?.groups.find(g=>g.id==='primary')?.keys.includes(tabKey(file)))
+  await f.update(f.target,{open:file,group:'secondary',background:true})
+  assert.deepEqual(await read(),next)
+})
 
 test('Abas · releitura indisponível preserva a edição local e uma verificação não repete a gravação',async t=>{
   const f=await tabFixture(t)

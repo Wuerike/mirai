@@ -5,6 +5,34 @@ pesquisa e prévias de arquivos. Veja o
 [contrato da área](../../features/editor.md) e as
 [condições de revisão](../environments.md#cenários-de-recuperação).
 
+## Links e seções
+
+`node --test apps/desktop/test/editor-navigation.mjs`
+
+Em **Composições → Seções e links**, compare os títulos em 320 px e
+na largura normal. Alterne pelo título e pela seta com Enter e Espaço.
+O exemplo exibe o caminho escolhido abaixo do editor.
+Use Tab para chegar a config.json e Enter para abrir `config(v2).json`.
+Recolha API e busque `{}` com Ctrl+F. Confira a contagem, o realce e o
+retorno do foco com Escape.
+
+No Electron, abra um link dentro de um título com o botão central e
+depois com o principal. Confira o foco, a quantidade de abas e a volta
+ao documento por um link no código. Exercite Ctrl+K com 0, J e um nível,
+soltando e mantendo Ctrl. Confira as subseções, a edição do texto visível
+e o conteúdo do arquivo salvo.
+
+Com a seta de uma subseção em foco, recolha tudo e expanda tudo sem
+sair do teclado. Confira o foco na seta do título visível. Busque uma
+palavra exclusiva de uma subseção recolhida e confirme que as outras
+seções continuam recolhidas. No código, abra `other(v2).md` pelo link
+e por Alt+Enter com o cursor sobre ele. Confira a mesma aba nos dois casos.
+
+No fim de um título recolhido, pressione Delete. Repita com Shift+↓
+antes de Delete. No início do título seguinte, teste Backspace. Confira
+que o primeiro comando de exclusão revela a seção e que o arquivo salvo
+preserva o título, os parágrafos e as subseções.
+
 ## Recuperação de documentos
 
 `node --test apps/desktop/test/file-view-recovery.mjs`

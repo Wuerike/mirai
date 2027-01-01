@@ -173,6 +173,7 @@ export function WorkspacePane({recovery,frameWidth,minimum,allowSplit,activity,s
         data-pane={group.id} data-focused={focused} data-split-edge={(reorient || drop?.group===group.id) && drop && 'side' in drop ? drop.side : undefined}
         style={{gridArea:area({...bounds,top:bounds.top+1})}}
         tabIndex={-1} onPointerDownCapture={event=>{
+          if(event.button===1&&event.target instanceof Element&&event.target.closest('.md-document a,.code-editor .file-link'))return
           focus(group.id)
           if(event.target instanceof Element&&!event.target.closest("button,a,input,textarea,select,[contenteditable=true],.monaco-editor,.xterm"))event.currentTarget.focus({preventScroll:true})
         }} onFocusCapture={()=>focus(group.id)}>

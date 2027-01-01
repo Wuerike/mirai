@@ -1,3 +1,4 @@
+import type {OpenLink} from './fileLinks'
 import { MenuItem, Button, ContextMenu, SegmentedControl } from '../ui'
 import type { Session } from '../navigation'
 import {useSnippetTransfer} from './useSnippetTransfer'
@@ -53,7 +54,8 @@ function MarkdownEditor({restoreFocus,...props}:ComponentProps<typeof import('./
 }
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
-export function FileView({file,editorRef,saveRef,destinations:getDestinations,onSnippet}:{
+export function FileView({file,openFile,editorRef,saveRef,destinations:getDestinations,onSnippet}:{
+  openFile:OpenLink
   destinations:()=>Session[];onSnippet:(session:Session)=>void
   file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
   const [draftEditor] = useState(()=>new FileDraftEditor(file))
@@ -203,8 +205,8 @@ export function FileView({file,editorRef,saveRef,destinations:getDestinations,on
           {t('revealInFileManager')}
         </Button>
       </div> : <>
-        {content!==undefined && mode==='code' && <DocumentEditor tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} onSendSelection={snippet ? chooseSession : undefined} handle={editorRef}/>}
-        {content!==undefined && mode==='rich' && <MarkdownEditor restoreFocus={()=>afterRecovery('rich')} openSource={()=>{afterRecovery('code');show('code')}} onSelection={setRichSelection}
+        {content!==undefined && mode==='code' && <DocumentEditor openFile={openFile} tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} onSendSelection={snippet ? chooseSession : undefined} handle={editorRef}/>}
+        {content!==undefined && mode==='rich' && <MarkdownEditor openFile={openFile} restoreFocus={()=>afterRecovery('rich')} openSource={()=>{afterRecovery('code');show('code')}} onSelection={setRichSelection}
           onSelectionMenu={snippet ? point=>chooseSession(point,true) : undefined} tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/>}
         {content!==undefined && mode==='preview' && <HtmlPreview tab={tab} code={content}/>}
         {mode==='image' && <ImageView revision={imageRevision} tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}

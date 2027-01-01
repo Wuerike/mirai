@@ -1,3 +1,5 @@
+import {codeLinks} from './codeLinks'
+import type {OpenLink} from './fileLinks'
 import {useLocale} from '../settings/locale'
 import {useProfile} from "../settings/profile"
 import {preferenceCatalog,type PreferenceDefinition} from "../../../../packages/contracts/src/catalog"
@@ -23,7 +25,8 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure,compact,handle,tab,view="code"}:{
+export default function CodeEditor({readOnly=false,openFile,path,value,onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure,compact,handle,tab,view="code"}:{
+  openFile?:OpenLink
   onStartupFailure?:()=>void
   onGrammarFailure?:(retry:()=>Promise<void>)=>void
   readOnly?:boolean
@@ -49,8 +52,8 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
   const replacing=useRef(false)
-  const callbacks=useRef({onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure})
-  callbacks.current={onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure}
+  const callbacks=useRef({openFile,onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure})
+  callbacks.current={openFile,onChange,onCursor,onSubmit,onSendSelection,onStartupFailure,onGrammarFailure}
   const canSend=useRef<monaco.editor.IContextKey<boolean>>(undefined)
   useEffect(()=>{canSend.current?.set(!!onSendSelection)},[onSendSelection])
   const initial=useRef(value)
@@ -105,6 +108,7 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       })
       unmountedModel=undefined
       editor.current=instance
+      if(callbacks.current.openFile)codeLinks(instance,model,path,(next,background)=>callbacks.current.openFile?.(next,background))
       if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       if(callbacks.current.onCursor){

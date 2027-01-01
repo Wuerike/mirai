@@ -10,6 +10,8 @@
 .file-no-preview { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
 .file-no-preview > p { margin: 0; color: var(--text-soft); }
 .code-editor { flex: 1; min-height: 0; }
+.code-editor .monaco-editor .file-heading { cursor: pointer; }
+.code-editor .monaco-editor .file-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .file-error { flex: none; margin: 0; padding: 6px 16px; border-top: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-xs); }
 .file-status { flex: none; display: flex; align-items: center; gap: 16px; height: 24px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--side); color: var(--faint); font-size: var(--fs-2xs); white-space: nowrap; }
 .file-status > [role=status] { margin-right: auto; color: var(--warn); }
@@ -37,7 +39,20 @@
 .md-document h2 { padding-bottom: .25em; border-bottom: 1px solid var(--line); font-size: 1.5em; }
 .md-document h3 { font-size: 1.25em; }
 .md-document :is(h4, h5, h6) { font-size: 1em; }
-.md-document a { color: var(--accent-ink); text-underline-offset: 2px; cursor: text; }
+.md-document a { color: var(--accent-ink); text-underline-offset: 2px; cursor: pointer; }
+.md-document > .md-fold-hidden { display: none !important; }
+.md-document .md-fold-heading { position: relative; cursor: pointer; }
+.md-document .md-fold-toggle {
+  position: absolute; inset-inline-start: -30px; top: calc(.65em - 12px);
+  display: grid; place-items: center; width: 24px; height: 24px; min-height: 0;
+  padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit;
+}
+.md-document .md-fold-toggle::before {
+  content: ""; width: 7px; height: 7px; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.md-document .md-fold-toggle[aria-expanded=false]::before { transform: rotate(-45deg); }
+.md-document .md-fold-toggle:is(:hover,:focus-visible) { background: var(--hover); color: var(--text); }
 .md-document strong { color: var(--text); }
 .md-document :is(ul, ol) { padding-inline-start: 1.6em; }
 .md-document li > p { margin: .2em 0; }

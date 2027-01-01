@@ -1,3 +1,4 @@
+import MarkdownEditor from './MarkdownEditor'
 import {SnippetIssue} from './SnippetIssue'
 import {DraftCopyIssue} from './DraftRecovery'
 import {SaveAsConflict} from './SaveUntitledDialog'
@@ -127,4 +128,14 @@ export function RecuperacaoDoMenuDeBlocos(){
   const [ready,setReady]=useState(false)
   return <section style={{maxWidth:320}}>{ready?<p data-ready role="status">Mirai</p>:
     <MarkdownIssue operation="markdown.block" cause="unknown" recover={()=>setReady(true)} source={()=>setReady(true)}/>}</section>
+}
+
+export function SecoesELinks(){
+  const [text,edit]=useState('# Portal\n\n## API\n\n[config.json](./config(v2).json)\n\n### JSON\n\n{}\n\n# UI\n\n[App.tsx](./App.tsx)')
+  const [destination,setDestination]=useState('')
+  return <section className="workspace-pane-content" style={{display:'flex',flexDirection:'column',height:520}}>
+    <MarkdownEditor target={{environmentId:'story'}} tab="sections" path="guide.md" value={text}
+      openFile={path=>setDestination(path)} openSource={()=>{}} onChange={edit}/>
+    <output>{destination}</output>
+  </section>
 }

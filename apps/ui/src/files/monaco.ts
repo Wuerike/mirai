@@ -1,3 +1,4 @@
+import {markdownRanges} from './codeFolding'
 import { appearance,onAppearance,colorOf } from '../settings/appearance'
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main.js'
 import './monacoLocale'
@@ -10,6 +11,7 @@ import { EncodedTokenMetadata, INITIAL, type StateStack } from '@shikijs/vscode-
 export { monaco }
 
 self.MonacoEnvironment={getWorker:()=>new EditorWorker()}
+monaco.languages.registerFoldingRangeProvider('markdown',{provideFoldingRanges:markdownRanges})
 
 let ready:Promise<HighlighterCore>|undefined
 const registered=new Set<string>()

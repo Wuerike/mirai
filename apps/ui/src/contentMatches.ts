@@ -22,25 +22,32 @@ export function* matchNodes(parts:string[],query:string){
   }
 }
 
-export function findRanges(root:HTMLElement,query:string) {
+export interface FindDisclosure {
+  selector:string
+  reveal:(match:Range)=>void
+}
+
+export function findRanges(root:HTMLElement,query:string,disclosure?:FindDisclosure) {
   const matches:Range[]=[]
   if(!query)return matches
+  const folded=(element:Element)=>disclosure&&element.closest(disclosure.selector)
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT)
   const groups=new Map<Element,Text[]>()
   for(let node=walker.nextNode();node;node=walker.nextNode()){
     const parent=node.parentElement
-    if(!parent||parent.closest('script,style,[hidden],[aria-hidden=true],.md-slash')||!parent.getClientRects().length)continue
+    if(!parent||parent.closest('script,style,[hidden],[aria-hidden=true],.md-slash')||
+      !parent.getClientRects().length&&!folded(parent))continue
     const block=parent.closest('p,li,pre,h1,h2,h3,h4,h5,h6,td,th,div,summary,button')??parent
     const nodes=groups.get(block)??[]
     nodes.push(node as Text)
     groups.set(block,nodes)
   }
-  for(const nodes of groups.values()){
+  for(const [block,nodes] of groups){
     for(const {first,from,last,to} of matchNodes(nodes.map(node=>node.data),query)){
       const range=document.createRange()
       range.setStart(nodes[first],from)
       range.setEnd(nodes[last],to)
-      if(range.getClientRects().length)matches.push(range)
+      if(range.getClientRects().length||folded(block))matches.push(range)
     }
   }
   return matches

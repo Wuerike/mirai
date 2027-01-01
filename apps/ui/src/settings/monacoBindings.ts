@@ -1,3 +1,5 @@
+import {foldBindings} from './foldBindings'
+import {foldCodeLevel} from '../files/codeFolding'
 import { monaco } from '../files/monaco'
 import { registerShortcutRows } from './keyboard'
 import { IContextKeyService } from 'monaco-editor/esm/vs/platform/contextkey/common/contextkey.js'
@@ -21,7 +23,11 @@ function originalBindings():Binding[]{
     entries.set(id,{id,command,scope:'monaco',defaultKey:'',label:label??command})
   }
   if(![...entries.values()].some(row=>row.command==='cursorMove'))entries.set('monaco:cursorMove::',{id:'monaco:cursorMove::',command:'cursorMove',scope:'monaco',defaultKey:'',label:'cursorMove'})
-  return [...entries.values()]
+  const rows=[...entries.values()]
+  for(const binding of foldBindings('monaco',9)){
+    if(!rows.some(row=>row.command===binding.command&&row.defaultKey===binding.defaultKey))rows.push(binding)
+  }
+  return rows
 }
 
 let defaults:Binding[]|undefined
@@ -34,6 +40,7 @@ export function installMonacoBindings(){
   const editor=monaco.editor.getEditors().find(item=>item.getDomNode()?.contains(target))
   if(!editor)return false
   if(rule.command==='editor.action.selectAll'){const model=editor.getModel();if(model)editor.setSelection(model.getFullModelRange())}
+  else if(/^editor\.foldLevel[1-9]$/.test(rule.command))void foldCodeLevel(editor,Number(rule.command.at(-1)))
   else editor.trigger('keyboard',rule.command,rule.args)
   return true
  },(target,keys)=>{
