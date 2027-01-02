@@ -1,5 +1,5 @@
 import { ApplicationError, appError, changedCount, parseStatus } from "@mirai/contracts"
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { basename,isAbsolute,join } from 'node:path'
 import { nativeTools } from '../environment/native'
@@ -64,9 +64,21 @@ async function branchesAt(path:string) {
   return {path,name:basename(path),branches,defaultBranch:preferred,current:head}
 }
 
+async function directoryIdentity(path:string){
+  const {dev,ino,birthtimeNs}=await stat(path,{bigint:true})
+  return [dev,ino,birthtimeNs].join(':')
+}
+
 export async function cloneBranches(raw:unknown) {
   try{
-    return await branchesAt((await cloneRoot(raw)).path)
+    const {path,gitDir}=await cloneRoot(raw)
+    const result=await branchesAt(path)
+    if(result.branches.length||!result.current)return result
+    // An orphan branch in an existing repository is not an empty clone.
+    if(await readGit(path,'for-each-ref','--count=1','--format=%(refname)'))return result
+    const identities=await Promise.all([directoryIdentity(path),directoryIdentity(gitDir)])
+    const initialSelection=createHash('sha256').update(JSON.stringify([path,gitDir,result.current,...identities])).digest('hex')
+    return {...result,initialSelection}
   }catch(error){throw cloneFailure(error)}
 }
 

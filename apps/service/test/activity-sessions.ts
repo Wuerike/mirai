@@ -4549,6 +4549,42 @@ test('Catálogo de projetos · nova leitura após recusa preserva os cadastros e
   assert.deepEqual(store.events(0),before)
 })
 
+async function emptyClone(t:TestContext){
+  const {dir,call}=await fixture(t)
+  const path=join(dir,'dovamo')
+  const git=(...args:string[])=>execFileSync('git',['-C',path,...args],{encoding:'utf8',stdio:'pipe'}).trim()
+  mkdirSync(path)
+  git('init','-q','-b','inicio')
+  git('config','user.name','Fixture')
+  git('config','user.email','fixture@example.invalid')
+  git('config','commit.gpgSign','false')
+  const read=()=>call('project.branches',env,{path})
+  return {path,git,read,call}
+}
+
+test('Clone vazio identifica a branch inicial sem materializar referências',async t=>{
+  const {git,read}=await emptyClone(t)
+  const result=await read()
+  assert.equal(result.current,'inicio')
+  assert.deepEqual(result.branches,[])
+  assert.equal(result.defaultBranch,'')
+  assert.ok(typeof result.initialSelection==='string'&&result.initialSelection)
+  assert.equal((await read()).initialSelection,result.initialSelection)
+  assert.equal(git('for-each-ref'),'')
+  assert.equal(git('status','--porcelain'),'')
+})
+
+test('Clone vazio só admite inicialização sem referências nem histórico',async t=>{
+  const {git,read}=await emptyClone(t)
+  git('commit','--allow-empty','-qm','base')
+  assert.equal((await read()).initialSelection,undefined)
+  git('switch','--orphan','outra')
+  assert.equal((await read()).initialSelection,undefined)
+  git('switch','--detach','inicio')
+  git('branch','-D','inicio')
+  assert.equal((await read()).initialSelection,undefined)
+})
+
 test('Pastas locais · recusa raiz incorreta, branch removida e caminho redirecionado antes do cadastro',async t=>{
   const {dir,call,store}=await fixture(t)
   const path=join(dir,'Portal')
