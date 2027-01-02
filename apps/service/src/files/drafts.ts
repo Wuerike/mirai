@@ -96,7 +96,10 @@ export async function fileDraft(store:Store, req:Command) {
     if(req.action==='draft.save') {
       if(untitled)throw appError('invalidFile')
       if(typeof row?.content!=='string') throw appError('noDraftToSave')
-      if(hash!==row.base && saved!==row.content) throw appError('theFileChangedOnDiskYourDraftWas')
+      // An explicit overwrite authorizes just the disk version the user reviewed.
+      // Keep both the draft revision above and the final expectedContent check.
+      const expected=req.payload.overwriteDiskBase===undefined ? row.base : req.payload.overwriteDiskBase
+      if(hash!==expected && saved!==row.content) throw appError('theFileChangedOnDiskYourDraftWas')
       if(saved!==row.content) await activityFiles(store,{...req,action:'files.replace',payload:{path,content:row.content,expectedContent:saved}})
       base=digest(row.content);content=null
     } else {

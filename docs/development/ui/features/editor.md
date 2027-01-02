@@ -58,6 +58,23 @@ Veja também a história
 [Buscas independentes](../../../../apps/ui/src/ui/ContentFind.stories.tsx) e a
 [conversa](chat.md).
 
+## Arquivos abertos e conflitos ao salvar
+
+[Composições → Conflito ao salvar](../../../../apps/ui/src/files/Editor.stories.tsx) · [Como verificar](../review/scenarios/editor.md#arquivos-abertos-e-conflitos-ao-salvar)
+
+Carregue o documento na primeira visita à aba. Enquanto a aba continuar aberta
+na atividade, mantenha o texto, o histórico de edição e a observação do arquivo.
+Ao voltar, restaure a posição e as seções recolhidas sem exibir o aviso de
+carregamento nem solicitar outra leitura só pela troca de aba.
+
+Se o arquivo mudar no disco, atualize o texto sem edições pendentes, mesmo
+em segundo plano. Quando houver edições locais, mantenha o rascunho intacto
+e apresente o conflito ao salvar. Permita comparar as diferenças, salvar
+uma cópia ou sobrescrever o arquivo. Fechar a comparação preserva as duas
+versões. A autorização para sobrescrever vale apenas para a versão do disco
+e a revisão do rascunho conferidas. Se o arquivo mudar novamente, peça outra
+decisão. Nenhuma preferência permite sobrescrever automaticamente.
+
 ## Recuperação de documentos
 
 [Composições → Recuperação de documentos](../../../../apps/ui/src/files/Editor.stories.tsx) · [Como verificar](../review/scenarios/editor.md#recuperação-de-documentos)
@@ -190,7 +207,7 @@ Confira o resultado de salvar ou descartar antes de fechar a aba.
 Para confirmar um descarte após perder a resposta, confira o recibo
 do pedido original. Enquanto houver dúvida, ofereça verificar o estado
 sem repetir a ação. Se o arquivo mudar no disco, permita comparar as
-versões e salvar uma cópia. Mantenha o original e a edição local
+versões, salvar uma cópia ou sobrescrever a versão conferida. Mantenha o original e a edição local
 disponíveis se a criação da cópia falhar.
 
 ## Recuperação de cópia
@@ -198,7 +215,9 @@ disponíveis se a criação da cópia falhar.
 [Composições → Recuperação de cópia](../../../../apps/ui/src/files/Editor.stories.tsx) · [Como verificar](../review/scenarios/editor.md#recuperação-de-cópia)
 
 Ofereça as mesmas ações na aba e na confirmação de fechamento. Ao comparar,
-releia o arquivo e mostre a versão do disco ao lado do rascunho. Se a leitura
+releia o arquivo e mostre a versão do disco ao lado do rascunho. Até 480 px,
+mostre as diferenças em uma coluna e identifique cada versão com os sinais
+de remoção e adição. Se a leitura
 falhar, ofereça nova consulta junto à ação de comparar. Mantenha a opção de
 salvar uma cópia mesmo quando o arquivo original tiver sido movido.
 

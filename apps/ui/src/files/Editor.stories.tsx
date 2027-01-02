@@ -1,6 +1,6 @@
 import MarkdownEditor from './MarkdownEditor'
 import {SnippetIssue} from './SnippetIssue'
-import {DraftCopyIssue} from './DraftRecovery'
+import {DraftCopyIssue,DraftRecovery} from './DraftRecovery'
 import {SaveAsConflict} from './SaveUntitledDialog'
 import {SaveAsIssue} from './SaveAsIssue'
 import {QueryIssue} from './QueryIssue'
@@ -69,21 +69,33 @@ export function RecuperacaoDeSalvarComo(){
   </section>
 }
 
-export const DivergenciaAoSalvarComo={
-  beforeEach(){
-    const previous=window.mirai
-    const files=new Map([['docs/portal.txt','Portal 2']])
-    window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
-      const name=String(request.payload.path)
-      const path=`/demo/${name}`
-      if(request.action==='files.create'){
-        files.set(name,String(request.payload.content))
-        return {path,identities:['demo']}
-      }
-      return {path,content:files.get(name)}
-    }}
-    return ()=>{window.mirai=previous}
+function mockDisk(){
+  const previous=window.mirai
+  const files=new Map([['docs/portal.txt','Portal 2']])
+  window.mirai={subscribe:()=>()=>{},pickFolders:async()=>[],command:async request=>{
+    const name=String(request.payload.path)
+    const path=`/demo/${name}`
+    if(request.action==='files.create'){
+      files.set(name,String(request.payload.content))
+      return {path,identities:['demo']}
+    }
+    return {path,content:files.get(name)}
+  }}
+  return ()=>{window.mirai=previous}
+}
+
+export const ConflitoAoSalvar={
+  beforeEach:mockDisk,
+  render:function Conflict(){
+    const [open,show]=useState(true)
+    return open?<DraftRecovery file={{kind:'file',target:{environmentId:'demo',workspaceId:'demo'},path:'docs/portal.txt'}}
+      text="Portal 1" canCompare conflict={{disk:'Portal 2',changed:false,saving:false,overwrite:()=>show(false)}}/>:
+      <Button onClick={()=>show(true)}>{t('save')}</Button>
   },
+}
+
+export const DivergenciaAoSalvarComo={
+  beforeEach:mockDisk,
   render:function Conflict(){
     const [open,show]=useState(true)
     return open?<SaveAsConflict file={{kind:'file',target:{environmentId:'demo',workspaceId:'demo'},path:'docs/portal.txt'}}

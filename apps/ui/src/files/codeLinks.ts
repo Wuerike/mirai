@@ -32,7 +32,7 @@ export function codeLinks(editor:monaco.editor.IStandaloneCodeEditor,model:monac
       if(pos.column>link.start&&pos.column<=link.end+1)return link.path
     }
   }
-  editor.onKeyDown(event=>{
+  const keyboard=editor.onKeyDown(event=>{
     const key=event.browserEvent
     if(key.key!=='Enter'||!key.altKey||key.ctrlKey||key.metaKey||key.shiftKey||key.isComposing||
       !editor.hasTextFocus()||!editor.getSelection()?.isEmpty()||editor.getSelections()?.length!==1)return
@@ -57,13 +57,13 @@ export function codeLinks(editor:monaco.editor.IStandaloneCodeEditor,model:monac
     }
   }
   update()
-  editor.onDidScrollChange(update)
-  editor.onDidLayoutChange(update)
-  editor.onDidChangeModelContent(update)
+  const listeners=[keyboard,editor.onDidScrollChange(update),editor.onDidLayoutChange(update),editor.onDidChangeModelContent(update)]
   const events=['click','auxclick','mousedown'] as const
   for(const name of events)host.addEventListener(name,follow,true)
-  editor.onDidDispose(()=>{
+  return ()=>{
+    for(const listener of listeners)listener.dispose()
+    decorations.clear()
     cancelAnimationFrame(frame)
     for(const name of events)host.removeEventListener(name,follow,true)
-  })
+  }
 }

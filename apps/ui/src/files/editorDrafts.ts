@@ -152,11 +152,11 @@ function queueDraft(file:DocumentTab,text:string,version:DraftVersion,verified?:
     return result
   })
 }
-export function saveDraft(file:FileTab,version:DraftVersion,operationId?:string) {
+export function saveDraft(file:FileTab,version:DraftVersion,operationId?:string,overwriteDiskBase?:string) {
   const key=tabKey(file), pending=unsent.get(key)
   return enqueue(file,async()=>{
     if(pending && !pending.stored)throw appError('theEditHasNotBeenSavedToThe')
-    const result=await detailCall(send=>window.mirai!.command(send),command('draft.save',file.target,{path:file.path,revision:version.revision},operationId))
+    const result=await detailCall(send=>window.mirai!.command(send),command('draft.save',file.target,{path:file.path,revision:version.revision,...overwriteDiskBase!==undefined&&{overwriteDiskBase}},operationId))
     if(result.revision!==version.revision+1||typeof result.base!=='string'||result.dirty!==false)
       throw appError('invalidDraft')
     version.revision=result.revision
@@ -165,7 +165,7 @@ export function saveDraft(file:FileTab,version:DraftVersion,operationId?:string)
   })
 }
 
-type EditorState = {operation?:'draft.read'|'draft.put'|'draft.save';draft?:Loaded;error?:unknown;saving:boolean}
+type EditorState = {conflictBase?:string;operation?:'draft.read'|'draft.put'|'draft.save';draft?:Loaded;error?:unknown;saving:boolean}
 
 // A separate window can replace the persisted draft while the local buffer is still visible.
 const mounted=new Map<string,()=>Loaded|undefined>()
@@ -173,7 +173,7 @@ export function visibleDraft(file:DocumentTab){
   return mounted.get(tabKey(file))?.()
 }
 
-/** The buffer of one visible editor. Reads can overlap while draft mutations are ordered. */
+/** The buffer of one open document. Reads can overlap while draft mutations are ordered. */
 export class FileDraftEditor<T extends DocumentTab=DocumentTab> {
   private state:EditorState={saving:false}
   private version:DraftVersion={revision:0,base:''}
@@ -181,6 +181,7 @@ export class FileDraftEditor<T extends DocumentTab=DocumentTab> {
   private reading=0
   private editing=0
   private readAfterSave=false
+  private reviewAfterRead=false
   constructor(readonly file:T) {}
 
   snapshot=()=>this.state
@@ -229,7 +230,11 @@ export class FileDraftEditor<T extends DocumentTab=DocumentTab> {
       }else if(!retry&&!confirmed&&this.state.operation==='draft.save'&&!draft.conflict&&!draft.missing){
         // A watcher notification does not establish that our save reached disk.
         this.publish({...this.state,draft})
-      }else this.publish({draft,saving:false})
+      }else {
+        const review=this.reviewAfterRead?draft.diskBase:this.state.conflictBase
+        this.reviewAfterRead=false
+        this.publish({draft,saving:false,conflictBase:draft.conflict&&!draft.missing?review:undefined})
+      }
     } catch(error) {
       if(read===this.reading)this.publish({...this.state,error,operation:this.state.operation??'draft.read'})
     }
@@ -238,8 +243,9 @@ export class FileDraftEditor<T extends DocumentTab=DocumentTab> {
   async edit(text:string) {
     const local=this.state.draft
     if(!local || local.content===text)return
+    this.reviewAfterRead=false
     const edit=++this.editing
-    this.publish({...this.state,error:undefined,operation:undefined,draft:{...local,content:text,dirty:!!local.missing||text!==local.saved,
+    this.publish({...this.state,conflictBase:undefined,error:undefined,operation:undefined,draft:{...local,content:text,dirty:!!local.missing||text!==local.saved,
       conflict:!!local.missing||text!==local.saved && local.diskBase!==this.version.base}})
     try {
       const result=await writeDraft(this.file,text,this.version)
@@ -252,19 +258,30 @@ export class FileDraftEditor<T extends DocumentTab=DocumentTab> {
     }
   }
 
-  async save() {
+  async save(overwriteDiskBase?:string) {
     const local=this.state.draft
-    if(this.file.kind!=='file' || this.state.saving || !local?.dirty || local.conflict)return
+    if(this.file.kind!=='file' || this.state.saving || !local?.dirty || local.missing)return
+    if(overwriteDiskBase!==undefined){
+      if(!local.conflict || local.diskBase!==overwriteDiskBase || this.state.conflictBase!==overwriteDiskBase || this.state.error)return
+    }else if(local.conflict&&!this.state.error){
+      this.publish({...this.state,conflictBase:local.diskBase})
+      return
+    }
+    const edit=this.editing
     ++this.reading
     this.publish({...this.state,saving:true,error:undefined,operation:undefined})
     try {
-      await saveDraft(this.file,this.version)
+      await saveDraft(this.file,this.version,undefined,overwriteDiskBase)
       const draft=this.state.draft ?? local
       this.publish({saving:false,draft:{...draft,...this.version,diskBase:this.version.base,saved:local.content,
         dirty:draft.content!==local.content,conflict:false}})
     } catch(error) {
-      this.publish({...this.state,saving:false,error,operation:unsent.has(tabKey(this.file))?'draft.put':'draft.save'})
-      if(error instanceof ApplicationError && error.issue.code==='theFileChangedOnDiskYourDraftWas')this.readAfterSave=true
+      if(error instanceof ApplicationError && error.issue.code==='theFileChangedOnDiskYourDraftWas'){
+        // A watcher may supersede this read. Let the latest read present the decision.
+        this.reviewAfterRead=edit===this.editing&&overwriteDiskBase===undefined
+        this.publish({...this.state,saving:false})
+        this.readAfterSave=true
+      }else this.publish({...this.state,saving:false,error,operation:unsent.has(tabKey(this.file))?'draft.put':'draft.save'})
     }
     if(this.readAfterSave) {
       this.readAfterSave=false

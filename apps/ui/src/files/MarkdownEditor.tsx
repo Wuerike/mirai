@@ -1,3 +1,4 @@
+import {ModelContext} from './OpenDocument'
 import { Select, Toolbar } from '../ui'
 import { useContentFind } from '../ContentFind'
 import { useTabScroll } from '../tabs/tabViewState'
@@ -7,7 +8,7 @@ import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
 import { createContext, useContext, useId, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
-import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, Editor, useEditorState, type EditorOptions } from '@tiptap/react'
 import { Mermaid } from '../chat/RichBlocks'
 import StarterKit from '@tiptap/starter-kit'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
@@ -161,6 +162,48 @@ type Slash = {doc:Editor['state']['doc'];from:number;to:number;query:string;top:
 type Failure={cause:'unknown'|'treeItemChanged'|'unconfirmed';open?:Slash}
 const choices=(query:string)=>blocks.filter(block=>slashMatches(query,block.keys,block.label))
 
+export type MarkdownModel={editor:Editor;value:string;where:{current:Location}}
+
+// Keep ProseMirror's document, selection and history. Recreate just the view
+// and its DOM handlers when the tab returns to the foreground.
+function useMarkdownDocument(value:{current:string},where:{current:Location},tab:string,options:Pick<EditorOptions,
+  'editorProps'|'onTransaction'|'onSelectionUpdate'|'onUpdate'|'onBlur'>){
+  const buffer=useContext(ModelContext)
+  const [editor,setEditor]=useState<Editor>()
+  const handlers=useRef(options)
+  handlers.current=options
+  useLayoutEffect(()=>{
+    const cached=buffer?.markdown
+    const reuse=cached&&cached.value===value.current
+    if(cached&&!reuse)cached.editor.destroy()
+    const instance=reuse?cached.editor:new Editor({
+      element:null,extensions:[...markdownExtensions(where),markdownFolding(tab)],
+      content:splitFrontMatter(value.current).body,contentType:'markdown',
+    })
+    const location=reuse?cached.where:where
+    location.current=where.current
+    instance.setOptions({editorProps:handlers.current.editorProps})
+    instance.mount(document.createElement('div'))
+    if(!reuse)configureMarkdownKeys(instance)
+    const update:EditorOptions['onUpdate']=event=>handlers.current.onUpdate(event)
+    const selection:EditorOptions['onSelectionUpdate']=event=>handlers.current.onSelectionUpdate(event)
+    const transaction:EditorOptions['onTransaction']=event=>handlers.current.onTransaction(event)
+    const blur:EditorOptions['onBlur']=event=>handlers.current.onBlur(event)
+    instance.on('update',update).on('selectionUpdate',selection).on('transaction',transaction).on('blur',blur)
+    setEditor(instance)
+    return ()=>{
+      instance.off('update',update).off('selectionUpdate',selection).off('transaction',transaction).off('blur',blur)
+      if(!buffer){instance.destroy();return}
+      instance.unmount()
+      instance.setOptions({element:null,editorProps:{}})
+      // Drop callbacks into the previous panel while the document is inactive.
+      location.current={path:location.current.path,target:location.current.target}
+      buffer.markdown={editor:instance,value:value.current,where:location}
+    }
+  },[buffer,tab,value,where])
+  return editor
+}
+
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
 export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu,openSource,openFile}:{
   openFile:OpenLink
@@ -249,10 +292,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
     refresh(instance,open?.index)
   }
 
-  const editor=useEditor({
-    extensions:[...markdownExtensions(where),markdownFolding(tab)],
-    content:splitFrontMatter(value).body,
-    contentType:'markdown',
+  const editor=useMarkdownDocument(emitted,where,tab,{
     editorProps:{
       attributes:{class:'md-document',spellcheck:'false','aria-label':t('markdownDocument')},
       handleKeyDown(_view,event) {
@@ -287,7 +327,6 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
         auxclick:(_view,event)=>follow(event),
       },
     },
-    onCreate({editor:instance}) {configureMarkdownKeys(instance);source.current=new MarkdownSource(instance,splitFrontMatter(emitted.current).body)},
     onUpdate({editor:instance,transaction}) {
       if(!transaction.docChanged || !source.current) return
       emitted.current=front.current+source.current.serialize(instance)
@@ -304,7 +343,10 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
     },
     onTransaction({editor:instance}) { refresh(instance) },
     onBlur(){if(slashRef.current)display()},
-  },[])
+  })
+  useLayoutEffect(()=>{
+    if(editor)source.current=new MarkdownSource(editor,splitFrontMatter(emitted.current).body)
+  },[editor])
 
   useLayoutEffect(()=>{
     if(!editor||!slash||!list.current)return

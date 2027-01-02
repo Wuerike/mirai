@@ -10,6 +10,7 @@
 .file-no-preview { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
 .file-no-preview > p { margin: 0; color: var(--text-soft); }
 .code-editor { flex: 1; min-height: 0; }
+.code-editor-surface { height: 100%; }
 .code-editor .monaco-editor .file-heading { cursor: pointer; }
 .code-editor .monaco-editor .file-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .file-error { flex: none; margin: 0; padding: 6px 16px; border-top: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-xs); }
@@ -143,12 +144,13 @@
 .draft-recovery { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; align-items: center; overflow-wrap: anywhere; }
 .save-as-conflict .draft-recovery { padding: 0; }
 @media (max-width: 480px) {
-  .save-as-conflict > .dialog-body { gap: var(--space-3); padding: var(--space-4); }
+  .save-as-conflict > .dialog-body, .draft-comparison > .dialog-body { gap: var(--space-3); padding: var(--space-4); }
 }
 .draft-copy-issue { min-width: 0; flex: 1 0 100%; }
 .dialog.draft-comparison { width: min(90vw, 1060px); }
-.draft-comparison .dialog-body > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
-.draft-comparison pre { overflow: auto; max-height: 55vh; white-space: pre-wrap; user-select: text; }
+.draft-comparison .file-diff-editor { flex: none; height: 55dvh; }
+.draft-comparison .draft-sides { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.draft-comparison .draft-sides pre { overflow: auto; max-height: 55vh; white-space: pre-wrap; user-select: text; }
 
 .file-error code { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 

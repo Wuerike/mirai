@@ -54,12 +54,12 @@ export function UnsavedDialog({file,onDone,onClose,onSaved}:{file:DocumentTab;on
     else cancel.current?.focus()
   },[saving])
   const name=file.kind==='untitled' ? untitledTitle(file)||t('untitledFileName',file.number) : file.path.split('/').at(-1)
-  async function finish(action:'saveDraft'|'discardDraft'|'checkDraft'){
+  async function finish(action:'saveDraft'|'discardDraft'|'checkDraft',overwriteDiskBase?:string){
     if(lock.current || busy||pendingCopy&&action!=='checkDraft')return
     lock.current=true
     setBusy(true)
     try{
-      const result=await resolveClose(file,action,state)
+      const result=await resolveClose(file,action,state,overwriteDiskBase)
       if(result.done)onDone()
       else setState(result)
     }finally{lock.current=false;setBusy(false)}
@@ -77,7 +77,9 @@ export function UnsavedDialog({file,onDone,onClose,onSaved}:{file:DocumentTab;on
       <Button ref={cancel} disabled={busy} onClick={onClose}>{t(blocked?'closeDraftReturn':'cancel')}</Button>
       {check?<Button variant="primary" disabled={busy} onClick={()=>void finish('checkDraft')}>{t('closeDraftCheck')}</Button>:!blocked&&<>
         <Button variant="danger" disabled={busy||pendingCopy} onClick={()=>void finish('discardDraft')}>{t('discardWithoutSaving')}</Button>
-        <Button variant="primary" disabled={busy||pendingCopy||!!draft?.conflict} onClick={()=>file.kind==='untitled'?setNaming(true):void finish('saveDraft')}>{t('save')}</Button>
+        {file.kind==='file'&&draft?.conflict&&!draft.missing?
+          <Button variant="danger" disabled={busy||pendingCopy} onClick={()=>void finish('saveDraft',draft.diskBase)}>{t('overwriteDisk')}</Button>:
+          <Button variant="primary" disabled={busy||pendingCopy||!!draft?.conflict} onClick={()=>file.kind==='untitled'?setNaming(true):void finish('saveDraft')}>{t('save')}</Button>}
       </>}
     </DialogFooter>
   </Dialog>

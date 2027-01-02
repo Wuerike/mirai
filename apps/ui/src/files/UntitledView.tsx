@@ -1,5 +1,5 @@
 import { Button } from '../ui'
-import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { tabKey, type UntitledTab } from '@mirai/contracts'
 import { t } from '../settings/text'
 import { eventKey, shortcut } from '../settings/keyboard'
@@ -7,7 +7,7 @@ import { flushTabs } from '../tabs/useTabStrips'
 import {classify} from '../tabs/tabRecovery'
 import {FileIssue} from './FileIssue'
 import {DocumentEditor} from './DocumentEditor'
-import { FileDraftEditor } from './editorDrafts'
+import {useUntitled} from './OpenDocument'
 import type { Cursor, EditorHandle } from './editorTypes'
 import type { OpenFile } from './FileView'
 import { languageLabel } from './languages'
@@ -17,19 +17,13 @@ import { SaveUntitledDialog,pendingSaveAs,subscribeSaveAs } from './SaveUntitled
 
 export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;editorRef:Ref<EditorHandle>;
   saveRef?:Ref<()=>void>;onSaved:(file:OpenFile)=>void}) {
-  const [editor]=useState(()=>new FileDraftEditor(file))
-  const {draft,error,operation}=useSyncExternalStore(editor.subscribe,editor.snapshot)
+  const {editor,state}=useUntitled()
+  const {draft,error,operation}=state
   const [checking,setChecking]=useState(false)
   const checkingRef=useRef(false)
   const [naming,setNaming]=useState(false)
   const [cursor,setCursor]=useState<Cursor>()
   const code=useRef<EditorHandle|null>(null)
-  useEffect(()=>{
-    let active=true
-    // New tabs render optimistically, but their draft must belong to a persisted tab.
-    void flushTabs().then(()=>{if(active)void editor.refresh()})
-    return ()=>{active=false;editor.cancelReads()}
-  },[editor])
   const pending=useSyncExternalStore(subscribeSaveAs,()=>pendingSaveAs(file))
   const canSave=!!pending||!!draft&&!error&&!checking
   useImperativeHandle(saveRef,()=>()=>{if(canSave)setNaming(true)},[canSave])

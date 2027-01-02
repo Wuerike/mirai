@@ -1,4 +1,5 @@
-import {Recovery,Button,Dialog,Notice} from '../ui'
+import {DraftComparison} from './DraftComparison'
+import {Recovery,Button,Notice} from '../ui'
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import type {WorkspaceTab} from '@mirai/contracts'
 import {Details} from '../tabs/TabRecoveryNotice'
@@ -38,7 +39,8 @@ export function DraftCopyIssue({issue,recovery,busy=false}:{issue:ActionReport;r
   </div></Recovery>
 }
 
-export function DraftRecovery({file,text,canCompare,onBusy,onPending,onCopied,active=true}:{
+export function DraftRecovery({file,text,canCompare,onBusy,onPending,onCopied,active=true,conflict}:{
+  conflict?:{disk:string;changed:boolean;saving:boolean;overwrite:()=>void}
   file:FileTab;text:string;canCompare:boolean;onBusy?:(busy:boolean)=>void;onPending?:(pending:boolean)=>void
   onCopied?:(path:string)=>void;active?:boolean
 }){
@@ -51,7 +53,7 @@ export function DraftRecovery({file,text,canCompare,onBusy,onPending,onCopied,ac
   const locked=useRef(false)
   const {saved,issue}=state
   const check=issue?.outcome==='unknown'
-  const busy=state.busy||reading
+  const busy=state.busy||reading||!!conflict?.saving
   const copied=saved?.text===text
   useLayoutEffect(()=>{if(copied)onCopied?.(saved.path)},[copied,onCopied,saved])
   // A watcher can resolve the original conflict while the copy is being checked.
@@ -81,20 +83,23 @@ export function DraftRecovery({file,text,canCompare,onBusy,onPending,onCopied,ac
     }finally{locked.current=false;setReading(false)}
   }
   if(!active&&!retained&&!check&&!busy&&!compare)return null
-  return <div className="draft-recovery">
+  const overwrite=conflict&&!busy&&!check&&!conflict.changed?conflict.overwrite:undefined
+  const actions=<div className="draft-recovery">
     <Button aria-disabled={busy||copied} aria-busy={state.busy} onClick={()=>void copy()}>
       {t(state.busy?'loading':check?'checkDraftCopy':issue?.outcome==='changed'||saved&&!copied?'copyAnother':'saveCopy')}
     </Button>
-    {canCompare&&<Button aria-disabled={busy} aria-busy={reading} onClick={()=>void compareDisk()}>{t(reading?'loading':'compareDisk')}</Button>}
+    {canCompare&&<Button aria-disabled={busy} aria-busy={reading} onClick={()=>void compareDisk()}>{t(reading?'loading':conflict?'compareDraftVersions':'compareDisk')}</Button>}
+    {conflict&&!conflict.changed&&<Button variant="danger" disabled={!overwrite} onClick={overwrite}>{t('overwriteDisk')}</Button>}
     {saved&&!onCopied&&<span role="status">{t(copied?'copySaved':'copyPrevious',saved.path)}</span>}
     {issue&&<DraftCopyIssue issue={issue} busy={busy} recovery={check?()=>void copy():undefined}/>}
     {canCompare&&readError&&<DraftCopyIssue issue={readError} busy={busy} recovery={()=>void compareDisk()}/>}
     {retained&&!active&&!busy&&!check&&<Button size="sm" variant="ghost" onClick={()=>setRetained(false)}>{t('close')}</Button>}
-    {compare&&<Dialog label={t('compareDisk')} className="draft-comparison" onClose={()=>setCompare(undefined)}>
-      <h2>{t('compareDisk')}</h2>
-      <div><section><h3>{t('diskVersion')}</h3><pre>{compare.disk}</pre></section>
-        <section><h3>{t('draft')}</h3><pre>{compare.text}</pre></section></div>
-      <Button onClick={()=>setCompare(undefined)}>{t('close')}</Button>
-    </Dialog>}
   </div>
+  return <>
+    {conflict?<Recovery><div className="file-issue" data-state="conflict" data-operation="draft.save">
+      <Notice tone="warn" actions={actions}><p role="status">{t(conflict.changed?'saveDiskChangedAgain':'saveDiskConflict')}</p></Notice>
+    </div></Recovery>:actions}
+    {compare&&<DraftComparison path={file.path} {...compare} close={()=>setCompare(undefined)} overwrite={overwrite}
+      changed={conflict&&(conflict.changed||compare.disk!==conflict.disk||compare.text!==text)}/>}
+  </>
 }

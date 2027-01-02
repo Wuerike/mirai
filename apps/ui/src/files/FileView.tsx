@@ -1,27 +1,27 @@
 import type {OpenLink} from './fileLinks'
-import { MenuItem, Button, ContextMenu, SegmentedControl } from '../ui'
+import { LoadingStatus, MenuItem, Button, ContextMenu, SegmentedControl } from '../ui'
 import type { Session } from '../navigation'
 import {useSnippetTransfer} from './useSnippetTransfer'
 import {SnippetIssue} from './SnippetIssue'
 import { markdownSnippet } from './snippets'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
-import { FileDraftEditor, unsavedKey, useUnsaved } from './editorDrafts'
+import { unsavedKey, useUnsaved } from './editorDrafts'
 import { DraftRecovery } from './DraftRecovery'
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
-import { Component, type ReactNode, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ComponentProps, type Ref } from 'react'
+import { Component, type ReactNode, useEffect, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from 'react'
 import { command, tabKey, type Target } from '@mirai/contracts'
 import {MarkdownIssue} from './MarkdownIssue'
 import type { Cursor, EditorHandle, SelectionAnchor } from './editorTypes'
 import { languageLabel } from './languages'
-import { rememberedView, rememberView, viewLabels, viewsOf, type ViewMode } from './views'
+import { rememberView, viewLabels, viewsOf, type ViewMode } from './views'
 import {classify} from '../tabs/tabRecovery'
 import {detailCall} from '../projects/projectDetails'
 import {FileIssue} from './FileIssue'
 import {documentProblem,revealProblem,type FileProblem} from './fileRecovery'
-import {useDocument} from './useDocument'
+import {useOpenFile} from './OpenDocument'
 
 import {DocumentEditor} from './DocumentEditor'
 
@@ -31,16 +31,19 @@ class PreviewBoundary extends Component<{children:ReactNode;fallback:ReactNode}>
   render(){return this.state.failed?this.props.fallback:this.props.children}
 }
 
+type MarkdownComponent=typeof import('./MarkdownEditor').default
+let loadedMarkdown:MarkdownComponent|undefined
+
 // A failed preview never replaces the Markdown draft.
 function MarkdownEditor({restoreFocus,...props}:ComponentProps<typeof import('./MarkdownEditor').default>&{restoreFocus:()=>void}){
-  const [Editor,setEditor]=useState<typeof import('./MarkdownEditor').default>()
+  const [Editor,setEditor]=useState<MarkdownComponent|undefined>(()=>loadedMarkdown)
   const [failed,setFailed]=useState(false)
   const [revision,retry]=useState(0)
   useEffect(()=>{
     if(failed||Editor)return
     let active=true
     void import('./MarkdownEditor').then(
-      module=>{if(active)setEditor(()=>module.default)},
+      module=>{loadedMarkdown=module.default;if(active)setEditor(()=>module.default)},
       ()=>{if(active)setFailed(true)}
     )
     return ()=>{active=false}
@@ -50,7 +53,7 @@ function MarkdownEditor({restoreFocus,...props}:ComponentProps<typeof import('./
   if(failed)return fallback
   return Editor?<PreviewBoundary key={revision} fallback={fallback}>
     <Editor {...props}/>
-  </PreviewBoundary>:<p role="status">{t('loadingCodeEditor')}</p>
+  </PreviewBoundary>:<LoadingStatus label={t('loadingCodeEditor')}/>
 }
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
@@ -58,8 +61,8 @@ export function FileView({file,openFile,editorRef,saveRef,destinations:getDestin
   openFile:OpenLink
   destinations:()=>Session[];onSnippet:(session:Session)=>void
   file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
-  const [draftEditor] = useState(()=>new FileDraftEditor(file))
-  const {draft,error:failure,saving:busy,operation} = useSyncExternalStore(draftEditor.subscribe,draftEditor.snapshot)
+  const {editor:draftEditor,state,mode,setMode,held,reservation,reserve,watch,retryWatch,imageRevision}=useOpenFile()
+  const {draft,error:failure,saving:busy,operation,conflictBase} = state
   const content=draft?.content
   const absolute=draft?.path
   const dirty=!!draft?.dirty
@@ -68,7 +71,6 @@ export function FileView({file,openFile,editorRef,saveRef,destinations:getDestin
   const [imageInfo,setImageInfo] = useState('')
   const views=viewsOf(file.path)
   const unsaved=useUnsaved()
-  const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
   // Load Mermaid in parallel with the lazy Markdown editor on first open.
   const hasDiagram=mode==='rich' && !!content && /^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid\b/im.test(content)
   useEffect(()=>{
@@ -86,10 +88,13 @@ export function FileView({file,openFile,editorRef,saveRef,destinations:getDestin
   }
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
   const needsText=mode!=='query' && mode!=='image'
-  const {held,reservation,reserve,watch,retryWatch,imageRevision}=useDocument(draftEditor,needsText)
   const binary=needsText&&classify(failure)==='binaryFile'
   const unsupported=binary&&!dirty
-  const issue=needsText&&held?documentProblem({error:failure,operation,dirty,missing:draft?.missing,conflict:draft?.conflict}):undefined
+  // A watcher can detect a divergence long before the user asks to save.
+  const issue=needsText&&held?documentProblem({error:failure,operation,dirty,missing:draft?.missing}):undefined
+  const conflict=needsText&&held&&!issue&&draft?.conflict&&conflictBase!==undefined
+    ? {disk:draft.saved,changed:conflictBase!==draft.diskBase,saving:busy,overwrite:()=>void draftEditor.save(conflictBase)}
+    : undefined
   const [reveal,setReveal]=useState<FileProblem>()
   const [acting,setActing]=useState(false)
   const action=useRef(false)
@@ -158,6 +163,7 @@ export function FileView({file,openFile,editorRef,saveRef,destinations:getDestin
     // Ctrl+S from any view of the file: the code editor, the rendered Markdown or the query.
     const section=view.current
     function keys(event:KeyboardEvent) {
+      if(event.target instanceof Element&&event.target.closest('dialog'))return
       if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==='s'){event.preventDefault();if(held)void draftEditor.save()}
       // Ctrl+Shift+V moves to the next view, as VS Code's "open preview".
       if((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase()==='v' && cycle.current){event.preventDefault();cycle.current()}
@@ -226,7 +232,9 @@ export function FileView({file,openFile,editorRef,saveRef,destinations:getDestin
       {transfer.issue&&<SnippetIssue issue={transfer.issue} busy={transfer.busy} recover={transfer.recover} cancel={transfer.cancel}/>}
       {issue&&<FileIssue local={content===undefined} actionRef={fileAction} {...issue} hasText={content!==undefined} busy={acting||busy} recover={()=>void perform(()=>draftEditor.retry())}/>}
       {draft&&
-        <DraftRecovery file={file} active={issue?.state==='missing'||issue?.state==='conflict'} text={draft.content} canCompare={issue?.state==='conflict'&&!binary&&issue.cause!=='theDraftRevisionChanged'}/>}
+        <DraftRecovery file={file} text={draft.content} conflict={conflict}
+          active={!!conflict||issue?.state==='missing'||issue?.state==='conflict'}
+          canCompare={!!conflict||issue?.state==='conflict'&&!binary&&issue.cause!=='theDraftRevisionChanged'}/>}
     </div>
     <footer className="file-status" data-recovery-protect>
       <span role="status">{busy ? t('saving') : dirty ? t('unsaved') : ''}</span>

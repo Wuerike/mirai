@@ -38,17 +38,17 @@ function compare(draft:Loaded,expected:Loaded,issue:ActionReport,operationId?:st
   return {draft,issue:{...issue,outcome:changed?'changed':'unchanged',cause:changed?'theDraftRevisionChanged':issue.cause}}
 }
 
-export async function resolveClose(file:DocumentTab,choice:Choice,previous:CloseState={}):Promise<CloseState>{
+export async function resolveClose(file:DocumentTab,choice:Choice,previous:CloseState={},overwriteDiskBase?:string):Promise<CloseState>{
   const key=tabKey(file)
   const pending=unresolved.get(key)
   if(pending&&choice!=='checkDraft')return pending
-  const result=await resolve(file,choice,pending??previous)
+  const result=await resolve(file,choice,pending??previous,overwriteDiskBase)
   if(result.issue?.outcome==='unknown'&&result.issue.intent!=='checkDraft')unresolved.set(key,result)
   else if(pending)unresolved.delete(key)
   return result
 }
 
-async function resolve(file:DocumentTab,choice:Choice,previous:CloseState):Promise<CloseState>{
+async function resolve(file:DocumentTab,choice:Choice,previous:CloseState,overwriteDiskBase?:string):Promise<CloseState>{
   const {draft:expected,issue:last}=previous
   const checking=choice==='checkDraft'
   const verification=checking&&last?.outcome==='unknown'&&last.intent!=='checkDraft'
@@ -83,7 +83,10 @@ async function resolve(file:DocumentTab,choice:Choice,previous:CloseState):Promi
   if(!expected||last?.outcome==='changed'||last?.outcome==='unknown')
     return {draft:current,issue:issue('theDraftRevisionChanged','changed')}
   if(!current.dirty)return {done:true}
-  if(current.conflict&&(choice==='saveDraft'||current.diskBase!==expected.diskBase||current.missing!==expected.missing))
+  const overwrite=choice==='saveDraft'&&expected.conflict&&!expected.missing&&overwriteDiskBase===expected.diskBase
+  const diskChanged=current.diskBase!==expected.diskBase||current.missing!==expected.missing
+  const needsDecision=current.conflict&&choice==='saveDraft'&&!overwrite
+  if(needsDecision||diskChanged&&(current.conflict||overwrite))
     return {draft:current,issue:issue('theFileChangedOnDiskYourDraftWas','unchanged')}
   let operationId:string|undefined
   try{
@@ -101,7 +104,7 @@ async function resolve(file:DocumentTab,choice:Choice,previous:CloseState):Promi
         current={...current,...version}
       }
       operationId=crypto.randomUUID()
-      await run('draft.save',()=>saveDraft(file,version,operationId))
+      await run('draft.save',()=>saveDraft(file,version,operationId,overwrite?expected.diskBase:undefined))
     }else throw appError('invalidFile')
     if(pendingDraft(file))throw appError('theDraftRevisionChanged')
     return {done:true}

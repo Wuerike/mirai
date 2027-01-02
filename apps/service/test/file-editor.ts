@@ -250,6 +250,53 @@ test('PACK-045 Conflito mantém texto local e versão do disco',async t=>{
   assert.equal(editor.snapshot().draft?.conflict,true)
 })
 
+test('Only an explicit decision can replace the disk version that caused the conflict',async t=>{
+  const f=await fixture(t),path='overwrite.txt',disk=join(f.root,path)
+  writeFileSync(disk,'original')
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  writeFileSync(disk,'clean refresh')
+  await editor.refresh()
+  assert.equal(editor.snapshot().draft?.content,'clean refresh')
+  await editor.edit('local')
+  writeFileSync(disk,'external')
+  await editor.refresh()
+  assert.equal(editor.snapshot().conflictBase,undefined)
+  await editor.save()
+  const base=editor.snapshot().conflictBase
+  assert.ok(base)
+  assert.equal(readFileSync(disk,'utf8'),'external')
+  writeFileSync(disk,'external again')
+  await editor.save(base)
+  assert.equal(readFileSync(disk,'utf8'),'external again')
+  assert.equal(editor.snapshot().draft?.content,'local')
+  assert.notEqual(editor.snapshot().draft?.diskBase,base)
+  await editor.save()
+  const reviewed=editor.snapshot().conflictBase
+  assert.ok(reviewed&&reviewed!==base)
+  await editor.save(reviewed)
+  assert.equal(readFileSync(disk,'utf8'),'local')
+  assert.equal(editor.snapshot().draft?.dirty,false)
+  assert.equal(editor.snapshot().conflictBase,undefined)
+})
+
+test('A disk write missed by the watcher still requires a decision, even across draft revisions',async t=>{
+  const f=await fixture(t),path='race.txt',disk=join(f.root,path)
+  writeFileSync(disk,'initial')
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  await editor.edit('local')
+  writeFileSync(disk,'changed')
+  await editor.save()
+  const {conflictBase,draft}=editor.snapshot()
+  assert.ok(conflictBase&&draft)
+  await f.call('draft.put',f.scope,{path,revision:draft.revision,base:draft.base,content:'another window'})
+  await editor.save(conflictBase)
+  assert.equal(readFileSync(disk,'utf8'),'changed')
+  assert.equal((await f.call('draft.read',f.scope,{path})).content,'another window')
+  assert.equal(editor.snapshot().draft?.content,'local')
+})
+
 test('PACK-046 Resposta antiga não reverte versão atual',async t=>{
   const f=await fixture(t), path='nota.txt', disk=join(f.root,path)
   writeFileSync(disk,'antiga')
@@ -3940,6 +3987,24 @@ test('Close protects a visible dirty buffer even when a different saved draft pr
   assert.equal(editor.snapshot().draft?.content,'visible')
   assert.equal((await resolveClose(file,'discardDraft',prompt)).issue?.outcome,'changed')
   assert.equal((await loadEditor(file)).content,'remote')
+})
+
+test('Closing requires explicit overwrite of the disk version in the prompt',async t=>{
+  const f=await tabFixture(t)
+  const file={kind:'file' as const,target:f.scope,path:'a.txt'}
+  const path=join(f.root,file.path)
+  await writeDraft(file,'local',await loadEditor(file))
+  writeFileSync(path,'external')
+  const prompt=await resolveClose(file,'checkDraft')
+  const first=prompt.draft!.diskBase
+  assert.ok(!(await resolveClose(file,'saveDraft',prompt)).done)
+  assert.equal(readFileSync(path,'utf8'),'external')
+  writeFileSync(path,'changed again')
+  const latest=await resolveClose(file,'saveDraft',prompt,first)
+  assert.ok(!latest.done)
+  assert.equal(readFileSync(path,'utf8'),'changed again')
+  assert.ok((await resolveClose(file,'saveDraft',latest,latest.draft!.diskBase)).done)
+  assert.equal(readFileSync(path,'utf8'),'local')
 })
 
 test('An external disk change after the close prompt asks for conflict review before discarding',async t=>{

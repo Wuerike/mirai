@@ -313,7 +313,10 @@ for(const locale of ['pt-BR','en-US'])test(`Save as recovery · ${locale}`,async
   await snap('diverged',conflict)
   await enter(`${conflict} .draft-recovery button:nth-of-type(2)`)
   await visible('.draft-comparison')
-  assert.deepEqual(await app.eval(()=>Array.from(document.querySelectorAll('.draft-comparison pre'),p=>p.textContent)),[external,content])
+  await wait((disk,local)=>{
+    const lines=Array.from(document.querySelectorAll('.draft-comparison .view-lines'),node=>node.textContent.replaceAll('\u00a0',' '))
+    return lines.includes(disk)&&lines.includes(local)
+  },external,content)
   await app.key('Escape')
   await gone('.draft-comparison')
   await mode('loseCopy')

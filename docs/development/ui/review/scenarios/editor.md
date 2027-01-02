@@ -5,6 +5,20 @@ pesquisa e prévias de arquivos. Veja o
 [contrato da área](../../features/editor.md) e as
 [condições de revisão](../environments.md#cenários-de-recuperação).
 
+## Arquivos abertos e conflitos ao salvar
+
+`node --test apps/desktop/test/open-documents.mjs`
+
+Edite um texto longo e um Markdown. Alterne entre as abas e confira posição,
+seções recolhidas, desfazer e refazer. Volte a cada arquivo sem novo aviso de
+carregamento. Altere um arquivo no disco com a aba em segundo plano e confira
+a atualização. Repita com uma edição local e confira o rascunho sem aviso até
+salvar. Em **Composições → Conflito ao salvar**, compare as versões com a
+janela estreita e ampla. Feche com Escape e confira o foco. No aplicativo,
+altere o arquivo novamente durante a comparação. Confira se a autorização
+anterior perdeu a validade. Salve outra vez, escolha sobrescrever e confira
+o arquivo no disco e o indicador de edições pendentes.
+
 ## Links e seções
 
 `node --test apps/desktop/test/editor-navigation.mjs`
@@ -122,7 +136,7 @@ documento.
 
 `node --test apps/desktop/test/draft-recovery.mjs`
 
-Edite o rascunho e altere o arquivo no disco. Recuse a leitura ao comparar e
+Edite o rascunho, altere o arquivo no disco e tente salvar. Recuse a leitura ao comparar e
 depois confira as duas versões. Recuse a criação da cópia. Na nova tentativa,
 interrompa a resposta e a consulta do resultado. Verifique a cópia na confirmação
 de fechamento. Mova o original e teste a cópia com nome ocupado. Altere uma cópia

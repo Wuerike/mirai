@@ -1,5 +1,6 @@
 import { hasTabAxis, layoutFor, tabKey, type TabAxis, type TabGroupId, type TabSplit, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {OpenDocument,SurfaceContext,GroupContext,type EditorSurface} from '../files/OpenDocument'
 import { ReleaseIssue } from '../files/ReleaseIssue'
 import type { OpenFile } from '../files/FileView'
 import { loadUnsaved } from '../files/editorDrafts'
@@ -76,6 +77,15 @@ export function WorkspacePane({recovery,frameWidth,minimum,allowSplit,activity,s
     }))
     return {layout,panes,columns,rows,dividers}
   },[strip,allowSplit])
+  const [surfaces]=useState(()=>new Map<string,EditorSurface>())
+  useEffect(()=>{
+    for(const [id,surface] of surfaces){
+      if(panes.some(pane=>pane.group.id===id&&pane.items.some(item=>item.kind==='file'||item.kind==='untitled')))continue
+      surface.instance.dispose()
+      surfaces.delete(id)
+    }
+  },[panes,surfaces])
+  useEffect(()=>()=>{for(const surface of surfaces.values())surface.instance.dispose();surfaces.clear()},[surfaces])
   const dragging=useTabDrag(layout,edit,allowSplit,strip.layout)
   const drop=dragging.feedback?.drop
   const reorient=drop && 'side' in drop && layout.groups.some(group=>
@@ -165,10 +175,12 @@ export function WorkspacePane({recovery,frameWidth,minimum,allowSplit,activity,s
       </WorkspaceTabs>
     )}
     {/* The selected views share one keyed list, so a tab moving between panels keeps its mounted view. */}
-    {panes.map(({group,selected,bounds,focused})=>{
-      if(!selected)return null
-      const key=tabKey(selected)
-      return <section key={key} id={tabPanelId(key)} role="tabpanel" aria-labelledby={tabButtonId(key)}
+    <SurfaceContext.Provider value={surfaces}>
+    {panes.flatMap(({group,selected,bounds,focused,items})=>items.map(item=>{
+      const key=tabKey(item)
+      const documentTab=item.kind==='file'||item.kind==='untitled'
+      if(item!==selected)return documentTab?<OpenDocument key={key} file={item}/>:null
+      const panel=<section key={key} id={tabPanelId(key)} role="tabpanel" aria-labelledby={tabButtonId(key)}
         className={'workspace-pane-content'+(selected.kind==='session' || selected.kind==='subagent' ? ' chat-view' : '')}
         data-pane={group.id} data-focused={focused} data-split-edge={(reorient || drop?.group===group.id) && drop && 'side' in drop ? drop.side : undefined}
         style={{gridArea:area({...bounds,top:bounds.top+1})}}
@@ -181,7 +193,11 @@ export function WorkspacePane({recovery,frameWidth,minimum,allowSplit,activity,s
           <RecoverySource.Provider value={tabTitle(selected,sessions)}>{content(selected,group.id,focused)}</RecoverySource.Provider>
         </TabViewContext.Provider>
       </section>
-    })}
+      return documentTab?<OpenDocument key={key} file={item}>
+        <GroupContext.Provider value={group.id}>{panel}</GroupContext.Provider>
+      </OpenDocument>:panel
+    }))}
+    </SurfaceContext.Provider>
   </div>
   <ReleaseIssue activity={activity}/>
   </>

@@ -210,8 +210,11 @@ for(const locale of ['pt-BR','en-US'])test(`Unsaved changes recovery · ${locale
   await gone(primary)
   await snap('conflict','dialog')
   await enter(recovery+' button:nth-child(2)')
+  await wait((disk,local)=>{
+    const lines=Array.from(document.querySelectorAll('.draft-comparison .view-lines'),node=>node.textContent.replaceAll('\u00a0',' '))
+    return lines.includes(disk)&&lines.includes(local)
+  },remote,edited)
   await snap('compare','.draft-comparison')
-  assert.ok(messages.compare.includes(edited)&&messages.compare.includes(remote))
   await app.key('Escape')
   await gone('.draft-comparison')
   await mode('copy')
