@@ -63,7 +63,7 @@ export function navigateModels(event:KeyboardEvent,list:RefObject<HTMLDivElement
 export function ModelSearch({list,query,onQuery,showEscape}:{list:RefObject<HTMLDivElement|null>;query:string;onQuery:(value:string)=>void;showEscape?:boolean}){
   return <label className="picker-search">
     <Icon name="search"/>
-    <Input data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}
+    <Input variant="embedded" data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}
       value={query} onChange={event=>{onQuery(event.target.value);if(list.current)list.current.scrollTop=0}} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();else navigateModels(event,list)}}/>
     {showEscape&&<kbd>Esc</kbd>}
   </label>
@@ -76,7 +76,7 @@ export function ModelRows({visible,legacy,selectedModel,favorites,onSelect,onFav
   const [legacyOpen,setLegacyOpen]=useState(()=>!!preferences&&legacy.some(row=>modelKey(row)===modelKey(selectedModel)))
   function rows(items:PickerModel[]){
     return items.map(model=>{
-      const key=modelKey(model),selected=key===modelKey(selectedModel),favorite=favorites?.has(key)
+      const key=modelKey(model),selected=key===modelKey(selectedModel),favorite=favorites?.has(key)??false
       return <div className="picker-model-row" data-provider={model.provider} data-model={model.value} data-selected={selected} key={key}>
         <button type="button" className="picker-model-select" aria-pressed={selected} aria-disabled={disabled} onClick={()=>{if(!disabled)onSelect(model)}}>
           <span className="picker-model-icon"><PickerAgentMark provider={model.provider}/></span>
@@ -86,7 +86,7 @@ export function ModelRows({visible,legacy,selectedModel,favorites,onSelect,onFav
           </span>
           {selected&&<Icon name="check"/>}
         </button>
-        {favorites&&(!preferences||model.value!=='default')&&<IconButton icon="star" size="sm" data-picker-star aria-pressed={favorite}
+        {favorites&&(!preferences||model.value!=='default')&&<IconButton variant="favorite" size="sm" data-picker-star aria-pressed={favorite}
           label={t(favorite?'pickerUnfavoriteModel':'pickerFavoriteModel',model.displayName)}
           onClick={()=>{onFavorite?.();toggleModelFavorite(model)}}/>}
       </div>
@@ -185,7 +185,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
     if(list.current)list.current.scrollTop=0
   }
   function agentButtons(){
-    return agents.map(agent=><Button variant="ghost" key={agent.id} data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id} onClick={()=>chooseFilter(agent.id)}>
+    return agents.map(agent=><Button variant="filter" key={agent.id} data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id} onClick={()=>chooseFilter(agent.id)}>
       <PickerAgentMark provider={agent.id}/><span className="picker-agent-label">{agent.label}</span>
     </Button>)
   }
@@ -194,8 +194,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onResetSe
     <div className="picker-columns">
       <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
-          <Button variant="ghost" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>{t('pickerFavorites')}</Button>
-          <Button variant="ghost" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button>
+          <Button variant="filter" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>{t('pickerFavorites')}</Button>
+          <Button variant="filter" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button>
         </div>
         <div className="picker-wide-agents">{agentButtons()}</div>
         {agents.length>0&&<MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options"

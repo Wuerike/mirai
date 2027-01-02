@@ -12,7 +12,7 @@ preserve a abertura do círculo mesmo com movimento reduzido.
 
 Preserve a leitura durante a atualização. Bloqueie ações incompatíveis
 com o pedido em curso e evite deslocar os controles. Descarte respostas
-de uma seleção anterior. No [catálogo](../features/agents.md), diferencie
+de uma seleção anterior. No [inventário de agentes](../../../../apps/ui/src/settings/useAgentInventory.ts), diferencie
 a detecção inicial da atualização de agentes.
 
 Em [ações](../components/actions.md), diferencie o bloqueio imediato da

@@ -7,7 +7,7 @@
 | Destaque, abertura ou texto temporário de um único controle | No componente, enquanto sua montagem coincidir com a duração da interação. |
 | Seleção exibida em vários lugares | No ancestral que coordena os consumidores. Passe valor e evento. Derive a apresentação do valor atual. |
 | Rascunho, operação ou falha que sobrevive ao fechamento de um menu | Na funcionalidade responsável. A [camada de recuperação](../patterns/recovery.md) pode mover a apresentação no DOM. |
-| Preferência persistida | No fluxo de [configurações](../features/settings.md). Diferencie a edição local do valor confirmado. |
+| Preferência persistida | No fluxo de [configurações](../../../../apps/ui/src/settings/profile.ts). Diferencie a edição local do valor confirmado. |
 | Dados externos observados por vários consumidores | Reutilize a fonte do domínio e delimite a chave, a inscrição e a limpeza. |
 
 ## Quando extrair
@@ -26,7 +26,7 @@ confere a resposta.
 - Desfaça inscrições e temporizadores ao trocar de origem ou desmontar.
   Preserve o trabalho que precisa continuar fora de vista.
 - Bloqueie envios concorrentes incompatíveis. Em caso de resposta perdida,
-  confira a [evidência da operação](../../operation-confirmation.md)
+  confira a [evidência da operação](../../architecture/behavior.md)
   antes de repetir uma escrita.
 - Teste resposta imediata, demorada, fora de ordem e após fechar e reabrir.
   Confira a [espera](../patterns/loading.md), o foco e o conteúdo final.

@@ -7,6 +7,7 @@ import {DirectoryAccessIssue} from './DirectoryAccess'
 import {WorkspaceCreationIssue} from './WorkspaceCreationIssue'
 import {Fragment, useEffect, useState} from 'react'
 import {Icon} from '../Icon'
+import {ActivityItemRow} from '../ActivityItemRow'
 import {useSidebarOrder} from './OrderedSection'
 import {useActivitySwitch} from './useActivitySwitch'
 import {IconButton, Select} from '../ui'
@@ -25,6 +26,7 @@ export function Atividades(){
   const [page,setPage]=useState<'activity'|'manage'|'create'>('activity')
   const [expanded,expand]=useState(true)
   const [session,open]=useState(0)
+  const [ended,end]=useState<string[]>([])
   const [unread,setUnread]=useState(true)
   const top=position==='top'
   const {sorted,controls}=useSidebarOrder('story.activities',[0,1,2],String,top?String(current):undefined)
@@ -35,7 +37,7 @@ export function Atividades(){
     </Select>
     <div className="sidebar activity-preview" style={{gridArea:'auto'}}><div className="sidebar-panel"><nav aria-label={t('activities')}>
       <div className="nav-heading"><h2>{t('activities')}</h2>
-        <IconButton data-nav-add size="xs" icon="add" label={t('newActivity')} title={t('newActivity')}
+        <IconButton variant="accent" data-nav-add size="xs" icon="add" label={t('newActivity')} title={t('newActivity')}
           aria-current={page==='create'?'page':undefined} onClick={()=>setPage('create')}/>
       </div>
       {sorted.map((id,index)=>{
@@ -55,20 +57,24 @@ export function Atividades(){
                 }}>
                 <Icon name={visible?'folderOpen':'folder'}/><span className="nav-activity-title">{names[id]}</span>
               </button>
-              <div className="nav-activity-tools" data-density="compact">
+              <div className="nav-activity-tools" data-density="compact" data-action-surface={active ? 'navigation' : 'highlight'}>
                 <IconButton icon="settings" data-activity-manage label={t('manageNamedActivity',names[id])} title={t('manageActivity')}
                   aria-current={active&&page==='manage'?'page':undefined} onClick={()=>{select(id);setPage('manage');if(!active)expand(true)}}/>
               </div>
             </div>
             {visible&&<div className="nav-sessions">{sessions.slice(0,id===0?1:2).map((name,i)=>
-              <div key={name} className="session-row">
+              ended.includes(`${id}:${i}`)?null:
+              <ActivityItemRow key={name} kind="sessão" name={name} end={async()=>{
+                end(previous=>[...previous,`${id}:${i}`])
+                if(session===i)open(i===0?1:0)
+              }}>
                 <button type="button" className="nav-session" aria-current={page==='activity'&&session===i?'page':undefined}
                   data-session-alert={id===2 && i===1 && unread ? 'sessionReady' : undefined}
                   aria-description={id===2 && i===1 && unread ? t('sessionReady') : undefined}
                   onClick={()=>{if(id===2 && i===1)setUnread(false);open(i);setPage('activity')}}>
                   <Icon name="chat"/><span className="nav-session-title">{name}</span>
                 </button>
-              </div>)}</div>}
+              </ActivityItemRow>)}</div>}
           </div>
         </Fragment>
       })}

@@ -127,7 +127,7 @@ export function TabRecoveryNotice({actions,inline=false,side=false,shared=false}
     if(event.relatedTarget)focused.current=null
   }}>
     {latest!==undefined && <>
-      <IconButton ref={trigger} icon="errorOctagon" aria-controls={expanded?panelId:undefined} label={t('tabIssueTitle')} aria-expanded={expanded}
+      <IconButton ref={trigger} variant="alert" aria-controls={expanded?panelId:undefined} label={t('tabIssueTitle')} aria-expanded={expanded}
         onClick={()=>hide(expanded?latest:undefined)}/>
       {expanded && <section id={panelId} aria-label={t('tabIssueTitle')} className="tab-issues" onKeyDown={event=>{
         if(event.key==='Escape'&&!event.defaultPrevented&&!event.nativeEvent.isComposing&&!event.currentTarget.querySelector('dialog')){

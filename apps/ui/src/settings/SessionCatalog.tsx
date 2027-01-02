@@ -15,6 +15,8 @@ type Agents=ReturnType<typeof useAgentInventory>
 type Option=ReturnType<typeof agentOptions>[number]
 const installed=(agent:Option)=>agent.status==='ready'||agent.status==='login'||agent.status==='incompatible'
 
+const availability=(agent:Option)=>installed(agent)?'available':agent.status==='missing'?'unavailable':'unknown'
+
 export function AgentPicker({options,current,selected,disabled,choose,reset,children}:{
   options:Option[];current:ProviderName;selected:ProviderName;disabled:boolean
   choose:(id:ProviderName)=>void;reset?:ReactNode;children:ReactNode
@@ -33,13 +35,13 @@ export function AgentPicker({options,current,selected,disabled,choose,reset,chil
       <nav className="picker-filters" aria-label={t('defaultAgent')}>
         <div className="default-model-heading"><h3>{t('defaultAgent')}</h3>{reset}</div>
         <div className="picker-wide-agents">
-          {sorted.map(agent=><Button key={agent.id} variant="ghost" data-filter={agent.id} data-missing={agent.status==='missing'||undefined} data-installed={installed(agent)}
+          {sorted.map(agent=><Button key={agent.id} variant="filter" availability={availability(agent)} data-filter={agent.id} data-missing={agent.status==='missing'||undefined} data-installed={installed(agent)}
             aria-pressed={selected===agent.id} aria-label={agentOptionLabel(agent)} title={agentOptionLabel(agent)}
             deferDisabledFeedback disabled={disabled} onClick={()=>choose(agent.id)}>{label(agent)}</Button>)}
         </div>
         <MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options" disabled={disabled}
           label={t('defaultAgent')} button={<><PickerAgentMark provider={selected}/><span>{providerNames[selected]}</span><Icon name="chevron"/></>}>
-          {close=>sorted.map(agent=><MenuOption key={agent.id} data-filter={agent.id} data-missing={agent.status==='missing'||undefined} selected={selected===agent.id}
+          {close=>sorted.map(agent=><MenuOption key={agent.id} availability={availability(agent)} data-filter={agent.id} data-missing={agent.status==='missing'||undefined} selected={selected===agent.id}
             aria-label={agentOptionLabel(agent)} title={agentOptionLabel(agent)} onClick={()=>{choose(agent.id);close()}}>{label(agent)}</MenuOption>)}
         </MenuButton>
       </nav>

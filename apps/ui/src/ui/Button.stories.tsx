@@ -28,6 +28,8 @@ export function Segmentos(){
 
 export function Variantes(){
   const [picked,pick]=useState(false)
+  const [filtered,filter]=useState(false)
+  const [favorite,toggleFavorite]=useState(false)
   const en=locale()==='en'
   return <div className="stack">
     <div className="actions">
@@ -36,6 +38,26 @@ export function Variantes(){
       <Button variant="danger">{en?'Delete':'Excluir'}</Button>
       <Button variant="ghost">{en?'More':'Mais'}</Button>
       <Button variant="link">{en?'Learn more':'Saiba mais'}</Button>
+    </div>
+    <div className="actions" data-action-surface="highlight" style={{background:'var(--hover)'}}>
+      <span>{en?'Highlighted row':'Linha realçada'}</span>
+      <IconButton icon="refresh" label={t('refresh')}/>
+      <IconButton variant="danger" icon="stop" label={en?'Stop':'Encerrar'}/>
+      <IconButton icon="search" label={t('searchFiles')} disabled/>
+    </div>
+    <div className="actions" data-density="compact">
+      <IconButton variant="accent" icon="add" label={t('newActivity')}/>
+      <IconButton variant="overlay" icon="x" label={t('remove')}/>
+      <IconButton variant="danger" icon="stop" label={en?'Stop':'Encerrar'}/>
+      <IconButton variant="favorite" aria-pressed={favorite} label={en?'Favorite':'Favorito'} onClick={()=>toggleFavorite(!favorite)}/>
+      <Button variant="overlay" size="sm">{t('goToEnd')}</Button>
+      <Button variant="external">{en?'Release notes':'Notas da versão'}</Button>
+    </div>
+    <div data-density="header">
+      <Button variant="filter" availability="available" aria-pressed={filtered} onClick={()=>filter(!filtered)}>
+        {en?'Available':'Disponível'}
+      </Button>
+      <Button variant="filter" availability="unavailable" aria-pressed={false} disabled>{en?'Unavailable':'Indisponível'}</Button>
     </div>
     <Button variant="option" aria-pressed={picked} onClick={()=>pick(!picked)}>
       <span><strong>README.md</strong><small>{en?'Project overview':'Visão geral do projeto'}</small></span>

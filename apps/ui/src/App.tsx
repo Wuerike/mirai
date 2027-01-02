@@ -10,7 +10,8 @@ import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
 import { profile, ProfileSnapshot, useProfile } from './settings/profile'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
-import { tabButtonId, tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
+import { tabTitle } from './tabs/tabTitle'
+import { tabButtonId, tabPanelId } from './tabs/WorkspaceTabs'
 import { usePaneSize } from './tabs/paneSize'
 import { tabGuidance,type RecoveryPanel } from './tabs/tabRecovery'
 import { TabRecoveryNotice, type RecoveryActions } from './tabs/TabRecoveryNotice'
@@ -478,6 +479,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   function entry(a:Activity) {
     const currentActivity=activity===a
+    const currentRow=currentActivity && !a.archived
     const selected=currentActivity && !activityFormVisible && !managing
     const key=stripKey(a.target)
     const unavailable=folder.blocked.has(key)||currentActivity&&blocked
@@ -506,7 +508,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
     const reorder=a.archived||unavailable ? {} : controls(key)
-    return <div key={sessionKey(a.target)} className="nav-activity" data-current={currentActivity && !a.archived ? true : undefined} data-drop={reorder['data-drop']}>
+    return <div key={sessionKey(a.target)} className="nav-activity" data-current={currentRow||undefined} data-drop={reorder['data-drop']}>
       <RenameActivity activity={a} disabled={!env?.connected||unavailable} suspended={unavailable} onContextMenu={event=>{
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
@@ -530,7 +532,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           <span className="nav-activity-title">{a.title}{a.identifier&&<small>{a.identifier}</small>}
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}
           </span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
-        <div className="nav-activity-tools" data-density="compact">
+        <div className="nav-activity-tools" data-density="compact" data-action-surface={currentRow ? 'navigation' : 'highlight'}>
           {!unavailable&&!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} activeSessions={group.open} connected={!!env?.connected} open={navigate}/>}
           {pencil}
           <IconButton icon="settings" data-activity-manage disabled={!env?.connected||unavailable} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>
@@ -770,7 +772,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           {archived.map(entry)}
         </section> :
         <section className="nav-group" aria-label={t('activities')}><div className="nav-heading"><h2>{t('activities')}</h2>
-          <IconButton data-nav-add size="xs" label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
+          <IconButton variant="accent" data-nav-add size="xs" label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
             disabled={!connected} onClick={() => openPanel('activity')} icon="add"/></div>
           {orderIssue}
           {!active.length && <p className="nav-empty">{t('noActivitiesYet')}</p>}

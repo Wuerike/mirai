@@ -34,7 +34,7 @@ aplicam a densidade e controlam a geometria interna dos componentes.
   como exemplo. Se faltar um papel, identifique a finalidade, quem a define,
   os consumidores e o valor em cada tema aplicável.
 - Selecione `data-density` no grupo conforme a [tabela de tamanhos](../foundations/spacing-and-density.md#tamanho-e-composição).
-  Evite redefinir `--control-height`, `--control-icon` ou estilos internos
+  Não redefina `--control-height`, `--control-icon` ou estilos internos
   por classe da tela. Preserve a caixa do controle e ajuste o contêiner.
   Verifique a caixa e o peso óptico do desenho antes de deslocar um ícone.
 - Compare a distância entre ações, o espaço interno de cada botão e o recuo
@@ -53,6 +53,6 @@ desenho da marca ou o espaço reservado a um controle nativo. Documente a
 razão junto do contrato da região. Para dimensões dinâmicas, passe a
 medida calculada por propriedade CSS e deixe o estilo interpretar o valor.
 
-Prefira ajustar o contêiner a sobrescrever a altura de um botão na tela.
+Ajuste o contêiner conforme os [contratos visuais](components.md#contratos-visuais).
 Confira [layout responsivo](../patterns/responsive-layout.md) e faça a
-[comparação visual](../review/visual.md) nos consumidores afetados.
+[comparação visual](../../review/visual.md) nos consumidores afetados.

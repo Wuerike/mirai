@@ -124,7 +124,7 @@ function QuestionCard({ payload, state, readOnly, busy, send,draft,edit }: CardP
             {numbered && i < 9 && <kbd className="request-number" title={t('answerShortcutKey', i + 1)}>{i + 1}</kbd>}<span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
           </Button>)}
         </fieldset>}
-        <Textarea data-request-other rows={q.options.length ? 1 : 3} aria-label={q.options.length ? t('otherAnswer') : t('answerNoun')} placeholder={q.options.length ? t('otherAnswerPlaceholder') : t('writeYourAnswer')}
+        <Textarea variant="compact" data-request-other rows={q.options.length ? 1 : 3} aria-label={q.options.length ? t('otherAnswer') : t('answerNoun')} placeholder={q.options.length ? t('otherAnswerPlaceholder') : t('writeYourAnswer')}
           readOnly={busy} data-written={!!draft.typed.get(q.question)?.trim()} aria-required={q.required&&!q.options.length}
           value={draft.typed.get(q.question)??''} onChange={e => edit(typeAnswer(draft,q,e.target.value))}/>
       </>}

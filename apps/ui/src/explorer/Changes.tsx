@@ -173,7 +173,7 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
   const [open, setOpen] = useState(true)
   if (!changes.length) return null
   return <section className="change-group" aria-label={title}>
-    <header className="change-group-head">
+    <header className="change-group-head" data-action-surface="highlight">
       <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevronRight"/>{title}<span className="explorer-count">{changes.length}</span></button>
       {all && <IconButton icon={all.icon} label={all.label} title={all.label} disabled={busy} onClick={all.run}/>}
     </header>
@@ -187,7 +187,7 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
           <FileIcon name={name}/><span className="tree-name">{name}</span>
           <span className="tree-dir">{rename ?? parentPath(change.path)}</span>
         </button>
-        <span className="change-actions">
+        <span className="change-actions" data-action-surface="highlight">
           <IconButton icon="openFile" label={t('openFileAction')+' '+change.path} title={openFile ? t('openFileAction') : t('deletedFile')} disabled={!openFile} onClick={openFile}/>
           {each.map(a => <IconButton icon={a.icon} key={a.label} label={a.label+' '+change.path} title={a.label+' · '+change.path} data-search-alias={a.icon==='add'?'Stage':a.icon==='minus'?'Unstage':undefined} disabled={busy} onClick={() => a.run(change)}/>)}
         </span>

@@ -224,6 +224,9 @@ async function start() {
       }
       if (action === 'secondEval') result = await secondWindow.webContents.executeJavaScript(value,true)
       if(action==='emulateTouch')await debug('Emulation.setTouchEmulationEnabled',{enabled:value,maxTouchPoints:1})
+      if(action==='emulateForcedColors')await debug('Emulation.setEmulatedMedia',{
+        features:value?[{name:'forced-colors',value:'active'}]:[]
+      })
       if (action === 'resize') {
         if(process.env.MIRAI_PACK_CAPTURES)window.setMinimumSize(Math.min(value[0],options.minWidth),Math.min(value[1],options.minHeight))
         if(nativeFrame)window.setSize(...value)

@@ -1,3 +1,4 @@
+import { controlAttributes, type Availability, type ControlAttributes } from './controlAttributes'
 import { moveMenuFocus } from './moveMenuFocus'
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
@@ -74,13 +75,13 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
 }
 
 /** Ação em MenuButton ou ContextMenu. O contêiner controla o foco e o fechamento. */
-export function MenuItem({danger, ...props}: Pick<ComponentProps<'button'>,
+export function MenuItem({danger, ...props}: ControlAttributes & Pick<ComponentProps<'button'>,
   'children'|'disabled'|'onClick'|'title'|'aria-label'|'ref'> & {danger?:boolean}) {
-  return <button {...props} type="button" role="menuitem" className={danger?'menu-danger':undefined}/>
+  return <button {...controlAttributes(props)} type="button" role="menuitem" className={danger?'menu-danger':undefined}/>
 }
 
 /** Valor de uma lista simples. MenuButton controla as setas e o foco. */
-export function MenuOption({selected,...props}:Pick<ComponentProps<'button'>,
-  'children'|'disabled'|'title'|'aria-label'|'onClick'> & {selected:boolean}) {
-  return <button {...props} type="button" role="option" aria-selected={selected}/>
+export function MenuOption({selected,availability,...props}:ControlAttributes & Pick<ComponentProps<'button'>,
+  'children'|'disabled'|'title'|'aria-label'|'onClick'> & {selected:boolean;availability?:Availability}) {
+  return <button {...controlAttributes(props)} type="button" role="option" data-availability={availability} aria-selected={selected}/>
 }

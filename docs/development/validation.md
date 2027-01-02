@@ -11,7 +11,8 @@ Escolha o [comando](../../package.json) conforme a mudança.
 | O que conferir | Comando |
 | --- | --- |
 | Documentação, tipos, lint e compilação do aplicativo | `npm run check` |
-| Links, âncoras e arquivos de teste dos guias | `npm run check:docs` |
+| Metadados das skills, links, âncoras e comandos | `npm run check:docs` |
+| Contratos dos controles | `npm run test:controls` para estilos e renderização e `npm run check` para incluir tipos |
 | Compilação e descoberta das histórias | `npm run build:storybook` |
 | Esquema do banco e histórico de [migrações](database-migrations.md) | `npm run test:schema` |
 | Atividades e sessões | `npm run test:activity-sessions` |
@@ -22,6 +23,20 @@ Escolha o [comando](../../package.json) conforme a mudança.
 
 A validação local de release não empacota instaladores nem publica arquivos.
 
+## Como encontrar regressões
+
+Use `npm run test:list` para listar títulos e locais sem executar os testes.
+Filtre por caminho e comportamento com `npm run test:list -- desktop hover`.
+Nomeie testes e subtestes pelo efeito observável, inclusive quando várias
+garantias compartilham uma preparação.
+
+Para seguir uma operação entre camadas, busque também no código dos testes.
+Leia as asserções antes de concluir o que está coberto. Por exemplo,
+`rg -F 'git.commit' apps/service/test apps/desktop/test` encontra verificações
+no serviço e no Electron. Para executar o caso do desktop após o build, use
+`node --test apps/desktop/test/commit-recovery.mjs` em
+[ambiente isolado](review/environments.md).
+
 ## Custo das regras de lint
 
 Antes de incluir uma regra de lint, confira usos válidos, inválidos e
@@ -31,8 +46,8 @@ no conjunto das verificações rápidas.
 
 ## Revisão manual da interface
 
-Escolha os ambientes conforme o [roteiro de revisão](ui/review/environments.md).
-Antes da release, siga o [modo `full`](ui-review.md#escolha-do-alcance).
+Escolha os ambientes conforme o [roteiro de revisão](review/environments.md).
+Antes da release, revise toda a interface no [modo `full`](review.md#escolha-do-alcance).
 
 1. Para abrir o catálogo na porta 6006, execute `npm run storybook`.
    Escolha a paleta e o idioma na barra superior.

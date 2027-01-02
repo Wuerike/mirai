@@ -40,14 +40,14 @@ export function UpdateDetails({state:input,dismiss,panel}:Props) {
   }
   const controls = view.buttons.map(({label,action,disabled}) => {
     const primary = action==='install' || action==='download' || action==='retry'
-    const variant = primary ? 'primary' : action==='notes' ? 'link' : action==='defer' ? 'ghost' : undefined
+    const variant = primary ? 'primary' : action==='notes' ? 'external' : action==='defer' ? 'ghost' : undefined
     const invoke = () => {
       if (action==='close')return dismiss()
       void run(actions.invoke(state,action))
     }
     const blocked=action!=='close'&&!actions.allowed(state,action)
     return <Button key={action} data-update-action={action} variant={variant} disabled={disabled||blocked} onClick={invoke}>
-      {label}{action==='notes' && <Icon name="external"/>}
+      {label}
     </Button>
   })
   return <div className="update-details" ref={content} tabIndex={-1}>

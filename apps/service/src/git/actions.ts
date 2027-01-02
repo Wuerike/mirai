@@ -220,8 +220,8 @@ async function indexRequest(store:Store,request:Command,path:string){
   if(read){
     const busy=running||checkoutBusy(path)
     if(!payload.operationId)return {...current,busy}
-    // A restored file may have been recreated with the same contents.
-    // An identical index cannot establish that a discard never ran.
+    // HEAD alone cannot identify the commit request. A discarded file
+    // may have been recreated with identical contents.
     const needsReceipt=commit||operation==='git.discard'
     const result=busy?'pending':current.partial||needsReceipt&&!previous||previous&&previous.signature!==signature?'unknown':
       confirmed?'confirmed':remote&&!previous?.declined&&!previous?.refused?'unknown':previous?.commit?'unknown':previous?.version||previous?.refused?'changed':

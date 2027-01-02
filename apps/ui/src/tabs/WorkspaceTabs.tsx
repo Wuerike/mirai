@@ -4,12 +4,13 @@ import { eventKey, shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
+import { tabTitle } from './tabTitle'
 import { TabNameEditor } from './TabNameEditor'
 import { Icon } from '../Icon'
 import { TabOverflowMenu } from './TabOverflowMenu'
 import { revealTab, useTabOverflow } from './useTabOverflow'
 import { sessionKey,type Session } from '../navigation'
-import { draftsKnown, visibleDraft, loadEditor, unsavedKey, untitledTitle, useUnsaved, type DocumentTab } from '../files/editorDrafts'
+import { draftsKnown, visibleDraft, loadEditor, unsavedKey, useUnsaved, type DocumentTab } from '../files/editorDrafts'
 import type { OpenFile } from '../files/FileView'
 import {pendingSaveAs,SaveUntitledDialog} from '../files/SaveUntitledDialog'
 import { pendingClose } from '../files/closeDraft'
@@ -20,15 +21,6 @@ import { flushTabs } from './useTabStrips'
 const tabIcons = { session:'chat', file:'file', untitled:'file', terminal:'terminal', diff:'diff', subagent:'tasks' } as const
 export const tabButtonId = (key:string)=>'workspace-tab-'+encodeURIComponent(key)
 export const tabPanelId = (key:string)=>'workspace-panel-'+encodeURIComponent(key)
-
-export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
-  if(tab.kind==='file') return tab.path.split('/').at(-1)!
-  if(tab.kind==='untitled') return untitledTitle(tab)||t('untitledFileName',tab.number)
-  if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? t('session')
-  if(tab.kind==='subagent') return tab.name || t('subagent')
-  if(tab.kind==='diff' && tab.file) return 'Diff · '+tab.file.split('/').at(-1)
-  return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
-}
 
 type Props = {recovery?:RecoveryActions;group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
   sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;saved:(file:OpenFile)=>void;children?:ReactNode

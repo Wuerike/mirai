@@ -1,6 +1,7 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { basename, dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { skillMetadataErrors } from './skill-metadata.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts
@@ -37,6 +38,9 @@ function report(file, message, index) {
 }
 
 for (const [file, source] of documents) {
+  if (basename(file) === 'SKILL.md') {
+    for (const message of skillMetadataErrors(source, basename(dirname(file)))) report(file, message)
+  }
   const targets = new Set()
   links.set(file, targets)
   for (const match of source.matchAll(/\]\(([^)\s]+)\)/g)) {

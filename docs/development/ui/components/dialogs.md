@@ -17,4 +17,4 @@ inicial e retorno, Escape, busy e quebra sem inversão da ordem.
 
 A história usa Dialog e DialogFooter por meio de ConfirmDialog. Confira o
 [escopo da recuperação](../patterns/recovery.md#escopo-e-origem) e a
-[interação com detalhes](../review/scenarios/recovery.md#diálogos-e-falhas-simultâneas).
+[interação com detalhes](../patterns/recovery.md#teclado-e-anúncios).

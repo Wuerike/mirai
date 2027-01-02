@@ -1,8 +1,9 @@
+import { controlAttributes, type Availability, type ControlAttributes } from './controlAttributes'
 import type { ComponentProps, ReactNode } from 'react'
 import { Icon } from '../Icon'
 
 type Native = ComponentProps<'button'>
-type Action = Pick<Native, 'id' | 'type' | 'disabled' | 'form' | 'title' | 'onClick' | 'ref' |
+type Action = ControlAttributes & Pick<Native, 'id' | 'type' | 'disabled' | 'form' | 'title' | 'onClick' | 'ref' |
   'onMouseDown' | 'onPointerDown' | Extract<keyof Native, `aria-${string}`>> & {
   size?: 'xs' | 'sm' | 'md' | 'lg'
   loading?: boolean
@@ -12,23 +13,31 @@ type ButtonRole =
   | {role?: never}
   | {role: 'radio'; 'aria-checked': boolean; tabIndex: 0 | -1}
 
-const variants = { secondary: '', primary: 'primary', danger: 'danger', ghost: 'ghost-button', link: 'link-button', option: 'request-option' }
+const variants = { secondary: '', primary: 'primary', danger: 'danger', ghost: 'ghost-button', filter: 'ghost-button', overlay: '', external: 'link-button', link: 'link-button', option: 'request-option' }
+
+type ButtonVariant =
+  | {variant?: Exclude<keyof typeof variants, 'filter'>; availability?: never}
+  | {variant: 'filter'; 'aria-pressed': boolean; availability?: Availability}
 
 /** Ação com texto. O envio exige type="submit". Loading conserva o rótulo e bloqueia ativação. */
-export function Button({deferDisabledFeedback,variant='secondary', size, loading, disabled, type='button', children, ...props}:
-  Action & ButtonRole & {deferDisabledFeedback?: boolean; variant?: keyof typeof variants; children: ReactNode}) {
-  return <button {...props} type={type} className={variants[variant] || undefined} data-action="text" data-variant={variant} data-size={size} data-defer-disabled={deferDisabledFeedback||undefined}
+export function Button({deferDisabledFeedback,variant='secondary', availability, size, loading, disabled, type='button', children, ...props}:
+  Action & ButtonRole & ButtonVariant & {deferDisabledFeedback?: boolean; children: ReactNode}) {
+  return <button {...controlAttributes(props)} type={type} className={variants[variant] || undefined} data-action="text" data-variant={variant} data-availability={availability} data-size={size} data-defer-disabled={deferDisabledFeedback||undefined}
     aria-busy={loading || props['aria-busy']} disabled={disabled || loading}>
-    {loading && <span className="action-spinner" aria-hidden="true"/>}{children}
+    {loading && <span className="action-spinner" aria-hidden="true"/>}{children}{variant==='external'&&<Icon name="external"/>}
   </button>
 }
 
 /** Ferramenta discreta. label é o nome acessível e o título padrão. Use title para incluir o atalho. */
-export function IconButton({icon, label, title, size, loading, disabled, type='button', ...props}:
-  Omit<Action,'aria-label'> & {icon: ComponentProps<typeof Icon>['name']; label: string}) {
-  return <button {...props} type={type} className="icon-button" data-action="icon" data-size={size}
+export function IconButton({icon, label, title, variant, size, loading, disabled, type='button', ...props}:
+  Omit<Action,'aria-label'> & {label: string} & (
+    | {variant?: 'accent' | 'overlay' | 'danger'; icon: ComponentProps<typeof Icon>['name']}
+    | {variant: 'favorite'; icon?: never; 'aria-pressed': boolean}
+    | {variant: 'alert'; icon?: never; 'aria-expanded': boolean}
+  )) {
+  return <button {...controlAttributes(props)} type={type} className="icon-button" data-action="icon" data-variant={variant} data-size={size}
     title={title ?? label} aria-label={label} aria-busy={loading || props['aria-busy']} disabled={disabled || loading}>
-    {loading ? <span className="action-spinner" aria-hidden="true"/> : <Icon name={icon}/>}
+    {loading ? <span className="action-spinner" aria-hidden="true"/> : <Icon name={variant==='alert'?'errorOctagon':variant==='favorite'?'star':icon}/>}
   </button>
 }
 
@@ -69,8 +78,8 @@ export function SegmentedControl<T extends string>({label,value,options,onChange
 
 /** Resumo expansível do histórico. O turno separa blocos de trabalho. */
 export function Disclosure({expanded,onToggle,turn,tool,children}:{
-  expanded:boolean;onToggle:()=>void;turn?:boolean;tool?:boolean;children:ReactNode
-}) {
+  expanded:boolean;onToggle:()=>void;children:ReactNode
+} & ({turn?:boolean;tool?:never} | {tool:boolean;turn?:never})) {
   return <button type="button" className={tool?'tool-toggle':turn?'fold-toggle turn-fold':'fold-toggle'} aria-expanded={expanded} onClick={onToggle}>
     {children}{tool?<span className="tool-chevron" aria-hidden="true"><Icon name="chevronRight"/></span>:<Icon name="chevronRight"/>}
   </button>

@@ -36,5 +36,5 @@ em Aparência.
   combinações. Cada estado do Git tem sua cor e uma letra que o identifica.
 
 Confira os
-[estados da lista de atividades](../features/activities.md#seleção-e-ordem-da-lista)
-e a [revisão visual](../review/visual.md).
+[estados da lista de atividades](../../../../apps/ui/src/workspaces/Activities.stories.tsx)
+e a [revisão visual](../../review/visual.md).

@@ -37,7 +37,7 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,stale,va
    if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target as Element).closest('dialog')){event.preventDefault();event.stopPropagation();onCancel()}
   }}>
   <div className="shortcut-capture-field">
-   <label>{t('pressTheNewShortcut')}<Input wrapped readOnly ref={capture} data-key-capture aria-invalid={!!error&&problem!=='condition'} aria-describedby={problem&&problem!=='condition'||conflicts.length&&!problem?description:undefined} value={rule.key} onKeyDown={event=>{
+   <label>{t('pressTheNewShortcut')}<Input variant="shortcut" wrapped readOnly ref={capture} data-key-capture aria-invalid={!!error&&problem!=='condition'} aria-describedby={problem&&problem!=='condition'||conflicts.length&&!problem?description:undefined} value={rule.key} onKeyDown={event=>{
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey
     if(!special&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==='Tab')return
     if(busy&&event.key!=='Escape'){event.preventDefault();event.stopPropagation();return}

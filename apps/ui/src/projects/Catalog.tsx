@@ -123,8 +123,8 @@ export function ProjectList({projects,selected,adding,select,add,loaded=true}:{
   const shown=term ? projects.filter(p=>p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term)) : projects
   return <section className="nav-group" aria-label={t('projects')}>
     <div className="nav-heading"><h2>{t('projects')}</h2>
-      <IconButton data-nav-add size="xs" label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add} icon="add"/></div>
-    {projects.length>0 && <Input type="search" data-nav-search aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
+      <IconButton variant="accent" data-nav-add size="xs" label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add} icon="add"/></div>
+    {projects.length>0 && <Input type="search" variant="compact" data-nav-search aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
       value={query} onChange={e=>setQuery(e.target.value)}/>}
     {loaded && !projects.length && <p className="nav-empty">{t('noProjectsYet')}</p>}
     {shown.map(p=><button type="button" key={p.id} className="nav-entry" aria-current={!adding && p.id===selected ? 'page' : undefined} onClick={()=>select(p.id)}>

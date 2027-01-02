@@ -31,9 +31,9 @@ export function ActivityItemRow({kind,name,disabled,children,target,terminalId,e
   const kindName=kind==='terminal'?kind:t('sessionNoun')
   return <div className="session-row" ref={row}>{edit&&target?
     <ActivityRename target={target} terminalId={terminalId} edit={edit} update={update} focus={focus} disabled={disabled} finish={finish}/>:
-    <>{children}{(target||end)&&<div className="session-row-tools" data-density="compact">
+    <>{children}{(target||end)&&<div className="session-row-tools" data-density="compact" data-action-surface="highlight">
       {target&&<IconButton icon="edit" data-rename-item disabled={busy||disabled} onClick={start} label={t('renameItemOfType',kindName,name)} title={t('renameNamedItem',kindName)}/>}
-      {end&&<IconButton icon="stop" data-end-session disabled={busy||disabled||endDisabled} onClick={()=>void run(end)} label={t('endItemOfType',kindName,name)} title={t('endNamedItem',kindName)}/>}
+      {end&&<IconButton variant="danger" icon="stop" data-end-session disabled={busy||disabled||endDisabled} onClick={()=>void run(end)} label={t('endItemOfType',kindName,name)} title={t('endNamedItem',kindName)}/>}
     </div>}</>}
     {error&&<Recovery source={name}><Notice tone="error" role="alert">{error}</Notice></Recovery>}
   </div>

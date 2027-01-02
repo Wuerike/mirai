@@ -15,8 +15,25 @@ adia a mudança de opacidade por 200 ms. A ação fica bloqueada imediatamente.
 
 Use `secondary` por padrão, `primary` para a decisão principal, `danger`
 para remoção, `ghost` para baixo destaque e `link` para ação em texto.
-Para respostas com descrição, veja [opções na conversa](../features/chat.md#conversa-e-histórico).
+Para respostas com descrição, veja [opções na conversa](../../../../apps/ui/src/chat/RequestCard.tsx).
 Respeite a [densidade do grupo](../foundations/spacing-and-density.md).
+
+Use `accent` para a ação destacada de um cabeçalho e `overlay` para uma
+ação sobre conteúdo, como [remover um anexo](../../../../apps/ui/src/chat/Attachments.tsx).
+No contêiner imediato dos `IconButton`, use `data-action-surface="highlight"`
+sobre uma [linha realçada](../../../../apps/ui/src/explorer/Changes.tsx) e
+`"navigation"` sobre o fundo de navegação. Preserve a intenção do botão,
+como `danger`. Confira o contraste do hover e o contorno em cores forçadas.
+
+Filtros indicam seleção com `aria-pressed`. Quando a disponibilidade também
+importar, preserve a mesma indicação no botão e na opção de menu, como no
+[seletor de agentes](../../../../apps/ui/src/settings/SessionCatalog.tsx).
+
+Para indicar pendências recolhíveis na [janela](../../../../apps/ui/src/WindowRecoveryNotice.tsx)
+e nas [abas](../../../../apps/ui/src/tabs/TabRecoveryNotice.tsx), use IconButton com
+`variant="alert"` e `aria-expanded`. O controle inclui o octógono. Preserve a indicação de erro mesmo
+com o painel recolhido. Compare as histórias de [janela](../../../../apps/ui/src/ui/Window.stories.tsx)
+e [abas](../../../../apps/ui/src/tabs/WorkspaceTabs.stories.tsx).
 
 ## Barra de ferramentas
 

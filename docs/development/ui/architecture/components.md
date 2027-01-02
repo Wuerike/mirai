@@ -2,13 +2,13 @@
 
 ## Como escolher
 
-1. Procure a intenção no [índice de contratos](../../design-system.md#contratos-e-exemplos)
+1. Procure a intenção no [índice de contratos](../design-system.md#contratos-e-exemplos)
    e confira uma história e um uso real. Para uma exclusão simples, procure
    ConfirmDialog. Para uma preferência persistida, procure PreferenceRow.
 2. Use o padrão da família. Quando o papel mudar, procure uma variante.
    Combine componentes existentes se apenas a distribuição mudar.
 3. Se faltar um comportamento da família, estenda a API de forma compatível.
-   Modele combinações inválidas no tipo. Evite criar propriedades com o
+   Impeça combinações inválidas no tipo. Evite criar propriedades com o
    nome de uma tela ou que apenas exponham seletores internos.
 4. Mantenha um controle junto da funcionalidade quando ele depender de uma
    operação, estrutura ou semântica específica. Promova a parte estável
@@ -20,46 +20,43 @@ O explorador controla a consulta e o destino do foco ao fechar.
 
 ## Limites dos controles locais
 
-Aplique o componente público a ações independentes. Reavalie as exceções
-ao alterar o comportamento que as justifica.
+Use a API pública para ações independentes. Mantenha um controle local quando
+a semântica ou os eventos da tarefa exigirem algo que a biblioteca não oferece.
+Por exemplo, o [compositor](../../../../apps/ui/src/chat/Composer.tsx) combina
+menções, colagem de anexos, composição por IME e histórico no mesmo `textarea`.
+Abas arrastáveis e árvores precisam preservar sua navegação por teclado.
 
-| Região | Motivo do controle local |
-|---|---|
-| Navegação e projetos | Fundo clicável da gaveta, linhas reordenáveis, contadores, seleção de página e árvore de sessões |
-| Chat | Envio, interrupção, medidor de contexto, menções, fila editável, navegação de subagentes e caminhos de ferramentas com ação independente |
-| Modelos e Codex | Linha de modelo com favorito separado e listas com navegação e detalhe sincronizado |
-| Explorador e Git | Abas com foco móvel, expansão de grupos, resultados com caminhos e linhas de arquivo com estado Git |
-| Arquivos e atalhos | Ampliação da imagem, símbolos de formatação, opções de comandos no editor, teclas compostas, remoção de filtros e reordenação |
-| Atualizações | Aviso com conteúdo de estado e destino diferente na página e no rodapé |
-
-As abas arrastáveis, o fechamento com marca de edição, os itens de árvore
-e de seleção, o envio e a interrupção do compositor mantêm controles próprios
-por causa da semântica, eventos ou conteúdo interno. Reavalie ao mudar
-essas interações. Preserve os eventos da janela e os atalhos dos editores.
-
-O [compositor](../../../../apps/ui/src/chat/Composer.tsx) mantém um
-`textarea` próprio para menções, colagem de anexos, composição de texto
-por IME e histórico. Reavalie a exceção ao mudar essas interações.
-
-Use controles nativos diretamente para cor, arquivo e a caixa de combinação
-ancorada de [projetos](../../../../apps/ui/src/projects/Catalog.tsx). O seletor
-de formato de Markdown mantém botões próprios para mostrar negrito, itálico e
-outros estilos. Os editores e a grade virtual de dados têm métricas de linha
-próprias. As ações ao redor deles seguem a escala compartilhada.
-
-Ao abrir uma exceção, registre a região, o comportamento que a exige e o
-evento que permite reavaliá-la. Se o componente público passar a cobrir
-o caso, migre o uso e retire a exceção.
+Limite a exceção ao controle especializado. Ações ao redor de editores e
+grades virtuais seguem a escala compartilhada. Se o motivo não for evidente,
+comente junto ao uso. Reavalie quando a interação ou a API mudar.
 
 ## Evolução da API
 
-Ao alterar a [API](../../../../apps/ui/src/ui/index.ts), mantenha o vínculo entre exportação, contrato,
-história e consumidor. Registre finalidade, alternativas, limites, combinações
-válidas, propriedades, eventos, teclado, nome, foco e estados. Demonstre os
-casos relevantes em pouco espaço, com textos extremos e nas densidades e
-paletas afetadas. Confirme que o tipo protege combinações inválidas e que
-os atributos repassados preservam a interação e o encapsulamento.
+Ao alterar a [API pública](../../../../apps/ui/src/ui/index.ts), proteja as
+combinações válidas no tipo e teste o repasse de atributos. Demonstre as
+variantes nas [histórias](storybook.md) com pouco espaço e textos longos.
+Antes de remover uma API, migre consumidores e histórias. Retire os estilos
+e exports substituídos. Revise em modo [component](../../review.md#escolha-do-alcance).
 
-Antes de remover uma API, migre os consumidores e as [histórias](storybook.md).
-Remova estilos, exports e regras substituídas. Revise em modo
-[component](../../ui-review.md#escolha-do-alcance).
+## Contratos visuais
+
+| Proibido nos controles da biblioteca | Caminho válido |
+|---|---|
+| Expor classe, estilo ou seletor interno para personalizar uma ação ou campo por tela | Use uma variante semântica ou a densidade do contêiner. [ControlAttributes](../../../../apps/ui/src/ui/controlAttributes.ts) protege ações, campos e itens de menu que repassam atributos nativos, inclusive por spread. |
+| Acrescentar uma propriedade como `isSettingsButton` | Nomeie o papel compartilhado. Se só o domínio conhece o significado, componha o controle na funcionalidade. |
+| Copiar um controle para mudar a aparência | Procure uma variante ou composição. [Controles locais](#limites-dos-controles-locais) exigem uma interação própria. |
+| Combinar modificadores incompatíveis | Modele uma união, como os modos de [Disclosure](../../../../apps/ui/src/ui/Button.tsx). |
+| Redefinir a caixa, o ícone ou o hover de um controle em uma folha de tela | Ajuste a distribuição no contêiner. Centralize o estado visual da família na [base](../../../../apps/ui/src/styles/base.css). |
+
+Preserve marcadores de tarefa usados para foco, navegação e testes. A tela
+pode posicionar a ação com esses marcadores. A aparência pertence à
+[biblioteca](../../../../apps/ui/src/styles/base.css). O [teste de estilos](../../../../scripts/control-styles.test.mjs)
+cruza atributos explícitos do JSX com seletores das folhas de tela. Na revisão,
+confira também seletores genéricos, wrappers e atributos passados por spread.
+
+As classes aceitas por superfícies de composição como Page e Dialog permitem
+organizar a região. MenuButton ainda aceita classes para gatilhos e painéis
+especializados. Ao mudar esses usos, reavalie se uma variante compartilhada
+atende à composição. Preserve os controles internos. Para espaçamento, prefira
+[um papel semântico](styles.md#tokens-e-layout) ao nome da tela. Confira o
+[teste dos controles](../../../../apps/ui/test/controls.tsx) e um uso real.

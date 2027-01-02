@@ -181,7 +181,6 @@ code.tree-head-detail { font-family: var(--mono); }
 .changes-upstream { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .changes-counts { flex: none; font-variant-numeric: tabular-nums; }
 .changes-sync-actions { display: flex; align-items: center; margin-left: auto; gap: var(--control-gap); }
-.changes-sync-actions .icon-button[aria-current] { background: var(--selected); color: var(--navigation); }
 .changes-commit { display: grid; gap: 5px; margin: 0 10px 8px; }
 .changes-commit textarea {
   field-sizing: content; min-height: 30px; max-height: 10em; padding: 5px 8px; font-size: var(--fs-sm); line-height: 18px;
@@ -218,7 +217,6 @@ code.tree-head-detail { font-family: var(--mono); }
   .change-group-head:not(:hover, :focus-within) .icon-button { opacity: 0; }
 }
 .changes :is(.change-group-toggle, .change-file):focus-visible { outline-offset: -2px; }
-.changes .icon-button:not(:disabled):hover { background: var(--line); }
 
 /* Verificações */
 .checks { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 16px; }

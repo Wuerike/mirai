@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Check, Select} from './index'
+import {Check, Input, Select, Textarea} from './index'
 import {locale} from '../settings/locale'
 
 export default {title:'Ações'}
@@ -10,6 +10,9 @@ export function Escolhas(){
   const [days,setDays]=useState('15')
   const [scope,setScope]=useState('project')
   return <div className="stack">
+    <label>{en?'Search':'Busca'}<Input wrapped type="search" variant="compact"/></label>
+    <label>{en?'Shortcut':'Atalho'}<Input wrapped variant="shortcut" readOnly value="Ctrl+K"/></label>
+    <label>{en?'Other answer':'Outra resposta'}<Textarea wrapped variant="compact" rows={1}/></label>
     <fieldset className="stack">
       <legend>{en?'Apply to':'Aplicar a'}</legend>
       {['project','all'].map((id,i)=><label key={id}>

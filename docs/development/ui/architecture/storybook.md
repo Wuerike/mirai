@@ -28,9 +28,8 @@ preservar os links. Dentro de um mesmo grupo, use exports distintos.
   PT e EN e os temas pela barra do Storybook. Isole os dados de cada história.
 - Uma história de aviso isolado pode simular a resposta. Para testar
   preservação de foco, posição e agrupamento, monte a composição completa.
-- Mantenha o vínculo entre [contrato](../../design-system.md), consumidor e
-  [cenário](../review/environments.md). Descreva diferenças intencionais
-  entre a demonstração e o Electron.
+- Compare com o consumidor real. Explique diferenças relevantes entre a
+  demonstração e o Electron.
 
 ## Como verificar
 

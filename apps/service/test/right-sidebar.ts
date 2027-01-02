@@ -24,7 +24,7 @@ import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExp
 import { createdFile, createdFolder, duplicated, moved, pasted, renamed, type Call } from '../../ui/src/explorer/operations'
 import { VisibleFiles } from '../../ui/src/explorer/visibleFiles'
 import { parseClipboardFiles, readClipboardFiles } from '../../desktop/src/clipboardFiles'
-import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
+import { tabTitle } from '../../ui/src/tabs/tabTitle'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { platform, revealFolder, trashPaths } from '../src/environment/native'

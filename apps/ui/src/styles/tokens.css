@@ -40,6 +40,7 @@
   --line-strong: #5f767e;
 
   /* Derived surfaces follow theme and individual color changes. */
+  --action-hover-on-highlight: var(--line);
   --panel-header: color-mix(in srgb, var(--navigation) 12%, var(--rail));
   --explorer-bg: color-mix(in srgb, var(--canvas) 40%, var(--side));
   --composer-bg: color-mix(in srgb, var(--accent) 3%, var(--raised));

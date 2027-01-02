@@ -12,12 +12,12 @@ a aplicação em [base.css](../../../../apps/ui/src/styles/base.css). A entrada
 
 Preserve as métricas próprias do editor, do terminal e das grades
 virtualizadas. Os controles ao redor seguem a [densidade](spacing-and-density.md)
-da região. Respeite a [preferência de fonte](../features/settings.md#recuperação-da-fonte).
+da região. Respeite a preferência de fonte.
 
 ## Texto sob restrição de largura
 
 Prefira quebra quando o texto orientar uma decisão. Reserve reticências
 para linhas que precisam manter altura, como a descrição do
-[catálogo](../features/agents.md#catálogo-de-modelos). Preserve o nome
+[catálogo](../../../../apps/ui/src/chat/ModelCatalogPanel.tsx). Preserve o nome
 completo por meio acessível. Teste palavras longas, caminhos sem espaços
 e os dois idiomas. Confira rolagem local para código e tabelas largas.

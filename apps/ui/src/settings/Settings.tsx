@@ -79,7 +79,7 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   return <section className="nav-group settings-navigation" aria-label={t('settings')}>
     <div className="nav-heading"><h2>{t('settings')}</h2></div>
     <div className="settings-sidebar-search">
-      <Input data-nav-search type="search" data-settings-search aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
+      <Input variant="compact" data-nav-search type="search" data-settings-search aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
       <MenuButton label={filterLabel} buttonLabel={`${filterLabel} · ${filterTitle}`} title={`${filterLabel} · ${filterTitle}`} className={`icon-button settings-filter-trigger${search.modified?' active':''}`} button={<Icon name="filter"/>}>
         {close=><>
           <MenuOption selected={!search.modified} data-settings-filter="all" onClick={()=>{close();setSearch({...search,modified:false});showResults()}}>{allLabel}</MenuOption>

@@ -77,7 +77,7 @@ function DraftThumbnail({target,image,remove}:{target:Target;image:DraftImage;re
   return <li className="attachment" data-preview={image.preview??'loading'}>
     {image.preview==='ready'?<img src={image.url} alt={image.file.name}/>:
       <span className="attachment-missing" aria-busy={!image.preview}><Icon name="image"/></span>}
-    <IconButton icon="x" size="xs" data-attachment-remove label={t('removeNamedAttachment',image.file.name)} title={t('remove')} onClick={()=>remove(image)}/>
+    <IconButton variant="overlay" icon="x" size="xs" data-attachment-remove label={t('removeNamedAttachment',image.file.name)} title={t('remove')} onClick={()=>remove(image)}/>
   </li>
 }
 

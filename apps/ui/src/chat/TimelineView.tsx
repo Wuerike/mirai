@@ -205,6 +205,6 @@ export function Timeline({ conversation, review, events, cwd, target, toolCalls 
         })}
       </div> : empty}
     </div>
-    {far && !!rows.length && <Button data-jump-end size="sm" onClick={() => virtualizer.scrollToEnd()}>{t('goToEnd')}<Icon name="chevron"/></Button>}
+    {far && !!rows.length && <Button variant="overlay" data-jump-end size="sm" onClick={() => virtualizer.scrollToEnd()}>{t('goToEnd')}<Icon name="chevron"/></Button>}
   </div>
 }

@@ -1,7 +1,7 @@
 # Acessibilidade da interface
 
 Use WCAG 2.2 AA como referência. Mantenha a semântica e a interação
-esperadas pelo [controle escolhido](../../design-system.md#contratos-e-exemplos).
+esperadas pelo [controle escolhido](../design-system.md#contratos-e-exemplos).
 
 ## Nome e estado
 
@@ -22,4 +22,4 @@ de texto, preserve as teclas utilizadas pelo método de entrada.
 
 Combine cor com nome, forma ou outro sinal perceptível. Mantenha ações
 identificáveis em cores forçadas. Com movimento reduzido, use um estado
-estático para comunicar a mesma mudança. Confira a [revisão de acessibilidade](../review/accessibility.md).
+estático para comunicar a mesma mudança. Confira a [revisão de acessibilidade](../../review/accessibility.md).

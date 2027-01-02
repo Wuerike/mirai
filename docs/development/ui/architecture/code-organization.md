@@ -40,8 +40,6 @@ Os caminhos do renderer partem de [apps/ui/src](../../../../apps/ui/src/).
   usado também nas preferências.
 - Crie uma subpasta quando um conjunto coeso puder ser localizado e
   mantido como unidade, como os [painéis do chat](../../../../apps/ui/src/chat/panels/).
-  Confira o [mapa de funcionalidades](../../design-system.md#funcionalidades-e-cenários)
-  para localizar as áreas que atravessam várias pastas.
 
 Ao revisar, procure dependências novas, duplicação de estado e estilos
 que atravessam essas fronteiras. Avalie [exceções](components.md) pela

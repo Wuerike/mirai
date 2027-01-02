@@ -216,7 +216,7 @@ export function TitleSuggestion({session,connected}:{session:Session;connected:b
           </div>
         </form>:offer&&<>
           <div className="request-options">
-            {offer.names.map(name=><Button key={name} variant="option" disabled={blocked}
+            {offer.names.map(name=><Button key={name} variant="option" size="md" disabled={blocked}
               onClick={()=>decide('accept',name)}>{name}</Button>)}
           </div>
           <div className="request-actions">

@@ -55,7 +55,7 @@ export function WindowRecoveryNotice(){
   if(!latest)return null
   const expanded=hidden!==latest
   return <div className="window-recovery">
-    <IconButton icon="errorOctagon" aria-controls={expanded?panelId:undefined} label={t('windowIssues')} aria-expanded={expanded} ref={trigger}
+    <IconButton variant="alert" aria-controls={expanded?panelId:undefined} label={t('windowIssues')} aria-expanded={expanded} ref={trigger}
       onClick={()=>hide(expanded?latest:undefined)}/>
     {expanded&&<section id={panelId} className="window-issues" aria-label={t('windowIssues')} data-density="compact" onKeyDown={event=>{
       if(event.key==='Escape'&&!event.defaultPrevented&&!event.nativeEvent.isComposing&&!event.currentTarget.querySelector('dialog')){

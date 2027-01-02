@@ -12,14 +12,16 @@
     "packages/*"
   ],
   "scripts": {
+    "test:list": "node scripts/list-tests.mjs",
     "test:activity-sessions": "npm run build:node && esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/activity-tests.mjs",
     "test:right-sidebar": "esbuild apps/service/test/right-sidebar.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/right-sidebar-tests.mjs && node --test dist/right-sidebar-tests.mjs",
     "test:file-editor": "esbuild apps/service/test/file-editor.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/file-editor-tests.mjs && node --test dist/file-editor-tests.mjs",
     "generate:icons": "esbuild scripts/generate-icons.mjs --bundle --platform=node --external:electron --outfile=dist/generate-icons.cjs && electron dist/generate-icons.cjs",
     "build:node": "node scripts/build-node.mjs",
     "build": "npm run build:node && vite build apps/ui --base ./ --outDir ../../dist/ui --emptyOutDir",
-    "check:docs": "node scripts/check-docs.mjs",
-    "check": "npm run check:docs && tsc --noEmit && biome lint apps packages scripts && npm run build",
+    "check:docs": "node --test scripts/skill-metadata.test.mjs && node scripts/check-docs.mjs",
+    "test:controls": "node --test scripts/control-styles.test.mjs && esbuild apps/ui/test/controls.tsx --bundle --platform=node --format=esm --packages=external --outfile=dist/control-tests.mjs && node --test dist/control-tests.mjs",
+    "check": "npm run check:docs && tsc --noEmit && biome lint apps packages scripts && npm run test:controls && npm run build",
     "start": "npm run build && electron .",
     "ui": "vite apps/ui --host 127.0.0.1",
     "prepackage:local": "npm run build",
@@ -48,8 +50,11 @@
     "@types/react-dom": "19.3.0",
     "electron": "45.7.0",
     "esbuild": "0.28.2",
+    "postcss": "8.5.34",
+    "postcss-selector-parser": "7.1.0",
     "storybook": "10.6.11",
     "typescript": "5.9.3",
-    "vite": "7.3.8"
+    "vite": "7.3.8",
+    "yaml": "2.9.1"
   }
 }

@@ -1,3 +1,4 @@
+import {checkActionHovers} from '../review/action-hover.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {writeFile,mkdir,readFile,realpath} from 'node:fs/promises'
@@ -163,6 +164,11 @@ for(const locale of ['pt-BR','en-US'])test(`Changes recovery · ${locale}`,async
   await enter(status+' button:enabled')
   await visible(prepare+':enabled')
   await snap('pending','.change-group')
+  await t.test('Git · hover e cores forçadas distinguem ações do grupo e do arquivo',()=>checkActionHovers(app,wait,[
+    ['.change-group-head','.change-group-head .icon-button'],
+    [row(name),prepare],
+    [row(name),drop(name)],
+  ]))
   const message=pt?'Atualizar o total':'Update the total'
   await app.eval(()=>document.querySelector('.changes-commit textarea').focus())
   await app.type(message)

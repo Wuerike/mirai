@@ -19,12 +19,7 @@
 .update-details progress::-webkit-progress-value { background: var(--accent); }
 .update-details .actions { margin-top: 4px; justify-content: flex-end; }
 .update-details .actions .primary { margin-left: auto; }
-.update-details [data-update-action=notes] {
-  display: flex; width: 100%; justify-content: start; padding: 0; border: 0; background: none;
-  min-height: var(--h-xs); color: var(--accent); font-weight: 600; margin-bottom: 8px; gap: 4px;
-}
-.update-details [data-update-action=notes]:hover { text-decoration: underline; }
-.update-details [data-update-action=notes] .icon { width: 14px; }
+.update-details [data-update-action=notes] { width: 100%; margin-bottom: 8px; }
 
 .update-notice {
   margin-left: auto; width: 12rem; max-width: 50%; flex: none; min-height: 28px; padding: 3px 14px;

@@ -1,3 +1,4 @@
+import {checkActionHovers} from '../review/action-hover.mjs'
 import {reachable} from '../review/recovery.mjs'
 import assert from 'node:assert/strict'
 import {readConfig} from '@mirai/contracts/jsonc'
@@ -109,6 +110,15 @@ for(const locale of ['pt-BR','en-US'])test(`Sidebar recovery · ${locale}`,async
   await visible('.nav-other-activities')
   await wait(()=>document.querySelectorAll('.nav-activity-title').length===3)
   await wait((s,text)=>document.querySelector(s)?.textContent===text,title,initial)
+  await t.test('Atividades · hover e cores forçadas distinguem gerenciar e renomear',()=>{
+    const inactive='.nav-activity:not([data-current]) .nav-activity-row'
+    const active=current+' .nav-activity-row'
+    return checkActionHovers(app,wait,[
+      [inactive,inactive+' [data-activity-manage]'],
+      [inactive,inactive+' [data-rename-item]'],
+      [active,active+' [data-activity-manage]'],
+    ])
+  })
   await snap('before',title)
   await app.eval(other=>{
     const api=window.mirai

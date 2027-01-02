@@ -35,7 +35,34 @@ summary { cursor: pointer; }
 .ghost-button { border-color: transparent; background: transparent; color: var(--muted); }
 .ghost-button:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .icon-button { padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+[data-action-surface=navigation] > .icon-button { color: var(--on-navigation); }
 .icon-button:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
+.icon-button[data-variant=danger]:enabled:hover { color: var(--danger); }
+.icon-button[data-variant=favorite][aria-pressed=true]:not(:enabled:hover) { color: var(--warn); background: transparent; }
+.icon-button[data-variant=favorite][aria-pressed=true] .icon { fill: currentColor; }
+.icon-button[aria-current=page] { background: var(--selected); color: var(--navigation); }
+[data-action-surface=navigation] > .icon-button:focus-visible { outline-offset: -3px; outline-color: var(--on-navigation); }
+[data-action-surface=navigation] > .icon-button:is([aria-current=page], :enabled:hover) {
+  color: var(--on-navigation); background: color-mix(in srgb, var(--on-navigation) 12%, transparent);
+}
+[data-action-surface=highlight] > .icon-button:enabled:hover { background: var(--action-hover-on-highlight); }
+.icon-button[data-variant=accent] {
+  border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent);
+}
+.icon-button[data-variant=accent]:is(:enabled:hover, [aria-current=page]) {
+  border-color: var(--accent); background: var(--accent); color: var(--on-accent);
+}
+.icon-button[data-variant=overlay] { border-radius: var(--r-pill); background: var(--raised); color: var(--text); }
+@media (forced-colors: active) {
+  [data-action-surface] > .icon-button:enabled:hover { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+/* Keep pending problems discoverable even when the list is closed. */
+.icon-button[data-variant=alert][aria-expanded] {
+  color: var(--danger); background: var(--danger-soft);
+}
+.icon-button[data-variant=alert]:is(:hover,[aria-expanded=true]) {
+  border-color: var(--danger-line); color: var(--danger);
+}
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
 
 .link-button { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-ink); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
@@ -64,6 +91,22 @@ summary { cursor: pointer; }
 }
 .icon-button { flex: none; width: var(--control-height); height: var(--control-height); min-height: var(--control-height); }
 :is([data-action],.icon-button) > .icon { width: var(--control-icon); height: var(--control-icon); }
+[data-action=text][data-variant=overlay] {
+  border-radius: var(--r-pill); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
+}
+.link-button[data-variant=external] {
+  display: flex; justify-content: start; min-height: var(--h-xs); gap: var(--space-2);
+  color: var(--accent); font-weight: 600; text-decoration: none;
+}
+.link-button[data-variant=external]:hover { text-decoration: underline; }
+.link-button[data-variant=external] > .icon { width: 14px; }
+[data-action=text][data-variant=filter] { width: 100%; justify-content: flex-start; text-align: left; }
+button:is([data-action=text], [role=option])[data-availability] {
+  min-width: 0; gap: 5px; min-height: 34px; padding-inline: var(--space-3); font-size: var(--fs-sm);
+}
+button[data-availability] > .icon { margin-left: auto; flex: none; width: 14px; }
+[data-action=text][data-availability=available]:not([aria-pressed=true], :hover) { color: var(--text-soft); }
+button[data-availability=unavailable]:not([aria-pressed=true], [aria-selected=true], :hover, :focus-visible) { color: var(--faint); }
 [data-action][aria-pressed=true] { color: var(--text); background: var(--selected); }
 [data-action]:enabled:active { box-shadow: inset 0 0 0 1px currentColor; }
 [data-defer-disabled]:disabled { transition:opacity .12s ease .2s; }
@@ -81,6 +124,7 @@ summary { cursor: pointer; }
   box-shadow: inset 0 0 0 1px var(--danger-line);
 }
 @media (forced-colors: active) {
+  [data-field=select] { color: FieldText; }
   :is([data-field], input, textarea, select)[aria-invalid=true] { border-style: dashed; }
 }
 label { display: grid; gap: 6px; color: var(--text-soft); font-size: var(--fs-sm); }
@@ -91,6 +135,10 @@ label:has(> input:is([type=checkbox],[type=radio])) { display: flex; align-items
   background: var(--field); color: var(--text); caret-color: var(--accent);
   font: inherit; font-size: var(--fs-md);
 }
+[data-field=input][data-variant=shortcut] { font-family: var(--mono); }
+[data-field=input][data-variant=compact] { min-height: var(--h-md); padding-block: var(--space-2); font-size: var(--fs-sm); }
+[data-field=input][data-variant=embedded] { border: 0; background: transparent; font-size: var(--fs-sm); }
+[data-field=textarea][data-variant=compact] { min-height: 0; padding-block: var(--space-3); font-size: var(--fs-sm); }
 :where(input, textarea, select):focus-visible { outline-offset: 0; border-color: transparent; }
 ::placeholder { color: var(--faint); opacity: 1; }
 option { background: var(--raised); color: var(--text); }
@@ -389,6 +437,7 @@ p[role=alert]:where(:not(.notice, .notice *, .sr-only, .explorer-notice, :empty)
 .menu-separator { height: 0; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 .request-option { justify-content: flex-start; gap: 10px; padding: 9px 12px; border-color: var(--line); background: var(--canvas); text-align: left; font-size: var(--fs-md); }
+.request-option[data-size=md] { padding-block: var(--space-2); white-space: normal; }
 .request-option[aria-pressed=true] { border-color: var(--navigation); background: var(--selected); }
 .request-option > span:last-child { display: grid; gap: 2px; }
 .request-option small { color: var(--faint); font-size: var(--fs-xs); }
@@ -402,4 +451,23 @@ p[role=alert]:where(:not(.notice, .notice *, .sr-only, .explorer-notice, :empty)
 }
 @media (forced-colors: active) {
   .mirai-mark { forced-color-adjust: none; background-color: CanvasText; }
+}
+
+/* Recovery owns the collapsed indicator and its count. */
+.recovery-layer > [aria-expanded=true] { color: var(--text-soft); }
+.recovery-layer > [aria-expanded=false] {
+  position: relative; inset: auto; color: var(--recovery-tone);
+  background: color-mix(in srgb, var(--recovery-tone) 10%, transparent);
+}
+.recovery-layer > [aria-expanded=false]:hover { border-color: var(--recovery-tone); }
+.recovery-layer > [data-count]::after {
+  content: attr(data-count); position: absolute; inset-block-start: calc(-1 * var(--space-3));
+  inset-inline-end: calc(-1 * var(--space-3)); min-width: 1.4em; padding-inline: var(--space-1);
+  font: 600 var(--fs-2xs)/1.4 var(--sans); font-variant-numeric: tabular-nums;
+  border: 1px solid var(--raised); border-radius: var(--r-pill);
+  background: var(--recovery-tone); color: var(--canvas);
+}
+.recovery-layer > [data-updated] { background: var(--recovery-tone); color: var(--canvas); }
+@media (forced-colors: active) {
+  .recovery-layer > [data-updated] { outline: 2px dashed Highlight; outline-offset: -2px; }
 }

@@ -6,7 +6,7 @@ Procure o desenho no [catálogo de ícones](../../../../apps/ui/src/Icon.tsx). U
 
 ## Marca do Mirai
 
-[História da marca](../../../../apps/ui/src/ui/MiraiMark.stories.tsx) · [Revisão por plataforma](../review/visual.md#marca-e-integração-com-o-sistema)
+[História da marca](../../../../apps/ui/src/ui/MiraiMark.stories.tsx) · [Revisão por plataforma](../../review/visual.md#marca-e-integração-com-o-sistema)
 
 Na história **Ações → Marca**, confira a andorinha monocromática nos seis temas.
 Corpo e pena usam `--accent` e, em cores forçadas, `CanvasText`. Preserve os tamanhos

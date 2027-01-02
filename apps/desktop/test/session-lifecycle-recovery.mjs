@@ -1,3 +1,4 @@
+import {checkActionHovers} from '../review/action-hover.mjs'
 import {reachable} from '../review/recovery.mjs'
 import assert from 'node:assert/strict'
 import {writeFile,mkdir} from 'node:fs/promises'
@@ -84,6 +85,13 @@ for(const locale of ['pt-BR','en-US'])test(`Session end and resume recovery · $
   await call('session.rename',{title:initial},first)
   const {target}=await call('session.create',{provider:'claude',accessMode:'ask-for-approval'})
   await wait(()=>document.querySelectorAll('.nav-session-title').length===2)
+  await t.test('Sessões · hover e cores forçadas distinguem renomear e encerrar',()=>{
+    const row='.session-row:has(.nav-session:not([aria-current]))'
+    return checkActionHovers(app,wait,[
+      [row,row+' [data-rename-item]'],
+      [row,row+' [data-end-session]'],
+    ])
+  })
   await enter('.nav-session:not([aria-current])')
   await wait((s,text)=>!!document.querySelector(s)?.textContent&&document.querySelector(s).textContent!==text,title,initial)
   const second=await app.eval(s=>document.querySelector(s).textContent,title)

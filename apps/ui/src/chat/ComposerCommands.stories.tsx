@@ -15,8 +15,8 @@ function commands(provider:ProviderName,accessMode:AccessMode='ask-for-approval'
           if(action==='chat.commands')return {context:{provider},status:'ready',commands:[
             {name:'review',description:'Review changes',argumentHint:'[file]'},
             {name:'usage-report',description:'Generate usage report'},
-            {name:'mirai-ui-review',description:'Storybook, Electron',
-              skill:provider==='claude'?{path:'/workspace/.claude/skills/mirai-ui-review/SKILL.md'}:provider==='copilot'?{}:undefined},
+            {name:'mirai-review',description:'Code, behavior and UI review',
+              skill:provider==='claude'?{path:'/workspace/.claude/skills/mirai-review/SKILL.md'}:provider==='copilot'?{}:undefined},
             {name:'rename',description:'Rename session'},
           ]}
           if(action==='chat.agentMcp'&&provider!=='claude')return {mode:'configured',profileOnly:provider==='opencode'&&accessMode!=='full-access',mcpCommand,servers:[
@@ -27,9 +27,9 @@ function commands(provider:ProviderName,accessMode:AccessMode='ask-for-approval'
           if(action==='usage.read')return {subscription:{windows:[],balances:[]}}
           switch (payload.action) {
             case 'skills.list':
-              return {skills: ['mirai-ui-review', 'frontend-design', 'web-design-guidelines', 'design-review'].map(name => ({
+              return {skills: ['mirai-review', 'frontend-design', 'web-design-guidelines', 'design-review'].map(name => ({
                 name, scope: 'repo', path: `/workspace/mirai/.agents/skills/${name}/SKILL.md`,
-                description: locale()==='en' ? 'Review the interface in Storybook and Electron.' : 'Revise a interface no Storybook e no Electron.',
+                description: locale()==='en' ? 'Review code, behavior and UI.' : 'Revise código, comportamento e interface.',
               }))}
             case 'mcp.list':
               return {mode:'manage',context:{provider,threadId:'story',connectionId:'story'},servers: ['gestao_penpot', 'supabase', 'documentacao'].map(name => ({
