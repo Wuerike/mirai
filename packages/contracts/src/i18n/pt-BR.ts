@@ -113,6 +113,8 @@ export const ptBRErrors = {
   cloneDirectoryUnavailable: "A pasta do clone não está disponível.",
   cloneAccessDenied: "O acesso à pasta do clone foi recusado.",
   cloneBranchesUnavailable: "Não foi possível consultar as branches do clone.",
+  initialCommitIdentity: "Configure seu nome e e-mail no Git para criar o commit inicial.",
+  initialCommitFailed: "Não foi possível criar o commit inicial.",
   enterTheGitCloneRoot: "Informe a raiz do clone Git",
   enterTheHandoffText: "Escreva a passagem de contexto",
   environmentUnavailable: "Ambiente indisponível",

@@ -4585,6 +4585,69 @@ test('Clone vazio só admite inicialização sem referências nem histórico',as
   assert.equal((await read()).initialSelection,undefined)
 })
 
+async function initialRequest(t:TestContext){
+  const repo=await emptyClone(t)
+  const {path,initialSelection}=await repo.read()
+  const create=()=>repo.call('project.initialCommit',env,{path,initialSelection})
+  return {...repo,create}
+}
+
+test('Clone vazio cria uma única raiz com a mensagem init mirai',async t=>{
+  const {git,create,read}=await initialRequest(t)
+  await create()
+  assert.equal(git('log','--format=%B'),'init mirai')
+  assert.equal(git('rev-list','--count','HEAD'),'1')
+  assert.equal(git('ls-tree','HEAD'),'')
+  assert.deepEqual((await read()).branches,['inicio'])
+})
+
+test('Clone vazio preserva arquivos e índice',async t=>{
+  const {path,git,create}=await initialRequest(t)
+  writeFileSync(join(path,'file'),'staged')
+  git('add','file')
+  writeFileSync(join(path,'file'),'unstaged')
+  writeFileSync(join(path,'other'),'untracked')
+  const index=git('ls-files','--stage')
+  await create()
+  assert.equal(git('ls-tree','HEAD'),'')
+  assert.equal(git('ls-files','--stage'),index)
+  assert.equal(readFileSync(join(path,'file'),'utf8'),'unstaged')
+  assert.equal(readFileSync(join(path,'other'),'utf8'),'untracked')
+})
+
+test('Clone vazio recusa seleção desatualizada',async t=>{
+  const {path,git,create}=await initialRequest(t)
+  git('symbolic-ref','HEAD','refs/heads/outra')
+  await assert.rejects(create())
+  assert.equal(git('for-each-ref'),'')
+  git('symbolic-ref','HEAD','refs/heads/inicio')
+  git('commit','--allow-empty','-qm','externo')
+  await assert.rejects(create())
+  assert.equal(git('log','--format=%s'),'externo')
+  fs.renameSync(path,path+'-original')
+  mkdirSync(path)
+  git('init','-q','-b','inicio')
+  git('config','user.name','Fixture')
+  git('config','user.email','fixture@example.invalid')
+  await assert.rejects(create())
+  assert.equal(git('for-each-ref'),'')
+})
+
+test('Clone vazio limita pedidos concorrentes a um commit',async t=>{
+  const {git,create}=await initialRequest(t)
+  const results=await Promise.allSettled([create(),create()])
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1)
+  assert.equal(git('rev-list','--count','--all'),'1')
+  assert.equal(git('log','--format=%s'),'init mirai')
+})
+
+test('Clone vazio comunica falta de identidade sem criar referência',async t=>{
+  const {git,create}=await initialRequest(t)
+  git('config','user.name','')
+  await assert.rejects(create(),error=>error instanceof ApplicationError&&error.issue.code==='initialCommitIdentity')
+  assert.equal(git('for-each-ref'),'')
+})
+
 test('Pastas locais · recusa raiz incorreta, branch removida e caminho redirecionado antes do cadastro',async t=>{
   const {dir,call,store}=await fixture(t)
   const path=join(dir,'Portal')

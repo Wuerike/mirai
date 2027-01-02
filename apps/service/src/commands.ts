@@ -25,6 +25,7 @@ import { pullRequest } from './git/github'
 import { openTerminals,terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
 
+import { initialCommit } from './projects/initialCommit'
 import { catalog, projectBranches, projectRoot, syncProject, projectDetails, removeProject, saveProject } from './projects/catalog'
 
 
@@ -264,6 +265,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     }
     case 'catalog.list': return catalog(store)
     case 'project.branches': return projectBranches(store,request)
+    case 'project.initialCommit': return initialCommit(request)
     case 'project.details': return projectDetails(store,request)
     case 'project.pulls': return openPulls(store,request)
     case 'project.fetch':

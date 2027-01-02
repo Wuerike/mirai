@@ -111,6 +111,8 @@ export const enErrors = {
   cloneDirectoryUnavailable: "The clone folder is unavailable.",
   cloneAccessDenied: "Access to the clone folder was denied.",
   cloneBranchesUnavailable: "Could not read the branches of this clone.",
+  initialCommitIdentity: "Set your Git name and email to create the initial commit.",
+  initialCommitFailed: "Could not create the initial commit.",
   enterTheGitCloneRoot: "Enter the Git clone root",
   enterTheHandoffText: "Enter the handoff text",
   environmentUnavailable: "Environment unavailable",

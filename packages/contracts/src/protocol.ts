@@ -9,7 +9,7 @@ export {validateAdvice} from './conflictModel.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 47
+export const SERVICE_API_REVISION = 48
 
 export function validTerminalReview(text:unknown):text is string{
   if(typeof text!=='string'||!text.trim())return false
