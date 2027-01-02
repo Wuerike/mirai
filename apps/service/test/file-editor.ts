@@ -60,7 +60,7 @@ import {branchRejection,readProjectBranches} from '../../ui/src/projects/project
 import {createProjectCatalog} from '../../ui/src/projects/projectCatalog'
 import {closeLogin,loginView} from '../../ui/src/settings/loginTerminal'
 import {openAgentLogin} from '../../ui/src/settings/loginRecovery'
-import {createFolderRegistry,guideProjects,prepareFolder,registerFolder,selectedFolders} from '../../ui/src/projects/guideFolders'
+import {createInitialCommit,createFolderRegistry,guideProjects,prepareFolder,registerFolder,selectedFolders} from '../../ui/src/projects/guideFolders'
 import {guideCatalogFailure} from '../../ui/src/settings/guideCatalog'
 import {catalogFailure,confirmedEfforts} from '../../ui/src/settings/catalogRecovery'
 import {saveGuideAccess} from '../../ui/src/settings/guideAccessSave'
@@ -1795,6 +1795,57 @@ test('Guia · só confirma projetos do ambiente ativo após encontrar todas as p
   const issue=guideCatalogFailure(Object.assign(Error('/private'),{code:'EACCES'}))
   assert.equal(issue.cause,'EACCES')
   assert.doesNotMatch(JSON.stringify(issue),/private/)
+})
+
+const emptyProject={path:'/repo',name:'Repo',branches:[],defaultBranch:'',current:'inicio',initialSelection:'selection'}
+const startedProject={path:'/repo',name:'Repo',branches:['inicio'],defaultBranch:'inicio',current:'inicio'}
+
+test('Clone vazio seleciona a branch confirmada depois da escrita explícita',async()=>{
+  const entry=await prepareFolder(async()=>emptyProject,'test','/repo')
+  assert.equal(entry.initialSelection,'selection')
+  const calls:Command[]=[]
+  const ready=await createInitialCommit(async request=>{
+    calls.push(request)
+    return request.action==='project.branches'?startedProject:{commit:'local'}
+  },'test',entry)
+  assert.deepEqual(calls.map(item=>item.action),['project.initialCommit','project.branches'])
+  assert.deepEqual(calls[0].payload,{path:'/repo',initialSelection:'selection'})
+  assert.equal(ready.reference,'inicio')
+  assert.equal(ready.issue,undefined)
+  assert.equal(ready.initialSelection,undefined)
+})
+
+test('Clone vazio relê a pasta após commit externo sem gravar',async()=>{
+  const entry=await prepareFolder(async()=>emptyProject,'test','/repo')
+  const calls:string[]=[]
+  const ready=await prepareFolder(async request=>{
+    calls.push(request.action)
+    return startedProject
+  },'test',entry.path,entry)
+  assert.deepEqual(calls,['project.branches'])
+  assert.equal(ready.reference,'inicio')
+  assert.equal(ready.initialSelection,undefined)
+})
+
+test('Clone vazio verifica resposta perdida antes de permitir nova escrita',async()=>{
+  const entry=await prepareFolder(async()=>emptyProject,'test','/repo')
+  const calls:string[]=[]
+  const offline=async(request:Command):Promise<Data>=>{
+    calls.push(request.action)
+    throw Error('SECRET')
+  }
+  const pending=await createInitialCommit(offline,'test',entry)
+  assert.deepEqual(calls,['project.initialCommit','project.branches'])
+  assert.ok(pending.issue)
+  assert.equal(pending.initialSelection,undefined)
+  assert.doesNotMatch(JSON.stringify(pending.issue),/SECRET/)
+  const ready=await createInitialCommit(async request=>{
+    calls.push(request.action)
+    return startedProject
+  },'test',pending)
+  assert.deepEqual(calls,['project.initialCommit','project.branches','project.branches'])
+  assert.equal(ready.reference,'inicio')
+  assert.equal(ready.issue,undefined)
 })
 
 test('Guia de projetos · pastas repetidas e branches removidas exigem uma nova seleção válida',async()=>{

@@ -18,8 +18,8 @@ export function guideProjects(value:unknown,environmentId:string,expected:readon
 }
 
 type Call=(request:Command)=>Promise<Data>
-export type Folder={path:string;name:string;branches:string[];reference:string;issue?:ActionReport;request?:Command}
-export function folderIssue(operation:'mirai:pickFolders'|'catalog.list'|'project.branches'|'project.save',
+export type Folder={path:string;name:string;branches:string[];reference:string;issue?:ActionReport;request?:Command;initialSelection?:string}
+export function folderIssue(operation:'mirai:pickFolders'|'catalog.list'|'project.branches'|'project.initialCommit'|'project.save',
   error:unknown,previous?:ActionReport):ActionReport{
   return {operation,intent:'guideProject',cause:classify(error),outcome:'unavailable',
     attempts:[...previous?.attempts.slice(-8)??[],{operation,result:'failed'}]}
@@ -40,12 +40,32 @@ export async function prepareFolder(call:Call,environmentId:string,path:string,p
     const reference=previous?.reference?(branches.includes(previous.reference)?previous.reference:''):defaultBranch
     const entry:Folder={path:data.path,name,branches,reference}
     if(previous?.request&&previous.path===data.path&&previous.reference===reference)entry.request=previous.request
-    if(!branches.length)entry.issue={...folderIssue('project.branches',undefined,previous?.issue),cause:'noBranchesAvailable'}
+    if(!branches.length){
+      entry.issue={...folderIssue('project.branches',undefined,previous?.issue),cause:'noBranchesAvailable'}
+      if(typeof data.initialSelection==='string'&&data.initialSelection&&typeof data.current==='string'&&data.current)
+        entry.initialSelection=data.initialSelection
+    }
     return entry
   }catch(error){
     return {...previous,path,name:previous?.name??path.split(/[\\/]/).filter(Boolean).at(-1)??path,
-      branches:[],reference:previous?.reference??'',issue:folderIssue('project.branches',error,previous?.issue)}
+      branches:[],initialSelection:undefined,reference:previous?.reference??'',issue:folderIssue('project.branches',error,previous?.issue)}
   }
+}
+
+export async function createInitialCommit(call:Call,environmentId:string,entry:Folder):Promise<Folder>{
+  const {path,initialSelection}=entry
+  let failure:ActionReport|undefined
+  if(initialSelection){
+    try{
+      await call(command('project.initialCommit',{environmentId},{path,initialSelection}))
+    }catch(error){
+      failure=folderIssue('project.initialCommit',error,entry.issue)
+    }
+  }
+  // Even a lost reply may have created the branch. Only a fresh read enables another write.
+  const next=await prepareFolder(call,environmentId,path,entry)
+  if(failure&&next.initialSelection===initialSelection)next.issue=failure
+  return next
 }
 
 // A path alone is insufficient. An existing project may use a different
