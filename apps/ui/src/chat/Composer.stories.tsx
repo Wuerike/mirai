@@ -6,9 +6,36 @@ import {QueueIssue} from './QueueIssue'
 import {MenuIssue} from './MenuIssue'
 import {AttachmentIssue} from './AttachmentIssue'
 import {ComposerIssue} from './ComposerIssue'
+import {Composer} from './Composer'
+import {fillComposer} from './composerTarget'
 import {useState} from 'react'
 
 export default {title:'Composições'}
+
+const target={environmentId:'demo',sessionId:'long-draft',conversationId:'long-draft'}
+
+export const RascunhoLongo={
+  beforeEach({globals}:{globals:{locale:string}}){
+    const line=globals.locale==='en'?'Line':'Linha'
+    const lines=Array.from({length:40},(_,i)=>`${i%2?'- ':''}${line} ${i+1}`)
+    fillComposer(target,lines.join('\n'),false)
+    return ()=>fillComposer(target,'',false)
+  },
+  render:()=> <div className="conversation-body">
+    <Composer connected={false} canExecute={false} failed={false} session={{
+      key:target.sessionId,target,title:'Mirai',provider:'claude',cwd:'/workspace/mirai',
+      accessMode:'ask-for-approval',running:false,events:[],tasks:[],queue:{items:[],paused:false},pendingRequests:[],
+    }}/>
+  </div>,
+  play({canvasElement}:{canvasElement:HTMLElement}){
+    const field=canvasElement.querySelector('textarea')
+    if(!field)return
+    field.focus()
+    const at=field.value.indexOf(' 19\n')+3
+    field.setSelectionRange(at,at)
+    field.scrollTop=(field.scrollHeight-field.clientHeight)/2
+  },
+}
 
 export function RecuperacaoDoCompositor(){
   const [ready,setReady]=useState(false)

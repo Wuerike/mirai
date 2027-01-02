@@ -18,6 +18,14 @@ troca de acesso e o retorno do foco com Escape.
 Para a escolha de modelo, veja o [catálogo](agents.md#seleção-no-compositor).
 Para os atalhos locais, veja os [comandos da sessão](commands.md).
 
+## Edição de rascunhos longos
+
+Ao inserir uma linha com Shift+Enter, preserve a rolagem se o cursor
+continuar visível. Na borda do campo, role apenas o necessário para mostrar
+a nova linha. Mantenha o texto e os marcadores alinhados ao cursor.
+Veja [Rascunho longo](../../../../apps/ui/src/chat/Composer.stories.tsx)
+e o [cenário de edição](../review/scenarios/chat.md#edição-de-rascunhos-longos).
+
 ## Conversa e histórico
 
 Nos diagramas Mermaid responsivos do chat, mantenha o SVG montado e

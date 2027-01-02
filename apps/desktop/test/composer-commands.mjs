@@ -8,6 +8,33 @@ import { buildFixtures, desktop } from '../review/harness.mjs'
 
 before(buildFixtures)
 
+test('Shift+Enter mantém a posição de leitura no meio de um rascunho longo',async t=>{
+  const app=await desktop(t,'picker-composer',{visible:true})
+  await app.resize([1100,720])
+  const field='.composer-field textarea'
+  for(let i=0;i<100&&!await app.eval(s=>!!document.querySelector(s),field);i++)await delay(50)
+  for(const marker of ['','- ']){
+    const draft=Array.from({length:60},(_,i)=>`${marker}Linha ${i}`).join('\n')
+    const at=draft.indexOf(`\n${marker}Linha 31`)
+    await app.eval(s=>document.querySelector(s).select(),field)
+    await app.type(draft)
+    const top=await app.eval((s,at)=>{
+      const el=document.querySelector(s)
+      el.setSelectionRange(at,at)
+      el.scrollTop=(el.scrollHeight-el.clientHeight)/2
+      return el.scrollTop
+    },field,at)
+    assert.ok(top>0)
+    await app.chord('Shift+Enter')
+    const result=await app.eval(s=>{
+      const el=document.querySelector(s)
+      return {text:el.value,caret:el.selectionStart,top:el.scrollTop,marks:document.querySelector('.composer-marks').scrollTop}
+    },field)
+    const inserted=`\n${marker}`
+    assert.deepEqual(result,{text:draft.slice(0,at)+inserted+draft.slice(at),caret:at+inserted.length,top,marks:top})
+  }
+})
+
 test('Painéis de sessão filtram e inserem comandos nativos sem enviar',async t=>{
   const app=await desktop(t,'native-commands')
   async function until(check,arg){

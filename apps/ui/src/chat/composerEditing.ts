@@ -50,16 +50,17 @@ export function listBreak(text: string, start: number, end: number, literal: rea
 function caretRect(marks: HTMLElement, offset: number) {
   const walker = document.createTreeWalker(marks, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const length = (node as Text).length
+    const text = node as Text
     // The trailing zero-width character represents the end of the draft,
     // including an empty last line.
-    if (offset < length) {
+    if (offset < text.length) {
       const range = document.createRange()
-      range.setStart(node, offset)
-      range.collapse(true)
+      range.setStart(text, offset)
+      // Chromium gives a collapsed range on an empty line a zero rect at the viewport origin.
+      if (text.data[offset] === '\n') range.setEnd(text, offset + 1)
       return range.getBoundingClientRect()
     }
-    offset -= length
+    offset -= text.length
   }
 }
 

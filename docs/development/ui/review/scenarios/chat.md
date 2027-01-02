@@ -76,6 +76,16 @@ Confira se a edição permanece e se a mensagem continua visível entre o fim de
 até depois do recibo. Confira se a mesma mensagem permanece uma única vez, sem
 voltar à tela de comandos, até o agente começar a trabalhar.
 
+## Edição de rascunhos longos
+
+`node --test --test-name-pattern Shift apps/desktop/test/composer-commands.mjs`
+
+Em **Composições → Rascunho longo**, pressione Shift+Enter no fim da linha
+19 e depois no fim do item 20. Confira a linha vazia e a continuação da
+lista sem salto de rolagem. Digite na nova linha e confira o alinhamento
+do cursor. Repita no fim do rascunho e confirme que a última linha aparece.
+O exemplo permite editar com o envio desativado.
+
 ## Recuperação do compositor
 
 `node --test apps/desktop/test/composer-recovery.mjs`
