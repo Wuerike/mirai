@@ -1,11 +1,12 @@
 import {useLayoutEffect,useRef,useState} from 'react'
-import type {Command,Data} from '@mirai/contracts'
+import {formatMessage,type Command,type Data} from '@mirai/contracts'
 import {Notice,Recovery,Button} from '../ui'
 import {Details} from '../tabs/TabRecoveryNotice'
 import type {ActionReport} from '../tabs/tabRecovery'
 import {t} from '../settings/text'
+import {locale} from '../settings/locale'
 import {BranchPicker} from './BranchPicker'
-import {createFolderRegistry,folderIssue,prepareFolder,selectedFolders,type Folder} from './guideFolders'
+import {createFolderRegistry,createInitialCommit,folderIssue,prepareFolder,selectedFolders,type Folder} from './guideFolders'
 
 export function CloneIdentity({name,path}:{name:string;path:string}){
   return <div><strong>{name}</strong>{name!==path&&<code>{path}</code>}</div>
@@ -23,6 +24,8 @@ export type CloneFormState={pending:boolean;canSubmit:boolean;busy:boolean}
 const registry=createFolderRegistry()
 
 function guidance({operation,cause,outcome}:ActionReport){
+  if(operation==='project.initialCommit')
+    return formatMessage({code:cause==='initialCommitIdentity'?cause:'initialCommitFailed',args:[]},locale())
   if(operation==='catalog.list')return t('guideFolderCatalog')
   if(operation==='mirai:pickFolders'){
     switch(cause){
@@ -48,16 +51,19 @@ function guidance({operation,cause,outcome}:ActionReport){
   }
 }
 
-export function GuideFolderIssue({issue,retry,busy=false}:{issue:ActionReport;retry:()=>void;busy?:boolean}){
+export function GuideFolderIssue({issue,retry,initialize,busy=false}:{
+  issue:ActionReport;retry:()=>void;initialize?:()=>void;busy?:boolean
+}){
   const [details,show]=useState(false)
   const footer=issue.operation==='catalog.list'||issue.operation==='mirai:pickFolders'
   const verify=issue.outcome==='unknown'||issue.outcome==='changed'
   return <div className={footer?'guide-folders-issue':'guide-folder-issue'} data-operation={issue.operation} data-outcome={issue.outcome}>
     <Notice tone="warn" actions={<>
-      <Button size="sm" disabled={busy} onClick={retry}>{t(verify?'guideFolderVerify':'tryAgain')}</Button>
+      {initialize&&<Button size="sm" data-initial-commit disabled={busy} onClick={initialize}>{t('createInitialCommit')}</Button>}
+      <Button size="sm" data-retry-folder variant={initialize?'ghost':'secondary'} disabled={busy} onClick={retry}>{t(verify?'guideFolderVerify':'tryAgain')}</Button>
       <Button variant="ghost" size="sm" disabled={busy} onClick={()=>show(true)}>{t('tabDetails')}</Button>
     </>}>
-      <p role="alert">{guidance(issue)}</p>
+      <p role="alert">{initialize&&issue.cause==='noBranchesAvailable'?t('initialCommitHint'):guidance(issue)}</p>
     </Notice>
     {details&&<Details issue={issue} close={()=>show(false)}/>}
   </div>
@@ -147,12 +153,12 @@ function FolderBatch({environmentId,registered,onSaved,formId,onStateChange,onCa
     setSaved(paths)
     if(paths.length>saved.length||!rest.length)await sync(rest,paths)
   }
-  async function retry(entry:Folder){
+  async function retry(entry:Folder,initialize=false){
     const issue=entry.issue
     if(!issue)return
     if(issue.operation==='project.save'&&(issue.outcome!=='unchanged'||
       !['projectBranchUnavailable','selectAnAvailableBranchInTheClone','notAGitRepository'].includes(issue.cause)))return save(entry)
-    const next=await prepareFolder(call,environmentId,entry.path,entry)
+    const next=initialize?await createInitialCommit(call,environmentId,entry):await prepareFolder(call,environmentId,entry.path,entry)
     if(!alive.current)return
     const other=entries.filter(item=>item!==entry)
     if([...registered,...saved,...other.map(item=>item.path)].includes(next.path)){
@@ -169,7 +175,9 @@ function FolderBatch({environmentId,registered,onSaved,formId,onStateChange,onCa
       <Button variant="ghost" disabled={busy||waiting||entry.issue?.outcome==='unknown'} onClick={()=>{
         setEntries(current=>current.filter(item=>item!==entry));setDuplicate(false)
       }}>{t('remove')}</Button>
-      {entry.issue&&<Recovery source={entry.name}><GuideFolderIssue issue={report(entry.issue)} busy={busy||waiting} retry={()=>void run(()=>retry(entry))}/></Recovery>}
+      {entry.issue&&<Recovery source={entry.name}><GuideFolderIssue issue={report(entry.issue)} busy={busy||waiting}
+        initialize={entry.initialSelection?()=>void run(()=>retry(entry,true)):undefined}
+        retry={()=>void run(()=>retry(entry))}/></Recovery>}
     </div>)}
     <CloneSummary saved={saved.length} ignored={valid.length?entries.filter(entry=>entry.issue&&entry.issue.outcome!=='unknown').length:0}/>
     {duplicate&&<p role="status">{t('guideFolderDuplicate')}</p>}

@@ -1024,6 +1024,8 @@ export const ptBR = {
     guideFolderMissing: "A pasta não foi localizada. Confira se está disponível ou remova a entrada e escolha outra pasta.",
     guideFolderRoot: "Esta pasta não foi reconhecida como a raiz de um repositório Git. Remova-a da lista e escolha a pasta principal do clone.",
     guideFolderEmpty: "O repositório não tem branches disponíveis. Crie uma branch com um commit e tente novamente.",
+    createInitialCommit: "Criar commit inicial",
+    initialCommitHint: "Este repositório ainda não tem commits. Crie o commit local “init mirai” sem incluir arquivos nem enviar ao remoto.",
     guideFolderBranch: "A branch escolhida não está disponível. Consulte a lista de branches novamente.",
     guideFolderRead: "Não foi possível consultar as branches. Confira a pasta e tente novamente.",
     guideFolderSave: "O cadastro não apareceu na lista de projetos. Confira a pasta e tente novamente.",

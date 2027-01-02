@@ -1022,6 +1022,8 @@ export const en = {
     guideFolderMissing: "Could not find the folder. Check that it is available or remove the entry and choose another folder.",
     guideFolderRoot: "Mirai couldn’t identify this folder as the root of a Git repository. Remove it from the list and choose the top-level folder of the clone.",
     guideFolderEmpty: "No branches are available in this repository. Create a branch with a commit and try again.",
+    createInitialCommit: "Create initial commit",
+    initialCommitHint: "This repository has no commits yet. Create the local commit “init mirai” without including files or pushing to the remote.",
     guideFolderBranch: "The selected branch is unavailable. Check the branch list again.",
     guideFolderRead: "Could not load the branches. Check the folder and try again.",
     guideFolderSave: "The project was not found in the list. Check the folder and try again.",
