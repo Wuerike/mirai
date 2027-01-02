@@ -22,7 +22,7 @@ import './workspace-access'
 import './profile-upgrade'
 import './terminal-shell'
 import assert from 'node:assert/strict'
-import { execFileSync,spawn } from 'node:child_process'
+import { ChildProcess,execFileSync,spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
@@ -4630,6 +4630,24 @@ test('Clone vazio recusa seleção desatualizada',async t=>{
   git('config','user.name','Fixture')
   git('config','user.email','fixture@example.invalid')
   await assert.rejects(create())
+  assert.equal(git('for-each-ref'),'')
+})
+
+test('Clone vazio recusa seleção desatualizada durante a atualização da referência',async t=>{
+  const {git,create}=await initialRequest(t)
+  // Change HEAD after the service has finished its reads, just before Git takes the lock.
+  const child=ChildProcess.prototype as unknown as {spawn(options:{args:string[]}):number}
+  const start=child.spawn
+  let changed=false
+  t.mock.method(child,'spawn',function(this:typeof child,options:{args:string[]}){
+    if(!changed&&options.args.includes('update-ref')){
+      changed=true
+      git('symbolic-ref','HEAD','refs/heads/depois')
+    }
+    return start.call(this,options)
+  })
+  await assert.rejects(create())
+  assert.equal(git('symbolic-ref','HEAD'),'refs/heads/depois')
   assert.equal(git('for-each-ref'),'')
 })
 
